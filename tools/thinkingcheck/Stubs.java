@@ -8,6 +8,7 @@ final class LogUtil {
     static void i(String t, String f, Object... a) {}
     static void w(String t, String f, Object... a) {}
     static void e(String t, String f, Object... a) {}
+    static String thread() { return "test"; }
     static String preview(String s, int n) {
         if (s == null) return "";
         return s.length() <= n ? s : s.substring(0, n) + "…";
@@ -42,6 +43,7 @@ final class R {
                 toolcalls_008 = 18, toolcalls_009 = 19, toolcalls_010 = 20, toolcalls_011 = 21,
                 toolcalls_012 = 22, toolcalls_013 = 23, toolcalls_014 = 24, toolcalls_015 = 25,
                 toolcalls_016 = 26;
+        static final int configmanager_001 = 31, configmanager_002 = 32;
     }
 }
 
@@ -57,7 +59,12 @@ final class HttpRequestTool {
     static final String TOOL_HTTP = "http_request";
 }
 
-/** 精简版 ProviderInfo：离线校验只需要思考字段相关的两项。 */
+/**
+ * 精简版 ProviderInfo：校验「关闭写法」时只需要思考字段相关的两项。
+ *
+ * <p>校验配置迁移时改用真实实现（{@code -sourcepath} 里排前的源码优先），
+ * 所以这里只在不需要余额预设的校验里生效。
+ */
 class ProviderInfo {
     public String name;
     public String displayName;

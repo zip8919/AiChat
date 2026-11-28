@@ -68,40 +68,24 @@ final class ThinkingLevels {
     }
 
     /**
-     * 可选档位：总是以「关闭」开头，后面接这个模型真正可用的档位。
+     * 可选档位：以「关闭」（能关时）开头，后面接<b>全部六档</b>。
      *
-     * <p><b>为什么按模型生成</b>：以前聊天页固定写死「关 / 低 / 中 / 高」四项，
-     * 而模型实际可能只认「高」——用户选了「中」，请求侧再悄悄落到「高」，
-     * 界面上看到的和实际发出去的永远对不上。探测过的模型直接按实测档位列出，
-     * 没探测过的才退回六档全集，两边都不会出现「选了没用」的选项。
+     * <p><b>为什么不再按探测结论裁剪</b>：档位强度是否生效在实测里根本分不出来
+     * （同题同档三次，推理 token 8 / 968 / 8；档内波动比档间差异还大），
+     * 所以能力探测只回答「能不能关」这一件事，档位不再有实测结论。既然没有可信
+     * 结论，就列全集：选哪档由用户决定，不再由一次不可信的测量决定。
      *
-     * @param available 模型可用档位；空集合表示未探测
+     * <p>旧版按旧探测结论裁剪过列表（例如只列出「高」），那些裁剪依据已经被判定
+     * 为不可信，把用户挡在六档之外没有道理。
+     *
+     * @param offSupported 模型是否真的能关掉思考。真实聊天里端点明确拒收关闭写法时
+     *                     传 false，列表里就不出现「关闭」——留着它只会让用户选到
+     *                     一个「看起来关了、实际还在想」的选项。
      */
-    static List<String> choices(List<String> available) {
-        return choices(available, true);
-    }
-
-    /**
-     * @param offSupported 模型是否真的能关掉思考。探测或实测确认关不掉时传 false，
-     *                     列表里就不出现「关闭」——留着它只会让用户选到一个
-     *                     「看起来关了、实际还在想」的选项。
-     */
-    static List<String> choices(List<String> available, boolean offSupported) {
+    static List<String> choices(boolean offSupported) {
         List<String> out = new ArrayList<String>();
         if (offSupported) out.add(OFF);
-        if (available == null || available.isEmpty()) {
-            // 没探测过：列全集。即使已知关不掉思考，也要给出可选的强度档，
-            // 不能返回空列表让下拉变成空白。
-            out.addAll(ORDER);
-            return out;
-        }
-        for (String l : ORDER) {
-            if (available.contains(l)) out.add(l);
-        }
-        // 可用集合里只有无法识别的自定义值：原样列出，不做猜译
-        if (out.isEmpty() || (out.size() == 1 && offSupported && OFF.equals(out.get(0)))) {
-            out.addAll(available);
-        }
+        out.addAll(ORDER);
         return out;
     }
 
@@ -180,18 +164,21 @@ final class ThinkingLevels {
     }
 
     /**
-     * 落档：把用户选的全局档位换成模型真正接受的档位。
+     * 落档：只把「选不了的那一项」改掉，其余原样下发。
      *
-     * <p>规则（用户要求「自动落到最近可用档」）：
-     * <ol>
-     *   <li>全局是 off，或模型没探测过（可用集合为空）→ 原样返回，行为与旧版一致</li>
-     *   <li>全局档在可用集合里 → 原样返回</li>
-     *   <li>否则取「距离最近」的可用档：先看低于全局的最高档，再看高于全局的最低档，
-     *       两头距离相同时选<b>低</b>的那个（省 token 且更少超时）</li>
-     * </ol>
+     * <p>唯一的例外是 {@code off}：模型确实关不掉时（端点明确拒收关闭写法）落到
+     * 最低档，避免「界面已经没有关闭项、请求却还在试图关闭」。
+     *
+     * <p>六档一律原样下发，不再按探测集合或家族先验替换。理由有两条：
+     * <ul>
+     *   <li>档位强度的探测结论不可信（实测档内波动大于档间差异），按它替换等于
+     *       拿一个测不准的结果去改写用户明确的选择；</li>
+     *   <li>端点对不认识的档位几乎一律回 200 并静默忽略，替换并不会更「安全」，
+     *       只会让界面显示的和实际发出去的对不上。</li>
+     * </ul>
      *
      * @param global 全局档位，可能为 null / "off"
-     * @param available 模型的可用档位集合，可为空
+     * @param available 模型的可用档位集合，可为空；只剩「off 能不能关」这一层含义
      * @return 实际要下发的档位
      */
     static String resolve(String global, List<String> available) {
@@ -199,8 +186,7 @@ final class ThinkingLevels {
     }
 
     /**
-     * @param offSupported 模型能否真正关掉思考。false 且全局是 off 时落到最低档，
-     *                     避免「界面已经没有关闭项、请求却还在试图关闭」。
+     * @param offSupported 模型能否真正关掉思考。false 且全局是 off 时落到最低档。
      */
     static String resolve(String global, List<String> available, boolean offSupported) {
         if (global == null || global.length() == 0) return global;
@@ -208,28 +194,7 @@ final class ThinkingLevels {
             if (offSupported || available == null || available.isEmpty()) return global;
             return lowest(available);
         }
-        if (available == null || available.isEmpty()) return global;
-        String g = global.trim().toLowerCase(Locale.US);
-        if (available.contains(g)) return g;
-
-        int gi = indexOf(g);
-        if (gi < 0) {
-            // 全局是自定义档位、内外都不认识：既然模型有明确的可用集合，落到它最高的那档
-            return highest(available);
-        }
-        String below = null;
-        String above = null;
-        for (String l : available) {
-            int li = indexOf(l);
-            if (li < 0) continue;
-            if (li < gi && (below == null || li > indexOf(below))) below = l;
-            if (li > gi && (above == null || li < indexOf(above))) above = l;
-        }
-        if (below == null && above == null) return highest(available);
-        if (below == null) return above;
-        if (above == null) return below;
-        // 距离相等时取低档
-        return (gi - indexOf(below)) <= (indexOf(above) - gi) ? below : above;
+        return global;
     }
 
     /** 集合里强度最低的档位；没有可识别档位时返回集合第一项。 */

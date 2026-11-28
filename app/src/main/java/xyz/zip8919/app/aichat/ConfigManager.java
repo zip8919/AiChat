@@ -77,6 +77,24 @@ public class ConfigManager {
                 providers.size(), models.size(), defaultModel, enableThinking, thinkingLevel);
     }
 
+    /**
+     * 离线校验专用：用一段 JSON 造一个内存里的配置对象，不走文件存储。
+     *
+     * <p>只给 {@code tools/thinkingcheck} 里的纯 JDK 校验用——配置迁移（旧档位结论
+     * 清空）一旦写错，要么抹掉用户手填的标记，要么让旧结论继续影响界面，
+     * 而这种错误在设备上很难复现。生产代码不要调用。
+     */
+    static ConfigManager createForTest(JSONObject json) throws Exception {
+        ConfigManager c = new ConfigManager();
+        c.parse(json);
+        return c;
+    }
+
+    /** 离线校验专用：看序列化结果。生产代码走 {@link #save()}。 */
+    JSONObject toJsonForTest() throws Exception {
+        return toJson();
+    }
+
     /** 探测结论文本变化时调用，让按结论生成的下拉列表知道该重建。 */
     void bumpProbeRevision() {
         probeRevision.incrementAndGet();
@@ -230,9 +248,10 @@ public class ConfigManager {
             mj.put("provider", m.provider);
             mj.put("supports_thinking", m.supportsThinking);
             mj.put("supports_vision", m.supportsVision);
-            mj.put("thinking_levels", m.thinkingLevels == null ? "" : m.thinkingLevels);
+            // 档位字段只为兼容旧读法保留，值恒为空串（见 ModelInfo.thinkingLevels）
+            mj.put("thinking_levels", "");
             mj.put("probed_at", m.probedAt);
-            mj.put("levels_unverifiable", m.levelsUnverifiable);
+            mj.put("levels_unverifiable", false);
             mj.put("thinking_off_blocked", m.thinkingOffBlocked);
             modelArr.put(mj);
         }
@@ -242,6 +261,8 @@ public class ConfigManager {
         json.put("enable_thinking", this.enableThinking);
         json.put("thinking_level", this.thinkingLevel);
         json.put("vision_defaults_v2", true);
+        // 旧版档位结论已经作废并清空：写上标记，下次读配置就不再走那遍清理
+        json.put("levels_cleared_v2", true);
 
         return json;
     }
@@ -282,13 +303,32 @@ public class ConfigManager {
             m.supportsThinking = mj.optBoolean("supports_thinking", true);
             // 没有这个字段的更老配置：默认 false，行为与 1.9.0 一致（不发图）
             m.supportsVision = mj.optBoolean("supports_vision", false);
-            // 老配置没有档位字段：空串表示未探测，请求侧按全局档位下发，行为不变
+            // 老配置没有档位字段：空串表示「没有档位结论」，请求侧原样下发全局档位
             m.thinkingLevels = mj.optString("thinking_levels", "");
             m.probedAt = mj.optLong("probed_at", 0L);
             m.levelsUnverifiable = mj.optBoolean("levels_unverifiable", false);
             // 老配置没有这一项：默认 false，思考档位仍提供「关闭」，行为与升级前一致
             m.thinkingOffBlocked = mj.optBoolean("thinking_off_blocked", false);
             models.add(m);
+        }
+
+        // 一次性迁移（levels_cleared_v2）：旧版逐个档位探测出来的结论全部作废。
+        //
+        // 作废的理由是实测：同题同档重复三次，推理 token 是 8 / 968 / 8，档内波动
+        // 比档间差异还大——那样的结论分不出「这一档生效了」和「端点随便抖了一下」。
+        // 现在的探测只回答「能不能关」，档位强度不再有实测结论，界面上六档全列、
+        // 请求侧原样下发（见 ThinkingLevels.resolve）。
+        //
+        // 清空而不是保留：留着旧集合，界面会继续按它显示「实测支持 高」，
+        // 而那句话已经没有依据了。清一次之后不再动，用户新做的探测结果不受影响。
+        if (!json.optBoolean("levels_cleared_v2", false)) {
+            for (ModelInfo m : models) {
+                if (m.thinkingLevels != null && m.thinkingLevels.trim().length() > 0) {
+                    LogUtil.i(TAG, "levels_cleared_v2: drop old levels '%s' of %s@%s",
+                            m.thinkingLevels, m.name, m.provider);
+                }
+                m.clearLevels();
+            }
         }
 
         // 一次性迁移（vision_defaults_v2）：DeepSeek Flash 系列多模态默认开。

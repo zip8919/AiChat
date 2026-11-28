@@ -890,19 +890,19 @@ final class ChatStreamRunner {
      * @return false 表示等待期间请求已被取代/打断，调用方应立即返回
      */
     /**
-     * 诊断用：当前模型在配置里的档位记录。
+     * 诊断用：当前模型在配置里的思考记录。
      *
      * <p>「界面显示关闭、请求却按低档发」这类问题，根源就在这份记录里
      * （{@code thinkingOffBlocked} 会让解析后的档位从 off 落到最低档），
-     * 所以每次发送都把它的原样写进日志。
+     * 所以每次发送都把它的原样写进日志。档位集合已停用（见 ModelInfo），不再输出。
      */
     private String modelRecord() {
         try {
             ModelInfo m = ConfigManager.getInstance().findModel(job.providerName, job.modelName);
             if (m == null) return "（配置里没有这条模型）";
-            return "probed=" + m.levelsProbed()
-                    + " levels=" + (m.thinkingLevels == null ? "" : m.thinkingLevels)
-                    + " unverifiable=" + m.levelsUnverifiable;
+            return "probed=" + (m.probedAt > 0)
+                    + " supportsThinking=" + m.supportsThinking
+                    + " offBlocked=" + m.thinkingOffBlocked;
         } catch (Throwable t) {
             return "（读取失败：" + t.getMessage() + "）";
         }

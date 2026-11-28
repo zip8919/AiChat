@@ -23,28 +23,28 @@ public class ModelInfo {
     public boolean supportsVision;
 
     /**
-     * 模型实际接受的思考档位，逗号分隔（如 {@code low,high,max}）。空串 = 未探测。
+     * 旧版探测留下的档位集合，逗号分隔（如 {@code low,high,max}）。
      *
-     * <p>与 {@link #supportsThinking} 分工：那个是「开不开思考」的开关，这个是
-     * 「开到哪几档」的明细。探测出档位集合后，{@code supportsThinking} 同步置为
-     * 非空，两者不会互相矛盾。
-     *
-     * <p>请求侧按它落档（见 {@link ThinkingLevels#resolve}）：全局档位不在集合里时
-     * 自动换成最近可用档，避免端点 400 或静默忽略。未探测（空串）时行为与旧版一致。
+     * <p><b>已停用</b>：档位强度实测分不出档间差异（同题同档三次 8 / 968 / 8 token），
+     * 能力探测只回答「能不能关」。这个字段不再写入，配置加载时由一次性迁移清空，
+     * 请求侧也不再按它落档（见 {@link ThinkingLevels#resolve}）。
+     * 保留字段只为读得懂旧配置，不要在新代码里用它做判断。
      */
+    @Deprecated
     public String thinkingLevels;
 
     /** 能力探测时间（毫秒）。0 表示从未探测，界面显示「未探测」。 */
     public long probedAt;
 
-    /** 探测时端点对档位取值不做校验（传什么都 200），档位结论只能算「全部接受」。 */
+    /** 旧版「档位结论不可区分」标记。已停用，读取时一律清零。 */
+    @Deprecated
     public boolean levelsUnverifiable;
 
     /**
-     * 该模型无法关闭思考（探测或实际请求里确认「关」之后仍有推理痕迹）。
+     * 该模型无法关闭思考：探测或实际请求里确认「关」之后仍有推理痕迹。
      *
-     * <p>为真时思考档位下拉不再列出「关闭」项：留着它，用户选了也关不掉，
-     * 只会以为开关失灵。o 系列、Gemini Pro、部分推理专用模型属于这一类。
+     * <p>为真时界面不再把「关闭」当成有效选项，避免用户以为开关失灵。
+     * o 系列、Gemini Pro、部分推理专用模型属于这一类。
      */
     public boolean thinkingOffBlocked;
 
@@ -75,16 +75,31 @@ public class ModelInfo {
         return key().equals(other.key());
     }
 
-    /** 可用思考档位列表（未探测为空列表）。 */
+    /** 旧逻辑遗留：解析 {@link #thinkingLevels}。字段本身已停用，新代码不要再调。 */
+    @Deprecated
     public java.util.List<String> levelList() {
         return ThinkingLevels.parse(thinkingLevels);
     }
 
+    /** 旧逻辑遗留：是否有旧版档位结论。新代码请用 {@code probedAt > 0} 判断「探过」。 */
+    @Deprecated
     public boolean levelsProbed() {
         return thinkingLevels != null && thinkingLevels.trim().length() > 0;
     }
 
-    /** 写入档位集合（同步维护「是否支持思考」）。 */
+    /**
+     * 清掉旧版留下的档位记录。
+     *
+     * <p>不再写新值进去：档位强度没有实测结论，配置里就不该留「支持哪几档」这种
+     * 看起来像结论的东西。写空串而不是 null，序列化与读取两端都简单。
+     */
+    public void clearLevels() {
+        thinkingLevels = "";
+        levelsUnverifiable = false;
+    }
+
+    /** 写入档位集合（旧逻辑遗留；档位已不再探测，新代码用 {@link #clearLevels}）。 */
+    @Deprecated
     public void setLevelList(java.util.List<String> levels) {
         thinkingLevels = ThinkingLevels.join(levels);
         if (thinkingLevels.length() > 0) supportsThinking = true;

@@ -669,10 +669,12 @@ public class ModelConfigActivity extends ThemedActivity {
             sub.append(m.name);
             sub.append(" · ").append(cfg.providerLabel(m.provider));
             if (m.supportsVision) sub.append(Strings.get(R.string.modelconfigactivity_047));
-            if (m.levelsProbed()) {
-                // 探测过的按实测档位显示，未探测的沿用「无思考」的手动标记
-                sub.append(Strings.get(R.string.modelconfigactivity_048)).append(ThinkingLevels.describe(m.levelList()));
-                if (m.levelsUnverifiable) sub.append(Strings.get(R.string.modelconfigactivity_049));
+            if (m.probedAt > 0) {
+                // 探测过：档位不再有实测结论（只测了能不能关），这一行只说「能思考」，
+                // 不把六档说成实测支持；「关不掉」才值得单独标出来
+                sub.append(Strings.get(R.string.modelconfigactivity_048))
+                        .append(Strings.get(R.string.capabilityprobe_026));
+                if (m.thinkingOffBlocked) sub.append(Strings.get(R.string.capabilityprobe_024));
             } else if (!m.supportsThinking) {
                 sub.append(Strings.get(R.string.modelconfigactivity_050));
             }
@@ -682,7 +684,7 @@ public class ModelConfigActivity extends ThemedActivity {
             // 用户以为探测没生效。默认模型仍显示「默认」，它的档位明细在同行的副标题里。
             if (cfg.isDefaultModel(m)) {
                 badge = Strings.get(R.string.modelconfigactivity_051);
-            } else if (m.levelsProbed()) {
+            } else if (m.probedAt > 0) {
                 badge = Strings.get(R.string.modelconfigactivity_152);
             } else if (m.supportsVision) {
                 badge = Strings.get(R.string.modelconfigactivity_052);
@@ -1030,19 +1032,16 @@ public class ModelConfigActivity extends ThemedActivity {
                     // 视觉与档位分开落地：不支持思考参数的模型也可能能看图
                     if (rep.vision != null) m.supportsVision = rep.vision.booleanValue();
                     if (rep.ok() && rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
-                        // 只测了开关：六档照常全部可选，档位强度没有实测结论
-                        m.setLevelList(ThinkingLevels.ORDER);
+                        // 只测了开关：档位强度没有实测结论，不再往配置里写「支持哪几档」。
+                        // 写进去就会被当成实测结论，下一次改版又得整批清理一遍。
+                        // 顺带清掉旧版留下的档位记录：那批结论不可信，留着只会让人误以为
+                        // 这里还有「实测档位」这回事。
+                        m.clearLevels();
                         m.supportsThinking = true;
-                        m.levelsUnverifiable = false;
                         m.probedAt = System.currentTimeMillis();
                         if (p != null) p.thinkingType = rep.thinkingFormat;
-                    } else if (rep.ok() && !rep.levels.isEmpty()) {
-                        m.setLevelList(rep.levels);
-                        m.supportsThinking = true;
-                        m.levelsUnverifiable = rep.unverifiable;
-                        m.probedAt = System.currentTimeMillis();
                     } else if (rep.levelsRejected) {
-                        m.setLevelList(null);
+                        m.clearLevels();
                         m.supportsThinking = false;
                         m.probedAt = System.currentTimeMillis();
                     }
@@ -1055,8 +1054,10 @@ public class ModelConfigActivity extends ThemedActivity {
                     cfg.bumpProbeRevision();
                     cfg.save();
                     String badge = probeBadge(rep);
-                    boolean probed = rep.ok()
-                            && (!rep.levels.isEmpty() || (rep.levelsSkipped && rep.thinkingFormat.length() > 0));
+                    // 只探了开关也算「探过」：探明白的是「能不能关」，不再要求档位有结论
+                    // （档位已不逐个测）。整轮没跑通（error 非空）才算失败：
+                    // 「端点不吃思考参数」是探到了结论，不是失败。
+                    boolean probed = rep.error == null || rep.error.length() == 0;
                     reportBadge(key, badge, !probed);
                     if (!probed) {
                         fail.incrementAndGet();
@@ -1116,20 +1117,20 @@ public class ModelConfigActivity extends ThemedActivity {
     }
 
     /**
-     * 点一行时先给出这台模型的实际能力：思考档位明细、图片输入、最近一次探测时间。
+     * 点一行时先给出这台模型的实际能力：能不能关思考、图片输入、最近一次探测时间。
      *
      * <p>批量探测的结论只写进副标题和徽标，副标题在窄屏上会被省略号截断，
-     * 徽标只报最高档——用户点进来才发现「看不到结果」。这个弹窗把完整结论摊开，
-     * 并提供「编辑配置」与「继续探测」两个出口。
+     * 徽标只有几个字——用户点进来才发现「看不到结果」。这个弹窗把完整结论摊开。
      */
     private void showModelSummary(final String key) {
         final ModelInfo m = cfg.findModel(key);
         if (m == null) return;
         StringBuilder sb = new StringBuilder();
         sb.append(m.name).append(" · ").append(cfg.providerLabel(m.provider)).append("\n\n");
-        if (m.levelsProbed()) {
-            sb.append(Strings.get(R.string.modelconfigactivity_158, ThinkingLevels.describe(m.levelList())));
-            if (m.levelsUnverifiable) sb.append(Strings.get(R.string.modelconfigactivity_049));
+        // 档位强度没有实测结论，这里只说「能思考」，不说支持哪几档
+        if (m.probedAt > 0) {
+            sb.append(Strings.get(R.string.capabilityprobe_025,
+                    Strings.get(R.string.capabilityprobe_026)));
         } else if (m.supportsThinking) {
             sb.append(Strings.get(R.string.modelconfigactivity_159));
         } else {

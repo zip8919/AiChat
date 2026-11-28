@@ -16,6 +16,10 @@ import java.util.Locale;
  *
  * <p>这里只做一张小巧的家族表，覆盖国内常用的几大家；认不出的模型返回空档位，
  * 由 {@link CapabilityProbe} 退回「只按端点行为判定」，不硬编结论。
+ *
+ * <p><b>这张表不再用于改写下发的档位</b>：{@link #clamp} 已废弃，档位一律原样下发
+ * （见 {@link ChatTransport#resolveThinkingLevel}）。表里的家族与最低档仍在
+ * {@link ThinkingOff#lowestEffort} 里用到，那一步只在「关不掉、只能压到最省」时发生。
  */
 final class ReasoningProfiles {
 
@@ -131,7 +135,14 @@ final class ReasoningProfiles {
     /**
      * 把用户选的档位落到家族支持的档位。家族未知时原样返回，
      * 让探测结果（如果有）成为唯一依据。
+     *
+     * <p><b>已无调用方，仅为对照保留</b>：档位下发不再按家族表改写（见
+     * {@link ChatTransport#resolveThinkingLevel} 的说明）。这张表是按模型名猜的，
+     * 没有在真实端点上验证过，拿它改写用户明确选的档位，只会让界面和实际不一致。
+     * 留着是为了 {@link ThinkingOff#lowestEffort} 这类「关不掉时压到最低」的场合
+     * 还能查到家族最低档；新代码不要再用它改写下发的档位。
      */
+    @Deprecated
     static String clamp(String level, String modelId) {
         Profile p = of(modelId);
         if (p.levels.isEmpty() || level == null) return level;

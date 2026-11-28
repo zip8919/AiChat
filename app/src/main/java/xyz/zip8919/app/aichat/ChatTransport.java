@@ -109,10 +109,20 @@ final class ChatTransport {
     }
 
     /**
-     * 把全局思考档位换成这个模型真正接受的档位。
+     * 把全局思考档位换成实际要下发的档位。
      *
-     * <p>没有探测过档位的模型原样返回，行为与旧版完全一致。
-     * 按「提供商 + 模型 ID」查配置：同一个模型 ID 挂在不同提供商下，档位能力可能不同。
+     * <p><b>六档一律原样下发</b>，不再按模型家族表或旧的探测集合替换。
+     *
+     * <p>旧版这里做两层改写：没探测过的按家族表 clamp（hy4 选 minimal 会被改成
+     * medium、选 max 会被改成 high），探测过的按那次探到的档位集合就近落档。
+     * 两层的依据都站不住：家族表是按模型名猜的，档位探测在实测里也分不出档间差异。
+     * 而端点对不认识的档位绝大多数回 200 并静默忽略，改写并不会更「安全」，
+     * 只会让界面显示的档位和真正发出去的对不上。
+     *
+     * <p>只保留一件事：{@code off} 原样下发。「关不掉」的结论只在真实聊天里
+     * 由端点自己说出来时才可信（见 {@link ThinkingOff#cannotOff}），探测不下这个结论。
+     *
+     * <p>按「提供商 + 模型 ID」查配置：同一个模型 ID 挂在不同提供商下能力可能不同。
      */
     static String resolveThinkingLevel(String model, ProviderInfo provider, String globalLevel) {
         if (globalLevel == null || globalLevel.length() == 0) return globalLevel;
@@ -132,16 +142,10 @@ final class ChatTransport {
                 // 降级重发，最后才按端点默认回答，并在界面上如实提示。
                 return globalLevel;
             }
-            if (m == null || !m.levelsProbed()) {
-                // 没探测过：按模型家族先验落档（xhigh → high、minimal → 家族最低档）。
-                // 旧版原样下发，端点不认识的词会被静默忽略，界面上选的和实际生效的
-                // 完全对不上。
-                return ReasoningProfiles.clamp(globalLevel, model);
-            }
-            String actual = ThinkingLevels.resolve(globalLevel, m.levelList());
+            String actual = ThinkingLevels.resolve(globalLevel, m == null ? null : m.levelList());
             if (!actual.equals(globalLevel)) {
-                LogUtil.d(TAG, "thinking level %s -> %s (model %s supports %s)",
-                        globalLevel, actual, model, m.thinkingLevels);
+                LogUtil.d(TAG, "thinking level %s -> %s (model %s)",
+                        globalLevel, actual, model);
             }
             return actual;
         } catch (Throwable t) {

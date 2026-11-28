@@ -1840,11 +1840,12 @@ public class MainActivity extends ThemedActivity {
     }
 
     /**
-     * 思考档位下拉：按当前模型的实测档位生成选项。
+     * 思考档位下拉：六档全集，外加「关闭」（能关时）。
      *
-     * <p>以前固定四项「关 / 低 / 中 / 高」，探测出模型只支持「高」也照样列出其余三项，
-     * 选了之后请求侧再悄悄落到「高」——界面和实际下发永远不一致。现在列表跟模型走：
-     * 探测过的只列实测档位，未探测的列六档全集。
+     * <p>不再按探测结论裁剪：档位强度是否生效实测分不出来（同题同档三次
+     * 8 / 968 / 8 token），能力探测只回答「能不能关」。既然没有可信结论，
+     * 列全集、选哪档由用户决定，请求侧也原样下发（见
+     * {@link ChatTransport#resolveThinkingLevel}），界面和实际不会再对不上。
      *
      * <p>切换模型时整表重建并复位选中项，所以模型下拉变化后要重新调用本方法。
      */
@@ -1852,16 +1853,11 @@ public class MainActivity extends ThemedActivity {
         thinkingChoices.clear();
         List<String> labels = new ArrayList<String>();
         ModelInfo model = currentModelInfo();
-        List<String> available = (model != null && model.levelsProbed())
-                ? model.levelList() : new ArrayList<String>();
-        // 「关闭」一律保留。
-        //
-        // 旧版按探测结论（thinkingOffBlocked）把它从列表里删掉，于是同一个模型
-        // 的档位列表会随一次探测忽有忽无；探测又用固定题、短上限、非流式，
-        // 与实际聊天条件不同，结论本身并不可靠。只有真实聊天里端点明确拒收所有
-        // 关闭写法时（运行期记忆）才不列它——那一次是端点自己说的，可信。
+        // 旧探测留下的档位集合不再参与列表生成：那批结论已被判定不可信，
+        // 由 ConfigManager 的一次性迁移清空，这里也不再看它。
+        // 「关闭」一律保留，只有真实聊天里端点明确拒收关闭写法时（运行期记忆）才不列它。
         boolean offSupported = model == null || !ThinkingOff.cannotOff(model.name);
-        thinkingChoices.addAll(ThinkingLevels.choices(available, offSupported));
+        thinkingChoices.addAll(ThinkingLevels.choices(offSupported));
         for (String c : thinkingChoices) labels.add(ThinkingLevels.pickLabel(c));
 
         ArrayAdapter<String> thinkingAdapter = new ArrayAdapter<String>(this,
@@ -1874,7 +1870,7 @@ public class MainActivity extends ThemedActivity {
             // 端点上一轮明确拒收了所有关闭写法：这次落到最低档，但<b>不写回配置</b>。
             // 旧版在这里 save()，把用户选的「关闭」永久改成最低档——换回一个能关的
             // 模型时，用户会发现「关闭」虽然还在，却已经不在选中状态。
-            level = ThinkingLevels.resolve(level, available, false);
+            level = ThinkingLevels.resolve(level, ThinkingLevels.ORDER, false);
         }
         int levelPos = ThinkingLevels.indexIn(thinkingChoices, level);
         // 先把监听摘掉再 setSelection：程序化设值同样会触发 onItemSelected，
@@ -1887,8 +1883,8 @@ public class MainActivity extends ThemedActivity {
         // 换哪家、换哪个模型都一样。
         thinkingSpinner.setOnItemSelectedListener(null);
         thinkingSpinner.setSelection(levelPos);
-        OffDiag.log("档位列表重建：模型=%s 可用=%s 选项=%s 配置=%s 落在#%d",
-                model == null ? "-" : model.name, available, thinkingChoices, level, levelPos);
+        OffDiag.log("档位列表重建：模型=%s 选项=%s 配置=%s 落在#%d",
+                model == null ? "-" : model.name, thinkingChoices, level, levelPos);
         thinkingBound = true;
         LogUtil.d(TAG, "thinking levels for model=%s: %s (global=%s -> pos=%d)",
                 model == null ? "-" : model.name, thinkingChoices, level, levelPos);

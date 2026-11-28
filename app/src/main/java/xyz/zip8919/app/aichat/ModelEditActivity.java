@@ -39,9 +39,6 @@ public class ModelEditActivity extends ThemedActivity {
     private CheckBox visionCb, thinkingCb;
     private Button testBtn, saveBtn, deleteBtn, defaultBtn, probeBtn;
 
-    /** 探测得到的档位集合（本次编辑内的临时值）；null 表示没探过。 */
-    private List<String> probedLevels;
-
     /**
      * 探测得到的「能否关闭思考」结论；null 表示没得出。
      *
@@ -146,12 +143,10 @@ public class ModelEditActivity extends ThemedActivity {
             visionCb.setChecked(editing.supportsVision);
             thinkingCb.setChecked(editing.supportsThinking);
             selectProvider(editing.provider);
-            if (editing.levelsProbed()) {
-                probedLevels = editing.levelList();
-                String lv = ThinkingLevels.describe(probedLevels);
-                probeResult.setText(editing.levelsUnverifiable
-                        ? Strings.get(R.string.modeleditactivity_044, lv)
-                        : Strings.get(R.string.modeleditactivity_003, lv));
+            // 档位强度不再有实测结论：探过就只说「能关/关不掉 + 能不能看图」，
+            // 不再把旧版的档位集合当成现状展示（那批结论已被一次性清空）
+            if (editing.probedAt > 0) {
+                probeResult.setText(Strings.get(R.string.modeleditactivity_045));
             }
         }
         updateDefaultButton();
@@ -282,7 +277,7 @@ public class ModelEditActivity extends ThemedActivity {
     }
 
     private void applyProbe(CapabilityProbe.Report rep, String modelId) {
-        // 视觉与档位是两项独立结论：档位没探明白，图片输入的结果也照样落地
+        // 视觉与思考开关是两项独立结论：开关没探明白，图片输入的结果也照样落地
         if (rep.vision != null) visionCb.setChecked(rep.vision.booleanValue());
 
         // 只测开关时档位列表为空，但「思考可用」这个结论是有的
@@ -298,45 +293,24 @@ public class ModelEditActivity extends ThemedActivity {
         }
 
         StringBuilder sb = new StringBuilder();
-        // 关闭能力与档位、视觉同为独立结论：确认关不掉时随保存一起落盘
+        // 关闭能力与视觉是两项独立结论：确认关不掉时随保存一起落盘
         if (rep.offBlocked) probedOffBlocked = Boolean.TRUE;
         else if (Boolean.TRUE.equals(rep.offSupported) || rep.offUnverifiable) {
             // 实测能关、或这次没能判定：清掉旧结论，让「关闭」重新可用
             probedOffBlocked = Boolean.FALSE;
         }
-        if (levelsOk && rep.levelsSkipped) {
-            // 只测了开关：档位强度没有实测结论，六档照常全部可选。
+        if (levelsOk) {
+            // 只测了开关：档位强度没有实测结论，六档照常全部可选，配置里也不写档位集合。
             // 不写「六档支持」这种没测过的结论，也不把没测过当成「被拒绝」。
-            probedLevels = new ArrayList<String>(ThinkingLevels.ORDER);
             thinkingCb.setChecked(true);
             probedThinkingFormat = rep.thinkingFormat;
             sb.append(Strings.get(R.string.modeleditactivity_045));
-        } else if (levelsOk) {
-            probedLevels = new ArrayList<String>(rep.levels);
-            thinkingCb.setChecked(true);
-            sb.append(Strings.get(R.string.modeleditactivity_022)).append(ThinkingLevels.describe(rep.levels));
-            if (rep.unverifiable) {
-                sb.append(Strings.get(R.string.modeleditactivity_023));
-            }
-            String global = cfg.getThinkingLevel();
-            // 已知关不掉思考时，提示里也直接给出会落到的最低档，和实际下发一致
-            boolean offSupported = !Boolean.TRUE.equals(probedOffBlocked);
-            String actual = ThinkingLevels.resolve(global, probedLevels, offSupported);
-            if (!actual.equals(global)) {
-                sb.append(Strings.get(R.string.modeleditactivity_024)).append(ThinkingLevels.label(global))
-                        .append(Strings.get(R.string.modeleditactivity_025)).append(ThinkingLevels.label(actual))
-                        .append(Strings.get(R.string.modeleditactivity_026));
-            }
         } else if (rep.levelsRejected) {
             thinkingCb.setChecked(false);
-            // 空列表（不是 null）：保存时据此清掉旧的档位记录，否则列表还显示早已不可用的档位
-            probedLevels = new ArrayList<String>();
+            // 探到「不吃思考参数」：清掉旧档位记录并取消勾选
             sb.append(Strings.get(R.string.modeleditactivity_027));
         } else {
             // 探到一半断了：开关保持原样，不拿半截结论改配置。
-            // 这时探到的那几档**不能**带进保存流程：带进去就会被当成完整结论落库，
-            // 下一轮请求按它落档，模型真正接受的档位反而被丢掉。
-            probedLevels = null;
             sb.append(Strings.get(R.string.modeleditactivity_028)).append(rep.error);
         }
 
@@ -363,9 +337,8 @@ public class ModelEditActivity extends ThemedActivity {
         probeResult.setTextColor(usable
                 ? ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY) : 0xFFC62828);
         probeResult.setText(sb.toString());
-        LogUtil.i(TAG, "probe %s done: levels=%s vision=%s unverifiable=%s rejected=%s",
-                modelId, ThinkingLevels.join(probedLevels), rep.vision, rep.unverifiable,
-                rep.levelsRejected);
+        LogUtil.i(TAG, "probe %s done: switch=%s vision=%s offBlocked=%s rejected=%s",
+                modelId, rep.thinkingFormat, rep.vision, rep.offBlocked, rep.levelsRejected);
         // 探测结果当场落库：这个「探明了却看不到」的反馈，根因是结论只存在本页字段里，
         // 要用户再点一次「保存」才生效，中途返回就全丢了。模型已存在时立即写回配置，
         // 后面的保存只负责改名字、换提供商这类表单字段。
@@ -392,33 +365,23 @@ public class ModelEditActivity extends ThemedActivity {
                 && rep.offSupported == null)) return;
         ModelInfo target = cfg.findModel(editing.provider, editing.name);
         if (target == null) return;
-        // 视觉与档位是两项独立结论，各写各的
+        // 视觉与思考开关是两项独立结论，各写各的；档位强度不写（没有实测结论）
         if (rep.vision != null) {
             target.supportsVision = rep.vision.booleanValue();
         }
-        if (rep.ok() && !rep.levels.isEmpty()) {
-            target.setLevelList(new ArrayList<String>(rep.levels));
-            target.supportsThinking = true;
-            target.levelsUnverifiable = rep.unverifiable;
-            target.probedAt = System.currentTimeMillis();
-        }
         if (probedThinkingFormat.length() > 0) {
             // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
             // 之后所有走这一家的模型都按实测的形态下发
+            target.supportsThinking = true;
+            target.clearLevels();
+            target.probedAt = System.currentTimeMillis();
             ProviderInfo pi = cfg.getProvider(provider);
             if (pi != null) pi.thinkingType = probedThinkingFormat;
         } else if (rep.levelsRejected) {
-            // 空列表而不是 null：保存时要据此清掉旧档位，否则列表还显示早就不可用的档位
-            target.setLevelList(new ArrayList<String>());
+            // 端点明确不吃思考参数：清掉旧档位记录并取消勾选
+            target.clearLevels();
             target.supportsThinking = false;
-            target.levelsUnverifiable = false;
             target.probedAt = System.currentTimeMillis();
-        }
-        if (probedThinkingFormat.length() > 0) {
-            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
-            // 之后所有走这一家的模型都按实测的形态下发
-            ProviderInfo pi = cfg.getProvider(provider);
-            if (pi != null) pi.thinkingType = probedThinkingFormat;
         }
         // 关闭能力：只有确认「关不掉」才改写；能关或测不出来时保持原值
         if (rep.offBlocked) {
@@ -430,8 +393,8 @@ public class ModelEditActivity extends ThemedActivity {
         }
         cfg.bumpProbeRevision();
         cfg.save();
-        LogUtil.i(TAG, "probe persisted: %s@%s levels=%s vision=%s",
-                target.name, target.provider, target.thinkingLevels, target.supportsVision);
+        LogUtil.i(TAG, "probe persisted: %s@%s thinking=%s vision=%s",
+                target.name, target.provider, target.supportsThinking, target.supportsVision);
     }
 
     // ---- 保存 / 删除 ----
@@ -480,13 +443,7 @@ public class ModelEditActivity extends ThemedActivity {
         target.provider = provider;
         target.supportsVision = visionCb.isChecked();
         target.supportsThinking = thinkingCb.isChecked();
-        if (probedLevels != null) {
-            // 探测结论先落：setLevelList 会把 supportsThinking 同步为 true，
-            // 随后用户手动关掉勾选框也要能被尊重，所以再写一次
-            target.setLevelList(probedLevels);
-            target.supportsThinking = thinkingCb.isChecked();
-            target.probedAt = System.currentTimeMillis();
-        }
+        // 档位集合不再写入：档位强度没有实测结论，探测结论在 applyProbe 里当场落库。
         if (probedThinkingFormat.length() > 0) {
             // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
             // 之后所有走这一家的模型都按实测的形态下发
