@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -183,11 +184,10 @@ public class FeedbackDetailActivity extends ThemedActivity {
             JSONObject a = attachments.optJSONObject(i);
             if (a == null) continue;
             final String url = a.optString("url");
-            String name = a.optString("name");
+            String name = requireName(a.optString("name"), i);
             String sizeText = a.optString("sizeText");
             final AttachmentViewer.Item start = findItem(parsed, url);
-            // PDF 之类查看器渲染不了，直接标「打开」而不是给一个点了会失败的「预览」
-            final boolean inApp = start != null && AttachmentViewer.canPreview(start.kind);
+            final boolean inApp = start != null && canPreview(start);
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -196,29 +196,58 @@ public class FeedbackDetailActivity extends ThemedActivity {
             row.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            ImageView icon = new ImageView(this);
+            // 与选择器同一套图标，尺寸也取 FileIcons 的基准，反馈里看到的和勾选时一致
+            icon.setImageDrawable(FileIcons.of(this, name));
+            icon.setContentDescription(null);
+            int iconPx = dp(FileIcons.SIZE_DP);
+            row.addView(icon, new LinearLayout.LayoutParams(iconPx, iconPx));
+
+            LinearLayout textBox = new LinearLayout(this);
+            textBox.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            boxLp.leftMargin = dp(8);
+            row.addView(textBox, boxLp);
+
             TextView label = new TextView(this);
             label.setTextSize(13);
-            label.setTextColor(getResources().getColor(R.color.text_primary));
+            // 资源色在深色主题下会被重着色成浅色；这里按 token 取色，深色下同样清楚
+            label.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
             label.setSingleLine(true);
             label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            label.setText(sizeText.length() == 0 ? name : name + "  " + sizeText);
-            row.addView(label, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            label.setText(name);
+            textBox.addView(label);
+
+            if (sizeText.length() > 0) {
+                TextView size = new TextView(this);
+                size.setTextSize(11);
+                size.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+                size.setText(sizeText);
+                textBox.addView(size);
+            }
 
             TextView preview = new TextView(this);
             preview.setTextSize(13);
             preview.setTextColor(getResources().getColor(R.color.primary));
-            preview.setPadding(0, dp(4), dp(8), dp(4));
+            preview.setPadding(dp(6), dp(6), dp(6), dp(6));
             preview.setText(inApp ? R.string.feedbackdetailactivity_020 : R.string.feedbackdetailactivity_021);
+            // 类型认不出来（后缀陌生或没有后缀）的附件按纯文本打开：日志、配置这类文件
+            // 往往没有标准后缀，直接丢给系统应用反而没人能打开。PDF 仍交给系统，
+            // 按文本打开会是一屏乱码
+            final AttachmentViewer.Item asText =
+                    (start != null && !inApp && !AttachmentViewer.Kind.PDF.equals(start.kind))
+                            ? asTextItem(start) : null;
+            if (asText != null) preview.setText(R.string.feedbackdetailactivity_020);
             row.addView(preview);
 
             TextView download = new TextView(this);
             download.setTextSize(13);
             download.setTextColor(getResources().getColor(R.color.text_secondary));
-            download.setPadding(dp(10), dp(4), 0, dp(4));
+            download.setPadding(dp(6), dp(6), 0, dp(6));
             download.setText(R.string.feedbackdetailactivity_021);
-            // 能预览的才需要并排一个「下载」；不能预览的，前面那个按钮本身就是打开
-            download.setVisibility(inApp ? View.VISIBLE : View.GONE);
+            // 能预览的才需要并排一个「下载」；不能预览时前面那个按钮就是「打开」
+            download.setVisibility((inApp || asText != null) ? View.VISIBLE : View.GONE);
             row.addView(download);
 
             preview.setOnClickListener(new View.OnClickListener() {
@@ -227,7 +256,8 @@ public class FeedbackDetailActivity extends ThemedActivity {
                         openUrl(url);
                         return;
                     }
-                    AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, start,
+                    AttachmentViewer.Item target = asText != null ? asText : start;
+                    AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
                             new AttachmentViewer.Fallback() {
                                 public void openWithSystem(String target) {
                                     openUrl(target);
@@ -255,6 +285,34 @@ public class FeedbackDetailActivity extends ThemedActivity {
             if (url.equals(items.get(i).url)) return items.get(i);
         }
         return null;
+    }
+
+    /**
+     * 这条附件能不能在应用内看。
+     *
+     * <p>老反馈里的附件可能没有 {@code kind}，接口也没给 sizeText；早期版本在这里
+     * 直接拿 {@code kind} 判断，缺字段时一律被当成「看不了」，表现为「点了只能下载」。
+     * 现在交给 {@link AttachmentViewer.Item} 按后缀补齐后再判断。
+     */
+    private static boolean canPreview(AttachmentViewer.Item item) {
+        if (item == null) return false;
+        String kind = item.kind;
+        if (kind == null || kind.length() == 0) {
+            kind = AttachmentViewer.guessKind(item.name);
+        }
+        return AttachmentViewer.canPreview(kind);
+    }
+
+    /** 附件名缺失时用序号兜底，避免整行只剩一个下载按钮。 */
+    private static String requireName(String name, int index) {
+        if (name != null && name.length() > 0) return name;
+        return Strings.get(R.string.feedbackdetailactivity_026, index + 1);
+    }
+
+    /** 按纯文本打开时用的替身：名称与类型都改成文本，查看器不必再猜走哪条路。 */
+    private static AttachmentViewer.Item asTextItem(AttachmentViewer.Item src) {
+        return new AttachmentViewer.Item(src.name, src.sizeText, src.url,
+                AttachmentViewer.Kind.TEXT);
     }
 
     @Override

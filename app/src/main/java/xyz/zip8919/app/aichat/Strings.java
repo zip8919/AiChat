@@ -27,4 +27,9 @@ public final class Strings {
     public static String get(int resId, Object... args) {
         return app.getString(resId, args);
     }
+
+    /** 需要直接拿资源对象时用（后台线程构建页面、取尺寸等），同样是应用级 Context。 */
+    static Context context() {
+        return app;
+    }
 }

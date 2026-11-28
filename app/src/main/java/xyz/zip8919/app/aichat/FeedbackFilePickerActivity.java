@@ -311,20 +311,65 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
     // ------------------------------------------------------------ 预览
 
-    /** 会话详情：与存储页同一套信息，但去掉删除，避免在反馈流程里误删会话。 */
-    private void showConversation(final FeedbackFileSource.Item it) {
-        String meta;
+    private String previewTitle(FeedbackFileSource.Item it) {
+        if (it.title != null && it.title.length() > 0) return it.title;
+        return it.file.getName();
+    }
+
+    /** 文件大小与修改时间，各分类共用一行说明。 */
+    private String previewMeta(FeedbackFileSource.Item it) {
         String size = Formatter.formatShortFileSize(this, it.file.length());
         String time = DateFormat.format("yyyy-MM-dd HH:mm", it.updatedAt).toString();
-        if (it.messageCount >= 0) {
-            meta = Strings.get(R.string.feedbackfilepickeractivity_036,
-                    it.messageCount, size, time);
-        } else {
-            meta = Strings.get(R.string.feedbackfilepickeractivity_037, size, time);
+        if (it.category == FeedbackFileSource.CAT_CONVERSATION && it.messageCount >= 0) {
+            return Strings.get(R.string.feedbackfilepickeractivity_036, it.messageCount, size, time);
         }
+        return Strings.get(R.string.feedbackfilepickeractivity_037, size, time);
+    }
+
+    /**
+     * 各类文件的说明。配置文件和日志会原样交给服务端，这里写清内容是什么、
+     * 哪些地方已经打码，用户点「查看」之前就知道自己要上传什么。
+     */
+    private String previewDescription(FeedbackFileSource.Item it) {
+        switch (it.category) {
+            case FeedbackFileSource.CAT_CONVERSATION:
+                return Strings.get(R.string.feedbackfilepickeractivity_042);
+            case FeedbackFileSource.CAT_FILE:
+                return Strings.get(R.string.feedbackfilepickeractivity_043);
+            case FeedbackFileSource.CAT_IMAGE:
+                return Strings.get(R.string.feedbackfilepickeractivity_044);
+            case FeedbackFileSource.CAT_LOG:
+                return Strings.get(R.string.feedbackfilepickeractivity_045);
+            case FeedbackFileSource.CAT_CONFIG:
+                return it.masked
+                        ? Strings.get(R.string.feedbackfilepickeractivity_046)
+                        : Strings.get(R.string.feedbackfilepickeractivity_047);
+            default:
+                return "";
+        }
+    }
+
+    /** 行内「查看 / 预览」按分类分派。 */
+    private void openDetail(FeedbackFileSource.Item item) {
+        switch (item.category) {
+            case FeedbackFileSource.CAT_CONVERSATION:
+                showConversation(item);
+                break;
+            case FeedbackFileSource.CAT_THEME:
+                showThemeDetail(item);
+                break;
+            default:
+                showFileDetail(item);
+                break;
+        }
+    }
+
+    /** 会话详情：与存储页同一套信息，但去掉删除，避免在反馈流程里误删会话。 */
+    private void showConversation(final FeedbackFileSource.Item it) {
         AcDialog.builder(this)
-                .setTitle(it.title)
-                .setMessage(meta)
+                .setTitle(previewTitle(it))
+                .setMessage(previewMeta(it) + "\n\n"
+                        + Strings.get(R.string.feedbackfilepickeractivity_042))
                 .setPositiveButton(Strings.get(R.string.feedbackfilepickeractivity_025),
                         new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface d, int w) {
@@ -336,23 +381,55 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     }
 
     /**
-     * 跳到主界面查看这条会话。用 REORDER_TO_FRONT 而不是新开实例：
-     * 主界面持有 WebView 与请求状态，第二个实例会让两份界面同时监听同一份数据。
-     * 返回键落回本页，勾选状态还在。
+     * 查看这条会话的内容。
+     *
+     * <p>走「只查看」的对话页而不是主界面：主界面是栈底页面，切过去之后返回键直接
+     * 退出应用，反馈编辑页与已选的附件一起丢；而且主界面会把这条会话变成「当前会话」，
+     * 用户只是看一眼，不该改到聊天状态。只查看页返回键就回到本页，勾选与页签都还在。
      */
     private void openConversation(FeedbackFileSource.Item it) {
         if (it.conversationId == null || it.conversationId.length() == 0) return;
-        Intent i = new Intent(this, MainActivity.class);
-        i.putExtra("conversation_id", it.conversationId);
-        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        Intent i = new Intent(this, ConversationManagerActivity.class);
+        i.putExtra(ConversationManagerActivity.EXTRA_VIEW_ONLY, true);
+        i.putExtra(StorageActivity.EXTRA_HIGHLIGHT_ID, it.conversationId);
         startActivity(i);
     }
 
+    /**
+     * 主题：先在弹窗里给出名称、作者、说明与文件信息，再从「预览效果」进只读预览页。
+     * 只给一个直接跳转的话，用户在列表里分不清哪份是哪套。
+     */
+    private void showThemeDetail(final FeedbackFileSource.Item it) {
+        final String id = themeIdOf(it);
+        Theme theme = id == null ? null : ThemeRepository.getInstance().find(id);
+        StringBuilder msg = new StringBuilder();
+        msg.append(previewMeta(it));
+        if (theme != null) {
+            String desc = theme.description == null ? "" : theme.description.trim();
+            if (desc.length() > 0) msg.append("\n\n").append(desc);
+            String author = theme.author == null ? "" : theme.author.trim();
+            if (author.length() > 0) {
+                msg.append('\n').append(Strings.get(R.string.feedbackfilepickeractivity_050, author));
+            }
+        } else {
+            msg.append("\n\n").append(Strings.get(R.string.feedbackfilepickeractivity_049));
+        }
+        AcDialog.builder(this)
+                .setTitle(previewTitle(it))
+                .setMessage(msg.toString())
+                .setPositiveButton(Strings.get(R.string.feedbackfilepickeractivity_026),
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                previewTheme(it);
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.feedbackfilepickeractivity_038), null)
+                .show();
+    }
+
     private void previewTheme(FeedbackFileSource.Item it) {
-        String name = it.file.getName();
-        String id = name.endsWith(".actheme")
-                ? name.substring(0, name.length() - 8) : name;
-        Theme theme = ThemeRepository.getInstance().find(id);
+        String id = themeIdOf(it);
+        Theme theme = id == null ? null : ThemeRepository.getInstance().find(id);
         if (theme == null || theme.fileMissing || theme.versionIncompatible) {
             AcToast.show(this, Strings.get(R.string.feedbackfilepickeractivity_033));
             return;
@@ -361,6 +438,41 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         i.putExtra("theme_id", id);
         i.putExtra(ThemePreviewActivity.EXTRA_READ_ONLY, true);
         startActivity(i);
+    }
+
+    private static String themeIdOf(FeedbackFileSource.Item it) {
+        if (it == null || it.file == null) return null;
+        String name = it.file.getName();
+        return name.endsWith(".actheme") ? name.substring(0, name.length() - 8) : name;
+    }
+
+    /**
+     * 其它分类（已保存文件、图片、日志、配置）的详情：说明 + 文件本身。
+     * 图片进图片查看器，文本类进文本查看器并带高亮，其余交给系统应用打开。
+     */
+    private void showFileDetail(final FeedbackFileSource.Item it) {
+        final boolean image = FileActions.isImage(it.file.getName());
+        final boolean text = !image && !FileActions.isBinaryName(it.file.getName());
+
+        AcDialog.builder(this)
+                .setTitle(previewTitle(it))
+                .setMessage(previewMeta(it) + "\n\n" + previewDescription(it))
+                .setPositiveButton((image || text)
+                                ? Strings.get(R.string.feedbackfilepickeractivity_025)
+                                : Strings.get(R.string.feedbackfilepickeractivity_048),
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                if (image) {
+                                    FileActions.previewImage(FeedbackFilePickerActivity.this, it.file);
+                                } else if (text) {
+                                    FileActions.viewText(FeedbackFilePickerActivity.this, it.file);
+                                } else {
+                                    FileActions.open(FeedbackFilePickerActivity.this, it.file);
+                                }
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.feedbackfilepickeractivity_038), null)
+                .show();
     }
 
     // ------------------------------------------------------------ 适配器
@@ -405,12 +517,7 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                         if (preparing) return;
                         Object tag = v.getTag();
                         if (!(tag instanceof FeedbackFileSource.Item)) return;
-                        FeedbackFileSource.Item item = (FeedbackFileSource.Item) tag;
-                        if (item.category == FeedbackFileSource.CAT_CONVERSATION) {
-                            showConversation(item);
-                        } else if (item.category == FeedbackFileSource.CAT_THEME) {
-                            previewTheme(item);
-                        }
+                        openDetail((FeedbackFileSource.Item) tag);
                     }
                 });
             }
@@ -425,8 +532,10 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
             TextView state = (TextView) row.findViewById(R.id.pick_state);
 
             FileIconBinder.bind(icon, it.file);
-            name.setText(it.category == FeedbackFileSource.CAT_CONVERSATION && it.title.length() > 0
-                    ? it.title : it.file.getName());
+            // 会话用标题、主题用主题名，其余用文件名：只给文件名时用户认不出是哪一份
+            boolean hasTitle = it.title != null && it.title.length() > 0
+                    && !it.title.equals(it.file.getName());
+            name.setText(hasTitle ? it.title : it.file.getName());
 
             String size = Formatter.formatShortFileSize(FeedbackFilePickerActivity.this,
                     it.file.length());
@@ -434,6 +543,10 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
             if (it.category == FeedbackFileSource.CAT_CONVERSATION && it.messageCount >= 0) {
                 meta.setText(Strings.get(R.string.feedbackfilepickeractivity_036,
                         it.messageCount, size, time));
+            } else if (it.category == FeedbackFileSource.CAT_THEME && hasTitle) {
+                // 主题名与文件名不同时两行都写：名称在上，文件名在下
+                meta.setText(Strings.get(R.string.feedbackfilepickeractivity_051,
+                        it.file.getName(), size));
             } else {
                 meta.setText(Strings.get(R.string.feedbackfilepickeractivity_037, size, time));
             }
@@ -452,7 +565,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                 action.setVisibility(View.VISIBLE);
                 action.setText(R.string.feedbackfilepickeractivity_026);
             } else {
-                action.setVisibility(View.GONE);
+                // 已保存文件、图片、日志、配置都可以先看一眼再决定要不要附上
+                action.setVisibility(View.VISIBLE);
+                action.setText(R.string.feedbackfilepickeractivity_025);
             }
 
             boolean picked = chosen.containsKey(it.key());

@@ -248,9 +248,17 @@ final class FeedbackFileSource {
         if (files == null) return;
         for (int i = 0; i < files.length; i++) {
             File f = files[i];
-            if (!f.isFile() || !f.getName().endsWith(".actheme")) continue;
+            String name = f.getName();
+            if (!f.isFile() || !name.endsWith(".actheme")) continue;
+            String id = name.substring(0, name.length() - 8);
             Item it = new Item(CAT_THEME, f);
-            it.previewable = true;
+            // 列表里只显示文件名时用户分不清哪份是想要的那套，把主题自己的名称一并带上
+            Theme t = ThemeRepository.getInstance().find(id);
+            if (t != null) {
+                String title = t.name == null ? "" : t.name.trim();
+                if (title.length() > 0) it.title = title;
+                it.previewable = !t.fileMissing && !t.versionIncompatible;
+            }
             out.add(it);
         }
         sortByMtime(out);

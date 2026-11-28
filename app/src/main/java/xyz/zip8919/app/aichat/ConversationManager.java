@@ -422,6 +422,28 @@ public class ConversationManager {
         LogUtil.i(TAG, "ensureMessagesLoaded: %s msgs=%d", c.id, c.messages.size());
     }
 
+    /**
+     * 只读读取一条会话的完整内容，供「查看历史」这类不改状态的界面使用。
+     *
+     * <p>不动「当前会话」、不写索引、不落盘：查看页可能正在主界面聊天时被打开，
+     * 任何副作用都会把正在进行的会话切走。文件缺失或解析失败返回 null。
+     */
+    Conversation readConversation(String conversationId) {
+        if (!StorageManager.isValidConversationId(conversationId)) return null;
+        String content = storageManager.loadConversation(conversationId);
+        if (content == null || content.length() == 0) return null;
+        try {
+            Conversation conv = fromJson(content);
+            if (conv == null) return null;
+            conv.id = conversationId;
+            conv.messagesLoaded = true;
+            return conv;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "readConversation failed: %s : %s", conversationId, e.getMessage());
+            return null;
+        }
+    }
+
     public void deleteConversation(String conversationId) {
         // 先落盘队列里的写：否则删完文件后，队列里排着的保存会把它重新写回来
         flushSaves();

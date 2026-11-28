@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.EditText;
@@ -23,6 +24,15 @@ public class ConversationManagerActivity extends ThemedActivity {
     private static final String KEY_SCROLL_POS = "history_scroll_pos";
     /** 「工具」入口的一次性引导：只提示一次，之后再进来就不打扰。 */
     private static final String KEY_TOOLS_HINT_SHOWN = "tools_entry_hint_shown";
+
+    /**
+     * 只查看模式。调用页（反馈选择器、工具页等）带上这个标记进入时，本页只展示对话内容：
+     * 点会话在原页展开，不切到主界面、不新建、不清空、不进工具，返回键直接回调用页。
+     *
+     * <p>这样做是因为主界面是栈底页面，任何「跳回主界面」的路径都会把调用页与它上面
+     * 已填的内容一起挤出返回路径，用户看到的是一次无法回退的跳转。
+     */
+    static final String EXTRA_VIEW_ONLY = "view_only";
 
     /**
      * 只有「从本页点进某个会话、再返回」才恢复上次的滚动位置。
@@ -54,6 +64,19 @@ public class ConversationManagerActivity extends ThemedActivity {
      */
     private boolean fromStorage = false;
 
+    /**
+     * 只查看模式：从反馈页、工具页等非聊天界面点进来查看某条会话。
+     *
+     * <p>此时本页不是「回到主界面」的叉路，而是一层独立的查看页：点会话就在本页显示
+     * 这段对话，不能切到主界面、不能新建会话、清空历史、跳工具页——本页一旦关掉，
+     * 调用页的返回路径与已填内容都会丢。返回键直接回到调用页。
+     */
+    private boolean browseMode = false;
+    /** 只查看模式下点开的会话内容容器；相同时不再重复渲染。 */
+    private String viewingId;
+    /** 只查看模式下当前展示的会话内容区。 */
+    private ConversationReader reader;
+
     /** 从「最占空间」跳进来时要定位的会话 id。 */
     private String highlightId;
 
@@ -76,6 +99,13 @@ public class ConversationManagerActivity extends ThemedActivity {
                 && getIntent().getBooleanExtra(StorageActivity.EXTRA_FROM_STORAGE, false);
         this.highlightId = getIntent() == null ? null
                 : getIntent().getStringExtra(StorageActivity.EXTRA_HIGHLIGHT_ID);
+        this.browseMode = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_VIEW_ONLY, false);
+        if (browseMode) {
+            // 只查看时没有「回到主界面」这条路，标题写清在看什么
+            TextView heading = (TextView) findViewById(R.id.conv_mgr_title);
+            if (heading != null) heading.setText(R.string.activity_conversation_manager_010);
+        }
         if (highlightId != null) LogUtil.i(TAG, "highlight conversation: %s", highlightId);
         this.conversationManager = ConversationManager.getInstance();
         // 此刻「当前会话」必已由主界面建立，缓存引用即可安全同步标题；
@@ -89,16 +119,70 @@ public class ConversationManagerActivity extends ThemedActivity {
         this.sortToggle = (TextView) findViewById(R.id.sort_toggle);
 
         initButtons();
+        if (browseMode) applyBrowseMode();
         loadConversations();
         updateSelectionBar();
+    }
+
+    /**
+     * 只查看模式的骨架：隐藏「新建 / 清空」这类会改动历史的按钮，在原页里加一块
+     * 只读内容区。列表点开时内容的去处由 {@link #viewConversation(Conversation)} 决定。
+     */
+    private void applyBrowseMode() {
+        findViewById(R.id.new_conversation_button).setVisibility(View.GONE);
+        findViewById(R.id.clear_history_button).setVisibility(View.GONE);
+        findViewById(R.id.tools_entry_button).setVisibility(View.GONE);
+
+        ViewGroup holder = (ViewGroup) listView.getParent();
+        if (holder == null) return;
+        int index = holder.indexOfChild(listView);
+        float weight = listView.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? ((LinearLayout.LayoutParams) listView.getLayoutParams()).weight : 1f;
+        reader = ConversationReader.create(this, (LinearLayout) holder);
+        // 列表与内容区上下平分：列表负责挑，内容负责看，窄屏上各有半屏。
+        // 列表原本是 weight=1 且高度 0dp，这里仍按同一套权重，只是再插一份给内容区。
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, weight);
+        listView.setLayoutParams(listLp);
+        LinearLayout.LayoutParams readerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, weight * 1.4f);
+        reader.root().setLayoutParams(readerLp);
+        holder.addView(reader.root(), index + 1);
+        reader.root().setVisibility(View.GONE);
+    }
+
+    /**
+     * 只查看模式下打开一条会话：内容画在下方，列表保持不动。
+     * 同一时刻只展示一条，再点另一条直接替换，不做多开。
+     */
+    private void viewConversation(Conversation conv) {
+        if (conv == null) return;
+        if (conv.id != null && conv.id.equals(viewingId) && reader != null
+                && reader.root().getVisibility() == View.VISIBLE) {
+            reader.hide();
+            viewingId = null;
+            return;
+        }
+        viewingId = conv.id;
+        reader.show(conv);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (browseMode) return;   // 只查看不改动「上次滚动位置」，免得影响下次打开历史页
         int first = listView.getFirstVisiblePosition();
         uiState.edit().putInt(KEY_SCROLL_POS, first).apply();
         LogUtil.d(TAG, "onPause: saved scroll pos=%d", first);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (reader != null) {
+            reader.destroy();
+            reader = null;
+        }
+        super.onDestroy();
     }
 
     private void initButtons() {
@@ -110,13 +194,17 @@ public class ConversationManagerActivity extends ThemedActivity {
                 startActivity(new Intent(ConversationManagerActivity.this, ToolsActivity.class));
             }
         });
-        if (!uiState.getBoolean(KEY_TOOLS_HINT_SHOWN, false)) {
+        if (!browseMode && !uiState.getBoolean(KEY_TOOLS_HINT_SHOWN, false)) {
             uiState.edit().putBoolean(KEY_TOOLS_HINT_SHOWN, true).apply();
             AcToast.showLong(this, Strings.get(R.string.conversationmanageractivity_001));
         }
 
         findViewById(R.id.new_conversation_button).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                if (browseMode) {
+                    // 新建会话只能在主界面里进行，从查看页跳过去会把调用页挤出返回路径
+                    return;
+                }
                 LogUtil.d(TAG, "click: new conversation");
                 Conversation conv = conversationManager.createNewConversation();
                 LogUtil.i(TAG, "new conversation created: id=%s -> return to main", conv.id);
@@ -132,6 +220,10 @@ public class ConversationManagerActivity extends ThemedActivity {
 
         findViewById(R.id.clear_history_button).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                if (browseMode) {
+                    // 只查看时本页不是「历史管理」入口，清空会把别人的记录一起删掉
+                    return;
+                }
                 if (selectionMode) {
                     LogUtil.d(TAG, "click: clear history ignored, selection mode on");
                     return;
@@ -225,6 +317,11 @@ public class ConversationManagerActivity extends ThemedActivity {
                     showStorageDetail(conv);
                     return;
                 }
+                if (browseMode) {
+                    // 只查看：原地切换内容，不关页、不交出会话 id，查看完返回键回到调用页
+                    viewConversation(conv);
+                    return;
+                }
                 // 返回本页时恢复滚动位置；冷启动/新建会话不恢复
                 restoreScrollNextTime = true;
                 Intent result = new Intent();
@@ -272,7 +369,8 @@ public class ConversationManagerActivity extends ThemedActivity {
         }
         selectionCount.setText(selectionMode
                 ? (Strings.get(R.string.conversationmanageractivity_010, adapter == null ? 0 : adapter.getSelectedCount(), conversations.size()))
-                : (fromStorage ? Strings.get(R.string.conversationmanageractivity_011) : Strings.get(R.string.conversationmanageractivity_012)));
+                : (browseMode ? Strings.get(R.string.conversationmanageractivity_052)
+                        : (fromStorage ? Strings.get(R.string.conversationmanageractivity_011) : Strings.get(R.string.conversationmanageractivity_012))));
     }
 
     /** 按当前模式排序。作用在副本上，不动 ConversationManager 内部列表。 */
@@ -487,6 +585,10 @@ public class ConversationManagerActivity extends ThemedActivity {
                                 conversationManager.saveConversationAsync(conv);
                             }
                             adapter.notifyDataSetChanged();
+                            if (viewingId != null && viewingId.equals(conv.id) && reader != null) {
+                                // 正在看的就是这条：标题跟着改，不必重新渲染正文
+                                reader.updateTitle(newTitle);
+                            }
                             AcToast.show(ConversationManagerActivity.this, Strings.get(R.string.conversationmanageractivity_037));
                             LogUtil.i(TAG, "rename ok: id=%s -> '%s'", conv.id, newTitle);
                         } else {
@@ -523,6 +625,10 @@ public class ConversationManagerActivity extends ThemedActivity {
                                             }
                                         }
                                         if (adapter != null) adapter.notifyDataSetChanged();
+                                        if (viewingId != null && viewingId.equals(conv.id)) {
+                                            viewingId = null;
+                                            if (reader != null) reader.hide();
+                                        }
                                         LogUtil.d(TAG, "delete done: remaining=%d", conversations.size());
                                         AcToast.show(ConversationManagerActivity.this, Strings.get(R.string.conversationmanageractivity_044));
                                     }
@@ -554,6 +660,8 @@ public class ConversationManagerActivity extends ThemedActivity {
                         if (isFinishing() || isDestroyed()) return;
                         conversations.clear();
                         adapter.notifyDataSetChanged();
+                        viewingId = null;
+                        if (reader != null) reader.hide();
                         LogUtil.i(TAG, "clearAllHistory done: %d remaining", conversations.size());
                         AcToast.show(ConversationManagerActivity.this, Strings.get(R.string.conversationmanageractivity_046));
                     }

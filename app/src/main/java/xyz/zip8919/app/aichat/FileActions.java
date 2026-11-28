@@ -204,8 +204,8 @@ final class FileActions {
         return MainActivity.detectLang(content);
     }
 
-    /** 二进制文件绝不能当文本读写：按 UTF-8 解再存回去，等于把文件写坏。 */
-    private static boolean isBinary(String name) {
+    /** 按扩展名判断是不是二进制。二进制文件绝不能当文本读写：按 UTF-8 解再存回去，等于把文件写坏。 */
+    static boolean isBinaryName(String name) {
         // svg 的 MIME 也是 image/*，但它是纯文本，必须放过
         if (isSvg(name)) return false;
         String m = mimeOf(name);
@@ -282,7 +282,7 @@ final class FileActions {
             AcToast.show(a, Strings.get(R.string.fileactions_010));
             return;
         }
-        if (isBinary(f.getName())) {
+        if (isBinaryName(f.getName())) {
             AcToast.show(a, Strings.get(R.string.fileactions_011));
             return;
         }

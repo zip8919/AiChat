@@ -165,6 +165,11 @@ public class FeedbackComposeActivity extends ThemedActivity {
         }
     }
 
+    /**
+     * 选择器里为了「查看会话」会把自身再压进栈一次（主界面是栈底，直接回去等于丢掉
+     * 已填内容）。那一份被弹出后什么也不带回，所以这里收到 RESULT_CANCELED 时
+     * 也不能清掉已经添加过的文件——只有确实带回结果时才处理。
+     */
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);

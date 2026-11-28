@@ -257,6 +257,12 @@
     <string name="conversationmanageractivity_044">已删除</string>
     <string name="conversationmanageractivity_045">取消</string>
     <string name="conversationmanageractivity_046">已清空所有历史对话</string>
+    <string name="conversationmanageractivity_047">查看对话</string>
+    <string name="conversationmanageractivity_048">点选一条对话，在这里查看内容</string>
+    <string name="conversationmanageractivity_049">这段对话读不出来，返回后换一条，或在存储管理里删除它。</string>
+    <string name="conversationmanageractivity_050">返回列表</string>
+    <string name="conversationmanageractivity_051">共 %1$d 条消息</string>
+    <string name="conversationmanageractivity_052">点按查看对话，再次点按收起</string>
     <string name="cropactivity_001">没有可裁剪的图片</string>
     <string name="cropactivity_002">不是可识别的图片</string>
     <string name="cropactivity_003">图片解码失败</string>
@@ -2249,6 +2255,7 @@
     <string name="feedbackdetailactivity_023">内容加载失败，检查网络后重试，或下载后查看。</string>
     <string name="feedbackdetailactivity_024">文件是空的</string>
     <string name="feedbackdetailactivity_025">文件较长，只显示前一部分，完整内容请下载查看。</string>
+    <string name="feedbackdetailactivity_026">附件 %1$d</string>
     <string name="mainactivity_181">直接显示完整回答</string>
     <string name="mainactivity_182">直接显示</string>
     <string name="offline_banner_text">当前无网络连接，无法发送消息</string>
@@ -2331,4 +2338,14 @@
     <string name="feedbackfilepickeractivity_039">选择要附带的文件</string>
     <string name="feedbackfilepickeractivity_040">返回</string>
     <string name="feedbackfilepickeractivity_041">选中的文件内容会随反馈上传。配置文件里的密钥与敏感内容只保留前 5 位和后 3 位。</string>
+    <string name="feedbackfilepickeractivity_042">完整对话记录，包含你的消息、模型回复与工具调用结果。点「查看」会打开这条对话。</string>
+    <string name="feedbackfilepickeractivity_043">从对话里保存下来的文件，内容会原样附上。</string>
+    <string name="feedbackfilepickeractivity_044">对话里用到的图片，会以原图附上。</string>
+    <string name="feedbackfilepickeractivity_045">运行记录，用于定位闪退与请求异常，已隐藏密钥。</string>
+    <string name="feedbackfilepickeractivity_046">应用配置，密钥只保留前 5 位和后 3 位，其余敏感内容同样打码，原文件不会被修改。</string>
+    <string name="feedbackfilepickeractivity_047">应用数据文件，不含密钥，会原样附上。</string>
+    <string name="feedbackfilepickeractivity_048">打开方式</string>
+    <string name="feedbackfilepickeractivity_049">这个主题文件读不出来，只能按原文件附上。</string>
+    <string name="feedbackfilepickeractivity_050">作者 %1$s</string>
+    <string name="feedbackfilepickeractivity_051">%1$s · %2$s</string>
 </resources>
