@@ -1440,11 +1440,13 @@ final class RendererAssets {
             "while(live.firstChild){" +
             "var card=live.firstChild;" +
             "var key=card.getAttribute?card.getAttribute('data-tool-key'):null;" +
-            "if(key){" +
+            // 占位卡片（正在调用，无 key）不搬：结果卡片已在 base 里，
+            // 搬过去就是两份；调用被中止时更不能把「正在调用」留在历史里
+            "if(!key){live.removeChild(card);continue;}" +
             "var dup=false;" +
             "for(var hi=0;hi<have.length;hi++){" +
             "if(have[hi].getAttribute('data-tool-key')===key){dup=true;break;}}" +
-            "if(dup){live.removeChild(card);continue;}}" +
+            "if(dup){live.removeChild(card);continue;}" +
             "b.appendChild(card);}" +
             "if(live.parentNode)live.parentNode.removeChild(live);};" +
             "window.streamBase=function(html,idx,note){" +
@@ -2613,7 +2615,8 @@ final class RendererAssets {
             // 用纯 DOM 往 tail 里写卡片：不解析 markdown，开销远小于实时渲染，
             // 轮次结束时由 streamCommitTail 一并搬进 base。
             "window.liveTools=function(html,reset,idx){" +
-            "if(!html||html.length===0)return;" +
+            // html 为空且 reset=true 是「摘掉占位卡片」：清除后直接返回
+            "if(html==null||html==undefined)html='';" +
             // 指定了目标气泡就按 data-idx 精确取，见 __msgAi
             "var c=window.__aiContent(idx);" +
             "if(!c)return;" +
@@ -2629,6 +2632,7 @@ final class RendererAssets {
             "if(reset){var olds=t.querySelector('.tool-live');" +
             // 只清这一轮临时写入的卡片，不碰已经渲染进 tail 的历史卡片
             "if(olds&&olds.parentNode)olds.parentNode.removeChild(olds);" +
+            "if(!html||html.length===0)return;" +
             "var wrap=document.createElement('div');wrap.className='tool-live';t.appendChild(wrap);" +
             "t=wrap;}" +
             "var d=document.createElement('div');d.innerHTML=html;" +
