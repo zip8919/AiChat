@@ -3450,7 +3450,9 @@ public class MainActivity extends ThemedActivity {
 
         public void renderLiveTools(final String incrementalHtml, final boolean reset) {
             final int generation = requestGeneration.get();
-            if (incrementalHtml == null || incrementalHtml.length() == 0) return;
+            // html 为空且带 reset 是「摘掉占位卡片」的清除语义，不能拦掉
+            if (incrementalHtml == null) return;
+            if (incrementalHtml.length() == 0 && !reset) return;
             runOnUiThread(new Runnable() {
                 public void run() {
                     if (requestGeneration.get() != generation) return;
