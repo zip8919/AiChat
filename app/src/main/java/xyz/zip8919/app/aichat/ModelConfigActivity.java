@@ -1058,6 +1058,8 @@ public class ModelConfigActivity extends ThemedActivity {
                     // （档位已不逐个测）。整轮没跑通（error 非空）才算失败：
                     // 「端点不吃思考参数」是探到了结论，不是失败。
                     boolean probed = rep.error == null || rep.error.length() == 0;
+                    // 成功带 ✓、失败带 ✗：列表上不用逐行读文字就能区分结果
+                    if (probed) badge = "✓ " + badge;
                     reportBadge(key, badge, !probed);
                     if (!probed) {
                         fail.incrementAndGet();
