@@ -1230,6 +1230,10 @@ final class ChatStreamRunner {
             ui.showStatus(text, job.generation, currentTrace(), job.aiIndex);
         }
 
+        public void onToolLive(String html) {
+            ui.renderLiveTools(html, true);
+        }
+
         public void onTraceAppended(String traceSoFar) {
             if (session.isCurrent(job.generation)) {
                 ui.renderTrace(traceSoFar, job.generation, null, job.aiIndex);
