@@ -182,6 +182,23 @@ final class ToolCalls {
         }
     }
 
+    /**
+     * 工具执行期间的「正在调用」占位卡片：与结果卡片同款外观，先挂进气泡，
+     * 执行完由 trace 里的结果卡片接替。
+     *
+     * <p>以前这一段时间只有一行纯文本状态，结果卡片要等执行完才出现，
+     * 用户看到的调用过程是一片空白。
+     */
+    static String liveCard(String name, JSONObject args) {
+        try {
+            return "<div class=\"tool-card tool-live-card\"><div class=\"tool-card-head\">"
+                    + Html.esc(statusText(name, args))
+                    + "</div></div>";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     /** 工具执行期间显示在气泡里的状态文案。 */
     static String statusText(String name, JSONObject args) {
         if (WebSearchTool.TOOL_TIME.equals(name)) {
