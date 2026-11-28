@@ -1029,7 +1029,14 @@ public class ModelConfigActivity extends ThemedActivity {
                     // 结论写回配置：即使后面整体停止，已经探到的也不浪费
                     // 视觉与档位分开落地：不支持思考参数的模型也可能能看图
                     if (rep.vision != null) m.supportsVision = rep.vision.booleanValue();
-                    if (rep.ok() && !rep.levels.isEmpty()) {
+                    if (rep.ok() && rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
+                        // 只测了开关：六档照常全部可选，档位强度没有实测结论
+                        m.setLevelList(ThinkingLevels.ORDER);
+                        m.supportsThinking = true;
+                        m.levelsUnverifiable = false;
+                        m.probedAt = System.currentTimeMillis();
+                        if (p != null) p.thinkingType = rep.thinkingFormat;
+                    } else if (rep.ok() && !rep.levels.isEmpty()) {
                         m.setLevelList(rep.levels);
                         m.supportsThinking = true;
                         m.levelsUnverifiable = rep.unverifiable;
@@ -1048,8 +1055,10 @@ public class ModelConfigActivity extends ThemedActivity {
                     cfg.bumpProbeRevision();
                     cfg.save();
                     String badge = probeBadge(rep);
-                    reportBadge(key, badge, !rep.ok() || rep.levels.isEmpty());
-                    if (!rep.ok() || rep.levels.isEmpty()) {
+                    boolean probed = rep.ok()
+                            && (!rep.levels.isEmpty() || (rep.levelsSkipped && rep.thinkingFormat.length() > 0));
+                    reportBadge(key, badge, !probed);
+                    if (!probed) {
                         fail.incrementAndGet();
                         details.add(m.label() + "：" + (rep.ok() ? Strings.get(R.string.modelconfigactivity_102) : rep.error));
                     } else {
@@ -1142,6 +1151,16 @@ public class ModelConfigActivity extends ThemedActivity {
 
     private static String probeBadge(CapabilityProbe.Report rep) {
         if (rep.levelsRejected) return Strings.get(R.string.modelconfigactivity_117);
+        if (rep.ok() && rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
+            // 只测了开关：写出「能思考」，不把没测的档位写成某一档
+            StringBuilder sb = new StringBuilder();
+            sb.append(Strings.get(R.string.modelconfigactivity_119))
+                    .append(Strings.get(R.string.capabilityprobe_026));
+            if (Boolean.TRUE.equals(rep.vision)) {
+                sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_149));
+            }
+            return sb.toString();
+        }
         if (!rep.ok() || rep.levels.isEmpty()) return Strings.get(R.string.modelconfigactivity_118);
         StringBuilder sb = new StringBuilder();
         String top = ThinkingLevels.highest(rep.levels);

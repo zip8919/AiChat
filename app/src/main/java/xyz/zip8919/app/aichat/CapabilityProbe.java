@@ -181,6 +181,21 @@ final class CapabilityProbe {
         boolean unverifiable;
         /** 六档逐个明确被拒：可以据此认定该模型不吃思考参数 */
         boolean levelsRejected;
+        /**
+         * 这次只探了开关、没探档位强度。
+         *
+         * <p>实测两个端点的档位参数起不到区分作用（见 {@link #probeSwitch}），
+         * 逐个档位打请求拿不到可信结论，于是在这里如实标注：开关已经测明白，
+         * 档位强度没有结论，界面不应该把「测不了」显示成「不支持」。
+         */
+        boolean levelsSkipped;
+        /**
+         * 开启思考所需的参数该按哪一档下发：{@code "boolean"} 或 {@code "object"}。
+         *
+         * <p>按端点对 {@code thinking.type=enabled} 的实际反应判定，而不是按模型名猜。
+         * 空值表示没探出来（例如端点默认就开着思考、两种写法都被接受）。
+         */
+        String thinkingFormat = "";
         /** 整轮失败原因（认证、网络、端点不可用）；为空表示至少走完了探测 */
         String error = "";
         /** 失败前的进展描述，列表里直接显示 */
@@ -226,140 +241,33 @@ final class CapabilityProbe {
 
         String url = Endpoint.chatUrl(snap);
 
-        // ---- 思考档位 ----
-        // 顺序很关键：先探「关闭」，再拿它的推理量当基线。理由：
-        //   · 端点默认就开着思考时，「不设参数」的基线里也有推理，拿它比只会得出
-        //     「各档都比基线少」，判不出任何结论；
-        //   · 真正能关掉的模型，关闭之后的推理量才是「没有思考」的干净基线，
-        //     各档与它比，多出来多少就是这一档真实加上去的推理。
-        // 关闭探不出来（关不掉 / 网络问题）时，退回用「不设参数」作基线。
-        int offSignal = -1;
-        // 关闭探测已经发了「不设参数」那一次，它同时就是档位对照的基线。
-        // 旧版在关闭探不出来时又发了一遍完全相同的请求——同一份 body、
-        // 同一道题，白多一次请求，遇到限流紧的端点还会额外触发 429。
-        String carryBase = null;
+        // ---- 思考开关 ----
+        // 顺序很关键：先探「关闭」，再探「打开」。先关后开能区分两件事：
+        //   · 默认就开着思考、又关不掉的端点，从「打开」那次看不出任何差别；
+        //   · 默认关着思考的端点，光看「关闭」也看不出它是否支持打开。
         if (stop == null || !stop.stopped()) {
             Intent off = probeOff(url, snap, model, stop);
-            carryBase = off.baseBody;
             rep.offSupported = off.supported;
-            offSignal = off.signal;
             if (Boolean.FALSE.equals(off.supported)) {
-                // 关不掉思考 ≠ 没有强度档位：o 系列、Gemini Pro 这类模型本来就
-                // 没有「关闭」，但 low / medium / high 是实打实支持的。
-                // 只标记「关不掉」，档位结论原样保留。
+                // 关不掉思考 ≠ 不能思考，也 ≠ 没有档位：只标记「关不掉」
                 rep.offBlocked = true;
             } else if (off.supported == null) {
                 rep.offUnverifiable = true;
             }
         }
 
-        // 对照组：优先用「关闭生效」那一次的推理量，其次用不设参数的那一次
-        int baseline = offSignal;
-        if (baseline < 0 && carryBase != null) {
-            // 关闭请求本身成功、只是判不出结论（例如两次都没有推理正文）：
-            // 那次「不设参数」的响应就是基线，直接用，不再重发。
-            baseline = reasoningSignal(carryBase);
-            LogUtil.d(TAG, "thinking baseline from off probe signal=%d", baseline);
-        }
-        if (baseline < 0 && (stop == null || !stop.stopped())
-                && url != null && snap.apiKey != null && snap.apiKey.trim().length() > 0) {
-            Raw b = post(url, snap.apiKey, thinkingBody(snap, model, null, false));
-            if (b.error == null && b.httpCode >= 200 && b.httpCode < 300) {
-                baseline = reasoningSignal(b.body);
-                LogUtil.d(TAG, "thinking baseline (no params) signal=%d", baseline);
-            }
-        }
-        LogUtil.d(TAG, "thinking baseline for levels=%d (off signal=%d)", baseline, offSignal);
-
-        ReasoningProfiles.Profile prof = ReasoningProfiles.of(model);
-        List<String> candidates = prof.levels.isEmpty()
-                ? new ArrayList<String>(ThinkingLevels.ORDER) : prof.levels;
-        // 各档位对应的推理量：level → 推理 token 数（缺失时按推理字数估）
-        List<String> accepted = new ArrayList<String>();
-        List<Integer> signals = new ArrayList<Integer>();
-        // 有档位的回复被输出上限截断：此时各档的推理都被削到同一个天花板，
-        // 比值全一样，不能再据此判「这一档没比基线多」——见过一次就当「思考打开了」。
-        boolean truncatedLevel = false;
-        int anyAbove = 0;
-        int tested = 0;
-        for (int i = 0; i < candidates.size(); i++) {
-            if (stop != null && stop.stopped()) {
-                rep.error = Strings.get(R.string.capabilityprobe_006);
-                return finish(rep, rep.levels, rep.vision, rep.unverifiable);
-            }
-            String level = candidates.get(i);
-            Raw r = post(url, snap.apiKey, thinkingBody(snap, model, level));
-            if (r.error != null) {
-                rep.note = ProviderTester.explainNetwork(snap, r.error);
-                break;
-            }
-            if (r.httpCode >= 200 && r.httpCode < 300) {
-                // 档位强度只能比推理正文：用量里的推理 token 受温度与问题复杂度
-                // 影响，同一档连发两次就能差三成；没有推理正文时它只能说明
-                // 「确实在想」，说明不了「想得更多」。
-                Signal ls = signalOf(r.body);
-                boolean textSeen = hasText(ls.reasoningText);
-                int sig = textSeen ? Math.max(1, ls.reasoningText.trim().length() * 2 / 3) : 0;
-                boolean trunc = truncated(r.body, probeMaxTokens(level));
-                OffDiag.log("探测·档位 %s：HTTP=%d 推理正文=%s 推理tokens=%d 正文=%d 截断=%s",
-                        level, r.httpCode, textSeen ? String.valueOf(sig) : "无",
-                        ls.reasoningTokens, ls.contentChars, trunc ? "是" : "否");
-                if (trunc) truncatedLevel = true;
-                // 这一档要么推理量跟基线明显不同（真的按档位变了），要么被输出
-                // 上限截断（也是「思考确实打开了」的旁证）。两者都不满足的档位不
-                // 列入：端点对不认识的档位一律回 200，光看状态码会把它们全算成支持。
-                //
-                // 判据必须双向。只能关掉思考时才是单向的：那时基线是 0，比 0 大
-                // 就说明在推理。关不掉思考的模型（o 系列、Gemini Pro）基线是端点
-                // 默认档——默认多半落在中间，比它低的档位推理更少，只判「更高」
-                // 会把 minimal / low 全丢掉，最后只剩高档被报成支持。
-                if (trunc || differsFrom(sig, baseline)) {
-                    accepted.add(level);
-                    signals.add(Integer.valueOf(sig));
-                    anyAbove++;
-                } else {
-                    LogUtil.d(TAG, "level %s differs too little from baseline (%d vs %d), drop",
-                            level, sig, baseline);
-                }
-                tested++;
-                continue;
-            }
-            if (!isRejection(r.httpCode)) {
-                // 401/403/404/429/5xx 不是档位问题：后面的档位也是同样的错，
-                // 继续探下去只会把「认证失败」误判成「各档全被拒绝」
-                rep.error = ProviderTester.describeFailure(snap, r.httpCode, r.body, model);
-                return finish(rep, rep.levels, rep.vision, rep.unverifiable);
-            }
-        }
-
-        if (!accepted.isEmpty()) {
-            rep.levels.addAll(accepted);
-            // 探过、但没有任何一档跟基线拉开差距（截断的档位除外）：端点收参数
-            // 却完全无视它。这时「各档强度」没法证实，结论写成「不可验证」，
-            // 而不是硬报支持。
-            if (anyAbove == 0 && tested > 0 && baseline >= 0) {
-                rep.unverifiable = true;
-            }
-
+        // 开关：能不能打开思考、用哪种写法。档位强度不再逐个探（见 probeSwitch 的说明）。
+        if (stop == null || !stop.stopped()) {
+            probeSwitch(rep, url, snap, model);
         }
 
         // ---- 图片输入 ----
-        // 与档位结论互不影响：不支持思考参数的模型也可能能看图，所以六档全被拒绝时
+        // 与思考开关互不影响：不支持思考参数的模型也可能能看图，所以开关探不出来时
         // 图片这一项照样要探，不能跟着一起作废。
         if (stop == null || !stop.stopped()) {
             probeVision(rep, url, snap, model, stop);
         }
 
-        if (rep.levels.isEmpty()) {
-            if (rep.unverifiable) {
-                // 端点对什么都回 200、回复里也没有推理痕迹：只能说「测不出来」，
-                // 不能像旧版那样报成「全部被拒绝」（用户会以为模型不能思考）。
-                rep.note = Strings.get(R.string.capabilityprobe_023);
-            } else {
-                rep.levelsRejected = true;
-                rep.error = Strings.get(R.string.capabilityprobe_009);
-            }
-        }
         return finish(rep, rep.levels, rep.vision, rep.unverifiable);
     }
 
@@ -446,6 +354,87 @@ final class CapabilityProbe {
             return Intent.withBase(Boolean.TRUE, 0, base.body);
         }
         return Intent.withBase(null, -1, base.body);
+    }
+
+    /**
+     * 思考开关探测：打开思考发一次，看端点认哪种写法。
+     *
+     * <p><b>为什么不再逐个探六个档位</b>：2026-11 实测两个端点、同一道短题、
+     * 每档重复 3 次，档位之间的推理量根本没有单调关系：
+     * <table border="1">
+     *   <caption>各档推理 token（minimal→max）</caption>
+     *   <tr><th>端点</th><th>均值</th><th>信噪比</th></tr>
+     *   <tr><td>hy4-flash</td><td>79 / 91 / 75 / 65 / 55 / 54</td>
+     *       <td>2.4</td></tr>
+     *   <tr><td>sensenova-6.8-flash</td><td>328 / 77 / 404 / 186 / 455 / 446</td>
+     *       <td>1.15</td></tr>
+     * </table>
+     * 商汤同一档位三次分别是 8 / 968 / 8 token——档内波动比档间差异还大，
+     * 判据怎么写都分不出来。既然测不出，就不该花 6 次请求、上万 token 去测，
+     * 更不该把「测不出来」显示成「六档支持」或「六档被拒绝」。
+     *
+     * <p>所以这里只回答一个问题：<b>这个端点能不能打开思考、用哪种写法</b>。
+     * 用 {@code adaptive} 而不是 {@code high}，是因为它代表端点自己的默认强度，
+     * 不假设端点认识任何档位名。档位列表留空，界面据此显示「档位未区分」，
+     * 六档仍然可选——选哪档由用户决定，不再由一次不可信的测量决定。
+     */
+    private static void probeSwitch(Report rep, String url, ProviderInfo snap, String model) {
+        rep.levelsSkipped = true;
+        if (url == null || snap.apiKey == null || snap.apiKey.trim().length() == 0) return;
+        Raw r = post(url, snap.apiKey, thinkingBody(snap, model, ThinkingLevels.ORDER.get(2)));
+        if (r.error != null) {
+            LogUtil.d(TAG, "switch probe: network %s", r.error);
+            return;
+        }
+        if (r.httpCode >= 200 && r.httpCode < 300) {
+            applySwitch(rep, true, hasText(signalOf(r.body).reasoningText));
+            return;
+        }
+        if (!isRejection(r.httpCode)) {
+            // 认证、限流、服务端错误：开关没测出来，不下结论
+            LogUtil.d(TAG, "switch probe: HTTP %d, no conclusion", r.httpCode);
+            return;
+        }
+        // 对象写法被拒：换成布尔开关再试一次，这是 vLLM / 自建网关的常见形态
+        try {
+            JSONObject b = new JSONObject(
+                    thinkingBody(snap, model, ThinkingLevels.ORDER.get(2), false));
+            b.put("enable_thinking", true);
+            Raw r2 = post(url, snap.apiKey, b.toString());
+            boolean ok = r2.httpCode >= 200 && r2.httpCode < 300;
+            applySwitch(rep, ok, ok && hasText(signalOf(r2.body).reasoningText));
+            OffDiag.log("探测·开关：对象写法 HTTP=%d，布尔写法 HTTP=%d → %s",
+                    r.httpCode, r2.httpCode,
+                    ok ? "布尔可用" : "两种写法都被拒");
+        } catch (Exception e) {
+            LogUtil.w(TAG, "switch probe boolean fallback failed: %s", e.getMessage());
+        }
+    }
+
+    /**
+     * 把「对象写法这次的结果」落成开关结论。
+     *
+     * <p>抽成纯函数是为了能离线验证：判错一次就会把「不能用思考」的模型显示成
+     * 能用（或反过来），而这条路径在设备上很难复现各种端点的组合。
+     *
+     * @param accepted 对象写法（{@code thinking.type=enabled}）是否被接受；
+     *                 为 false 时本参数表示「布尔写法是否可用」
+     */
+    static void applySwitch(Report rep, boolean accepted, boolean thinking) {
+        if (accepted) {
+            // 接受即认这种写法。没出现推理时不判「不支持」：端点可能默认就不思考，
+            // 也可能把「打开」当空操作；真不支持会在下一轮被 400 挡回来。
+            rep.thinkingFormat = "object";
+            return;
+        }
+        // 对象写法被拒：改由布尔写法决定。thinking 在这里表示「布尔写法是否可用」。
+        if (thinking) {
+            rep.thinkingFormat = "boolean";
+        } else {
+            // 两种写法都被拒：这个端点不接受思考参数
+            rep.thinkingFormat = "";
+            rep.levelsRejected = true;
+        }
     }
 
     /**
@@ -632,6 +621,12 @@ final class CapabilityProbe {
         if (levels != null && levels.size() > 0) {
             sb.append(Strings.get(R.string.capabilityprobe_014, ThinkingLevels.describe(levels)));
             if (unverifiable) sb.append(Strings.get(R.string.capabilityprobe_015));
+        }
+        if (rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
+            // 只测了开关：如实写成「能打开」，不把没测的档位说成支持或被拒
+            if (sb.length() > 0) sb.append("；");
+            sb.append(Strings.get(R.string.capabilityprobe_025,
+                    Strings.get(R.string.capabilityprobe_026)));
         }
         if (vision != null) {
             if (sb.length() > 0) sb.append("；");

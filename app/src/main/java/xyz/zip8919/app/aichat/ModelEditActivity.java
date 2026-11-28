@@ -49,6 +49,8 @@ public class ModelEditActivity extends ThemedActivity {
      * 随保存一起落盘。少了这一步，新建后探测的模型还会保留「关闭」选项。
      */
     private Boolean probedOffBlocked;
+    /** 探测得出的「打开思考用哪种写法」：boolean / object，空串表示没探出来。 */
+    private String probedThinkingFormat = "";
 
     /** 下拉里每一项对应的提供商唯一标识；空串表示「（未指定）」。 */
     private final List<String> providerKeys = new ArrayList<String>();
@@ -283,7 +285,9 @@ public class ModelEditActivity extends ThemedActivity {
         // 视觉与档位是两项独立结论：档位没探明白，图片输入的结果也照样落地
         if (rep.vision != null) visionCb.setChecked(rep.vision.booleanValue());
 
-        boolean levelsOk = rep.ok() && !rep.levels.isEmpty();
+        // 只测开关时档位列表为空，但「思考可用」这个结论是有的
+        boolean switchOk = rep.levelsSkipped && rep.thinkingFormat.length() > 0;
+        boolean levelsOk = rep.ok() && (!rep.levels.isEmpty() || switchOk);
         if (!levelsOk && !rep.levelsRejected && rep.vision == null
                 && rep.offSupported == null) {
             // 一档都没得出，也没探到图片：认证、网络或端点不可用，配置不动
@@ -300,7 +304,14 @@ public class ModelEditActivity extends ThemedActivity {
             // 实测能关、或这次没能判定：清掉旧结论，让「关闭」重新可用
             probedOffBlocked = Boolean.FALSE;
         }
-        if (levelsOk) {
+        if (levelsOk && rep.levelsSkipped) {
+            // 只测了开关：档位强度没有实测结论，六档照常全部可选。
+            // 不写「六档支持」这种没测过的结论，也不把没测过当成「被拒绝」。
+            probedLevels = new ArrayList<String>(ThinkingLevels.ORDER);
+            thinkingCb.setChecked(true);
+            probedThinkingFormat = rep.thinkingFormat;
+            sb.append(Strings.get(R.string.modeleditactivity_045));
+        } else if (levelsOk) {
             probedLevels = new ArrayList<String>(rep.levels);
             thinkingCb.setChecked(true);
             sb.append(Strings.get(R.string.modeleditactivity_022)).append(ThinkingLevels.describe(rep.levels));
@@ -390,12 +401,24 @@ public class ModelEditActivity extends ThemedActivity {
             target.supportsThinking = true;
             target.levelsUnverifiable = rep.unverifiable;
             target.probedAt = System.currentTimeMillis();
+        }
+        if (probedThinkingFormat.length() > 0) {
+            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
+            // 之后所有走这一家的模型都按实测的形态下发
+            ProviderInfo pi = cfg.getProvider(provider);
+            if (pi != null) pi.thinkingType = probedThinkingFormat;
         } else if (rep.levelsRejected) {
             // 空列表而不是 null：保存时要据此清掉旧档位，否则列表还显示早就不可用的档位
             target.setLevelList(new ArrayList<String>());
             target.supportsThinking = false;
             target.levelsUnverifiable = false;
             target.probedAt = System.currentTimeMillis();
+        }
+        if (probedThinkingFormat.length() > 0) {
+            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
+            // 之后所有走这一家的模型都按实测的形态下发
+            ProviderInfo pi = cfg.getProvider(provider);
+            if (pi != null) pi.thinkingType = probedThinkingFormat;
         }
         // 关闭能力：只有确认「关不掉」才改写；能关或测不出来时保持原值
         if (rep.offBlocked) {
@@ -463,6 +486,12 @@ public class ModelEditActivity extends ThemedActivity {
             target.setLevelList(probedLevels);
             target.supportsThinking = thinkingCb.isChecked();
             target.probedAt = System.currentTimeMillis();
+        }
+        if (probedThinkingFormat.length() > 0) {
+            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
+            // 之后所有走这一家的模型都按实测的形态下发
+            ProviderInfo pi = cfg.getProvider(provider);
+            if (pi != null) pi.thinkingType = probedThinkingFormat;
         }
         if (probedOffBlocked != null) {
             target.thinkingOffBlocked = probedOffBlocked.booleanValue();

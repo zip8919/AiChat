@@ -154,6 +154,9 @@
     <string name="capabilityprobe_020">回复正文为空</string>
     <string name="capabilityprobe_021">模型表示看不到图片</string>
     <string name="capabilityprobe_022">回复里没有出现图内数字 %1$s</string>
+    <string name="capabilityprobe_025">思考可用：%1$s（各档强度由你选择，未逐档实测）</string>
+    <string name="capabilityprobe_026">六档强度未逐个实测，选哪档由你决定</string>
+
     <string name="chathistory_001">请接着上面已经生成的内容末尾继续输出，直接给出后续正文，</string>
     <string name="chathistory_002">不要重复已生成的部分，也不要添加解释、总结或开场白。</string>
     <string name="chathistory_003">…（正文已截断）</string>
@@ -903,6 +906,7 @@
     <string name="modeleditactivity_041">删除</string>
     <string name="modeleditactivity_042">已删除</string>
     <string name="modeleditactivity_043">取消</string>
+    <string name="modeleditactivity_045">思考开关可以打开。各档位强度没有逐个实测，选哪一档由你决定。</string>
     <string name="modelspinneradapter_001">未指定服务商</string>
     <string name="placeholderchips_001">点按插入：</string>
     <string name="presetmanageractivity_001">%1$d 字</string>
