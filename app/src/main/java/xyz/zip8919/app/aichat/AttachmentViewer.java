@@ -1,6 +1,7 @@
 package xyz.zip8919.app.aichat;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -10,6 +11,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -50,11 +52,13 @@ final class AttachmentViewer {
         static final String TEXT = "text";
         static final String PDF = "pdf";
         static final String OTHER = "other";
+        /** 主题包：本地按主题解析后给详情 + 主题预览，不按文本看。 */
+        static final String THEME = "theme";
     }
 
     /** 能不能在应用内的查看器里看。 */
     static boolean canPreview(String kind) {
-        return Kind.IMAGE.equals(kind) || Kind.TEXT.equals(kind);
+        return Kind.IMAGE.equals(kind) || Kind.TEXT.equals(kind) || Kind.THEME.equals(kind);
     }
 
     /**
@@ -67,10 +71,24 @@ final class AttachmentViewer {
     static void open(final Activity activity, final ViewerController viewer,
                      final List<Item> items, final Item start,
                      final Fallback onFallback) {
+        open(activity, viewer, items, start, null, onFallback);
+    }
+
+    /**
+     * @param inlineTheme 已经解析出来的主题（例如从反馈正文里抠出来的）。非空时
+     *                    主题附件直接用它，不再去网络取——取回来也常常是空内容。
+     */
+    static void open(final Activity activity, final ViewerController viewer,
+                     final List<Item> items, final Item start, final Theme inlineTheme,
+                     final Fallback onFallback) {
         if (activity == null || viewer == null || items == null || start == null) return;
 
         if (Kind.IMAGE.equals(start.kind)) {
             openImages(activity, viewer, items, start, onFallback);
+            return;
+        }
+        if (start.isTheme()) {
+            openTheme(activity, viewer, start, inlineTheme, onFallback);
             return;
         }
         if (Kind.TEXT.equals(start.kind)) {
@@ -100,7 +118,21 @@ final class AttachmentViewer {
             String k = kind == null ? "" : kind;
             this.kind = k.length() == 0 ? guessKind(this.name) : k;
         }
+
+        /**
+         * 是不是主题文件。
+         *
+         * <p>两种来源都要认：老附件没有 {@code kind}，只能看后缀；
+         * 新接口把 {@code .actheme} 归成 {@code other}（服务端不认这个类型），
+         * 于是也要按后缀兜一次——不然主题永远落到「按纯文本打开」那条路上。
+         */
+        boolean isTheme() {
+            return Kind.THEME.equals(kind) || name.toLowerCase().endsWith(THEME_SUFFIX);
+        }
     }
+
+    /** 主题包后缀，与 {@link ThemeRepository} 落盘用的一致。 */
+    static final String THEME_SUFFIX = ".actheme";
 
     /** 接口里的附件数组 → 列表；没有地址的条目直接丢掉。 */
     static List<Item> parse(JSONArray arr) {
@@ -321,12 +353,209 @@ final class AttachmentViewer {
         }, "aichat-attachment-text").start();
     }
 
+    /**
+     * 从一段文字里找出主题包 JSON 并解析。带了 markdown 围栏、前后有说明文字的都能认。
+     *
+     * <p>给两处用：反馈正文里粘的主题全文、以及服务端预览接口返回的 {@code text}。
+     * 解析不出来返回 null——调用方据此判断「这里确实没有主题内容」。
+     */
+    static Theme themeFromText(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.length() == 0) return null;
+        int from = 0;
+        while (true) {
+            int start = text.indexOf('{', from);
+            if (start < 0) return null;
+            int end = matchBrace(text, start);
+            if (end > start) {
+                Theme t = ThemeRepository.getInstance()
+                        .fromValidated(text.substring(start, end + 1));
+                if (t != null) return t;
+                from = start + 1;
+            } else {
+                return null;
+            }
+        }
+    }
+
+    /** 从 {@code start} 处的 '{' 找配对的 '}'；字符串里的花括号与转义不算。 */
+    private static int matchBrace(String s, int start) {
+        int depth = 0;
+        boolean inStr = false;
+        for (int i = start; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inStr) {
+                if (c == '\\') i++;
+                else if (c == '"') inStr = false;
+                continue;
+            }
+            if (c == '"') inStr = true;
+            else if (c == '{') depth++;
+            else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
     /** 签名下载链接换成预览接口，token 与查询串原样保留。 */
     private static String previewApiOf(String url) {
         if (url == null) return null;
         int i = url.indexOf("/api/attachment?");
         if (i < 0) return null;
         return url.substring(0, i) + "/api/preview?" + url.substring("/api/attachment?".length() + i);
+    }
+
+    // ---------------------------------------------------------------- 主题
+
+    /**
+     * 主题包（{@code .actheme}）。
+     *
+     * <p>不能按文本预览：签名直链给的是原始文件，对主题包来说是压缩过的二进制；
+     * 就算走 {@code /api/preview}，服务端认不出 {@code .actheme}，返回的
+     * {@code text} 是空的——这就是反馈详情里「点预览显示空文件」的来历。
+     * 主题包本来就是给本应用读的，直接下载下来按主题规则解析，用主题预览页看效果。
+     *
+     * <p>解析成功时临时落一份到主题目录（预览页按 id 取主题），看完即删；
+     * 解析不出来就交还调用方下载，让用户自己拿原文件。
+     */
+    private static void openTheme(final Activity activity, final ViewerController viewer,
+                                  final Item it, final Theme inline, final Fallback onFallback) {
+        final Handler ui = new Handler(Looper.getMainLooper());
+        if (inline != null) {
+            // 已经解析好了：只差写一份给预览页，放后台做，别卡住点击那一下
+            new Thread(new Runnable() {
+                public void run() {
+                    final File cached = stashTheme(activity, it.name, inline);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            launchTheme(activity, it, inline, cached, onFallback);
+                        }
+                    });
+                }
+            }, "aichat-attachment-theme").start();
+            return;
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                File file = null;
+                Theme theme = null;
+                try {
+                    byte[] raw = download(it.url, THEME_MAX_BYTES);
+                    theme = themeFromText(new String(raw, "UTF-8"));
+                } catch (Exception e) {
+                    LogUtil.w(TAG, "theme %s direct failed: %s", it.name, e.getMessage());
+                }
+                if (theme == null) {
+                    // 直链给的是原始文件，主题包常被压过：退回预览接口，服务端解出来的是文本
+                    theme = themeFromText(fetchPreviewText(it.url));
+                }
+                if (theme != null) file = stashTheme(activity, it.name, theme);
+                final Theme parsed = theme;
+                final File kept = file;
+                ui.post(new Runnable() {
+                    public void run() {
+                        launchTheme(activity, it, parsed, kept, onFallback);
+                    }
+                });
+            }
+        }, "aichat-attachment-theme").start();
+    }
+
+    /** 打开主题预览；解析失败就退回下载，至少让用户拿到原文件。 */
+    private static void launchTheme(Activity activity, Item it, Theme theme, File file,
+                                    Fallback onFallback) {
+        if (activity.isFinishing()) {
+            discardTheme(file);
+            return;
+        }
+        if (theme == null || file == null) {
+            AcToast.show(activity, Strings.get(R.string.feedbackdetailactivity_027));
+            if (onFallback != null) onFallback.openWithSystem(it.url);
+            return;
+        }
+        Intent i = new Intent(activity, ThemePreviewActivity.class);
+        i.putExtra("theme_id", theme.id);
+        // 只读：这里的「应用」会把别人的主题装到本机，反馈页里不该给这个入口
+        i.putExtra(ThemePreviewActivity.EXTRA_READ_ONLY, true);
+        activity.startActivity(i);
+    }
+
+    /** 走预览接口取文本；没有可用接口或调用失败都返回 null。 */
+    private static String fetchPreviewText(String url) {
+        String api = previewApiOf(url);
+        if (api == null) return null;
+        try {
+            byte[] raw = download(api, 8 * 1024 * 1024);
+            JSONObject o = new JSONObject(new String(raw, "UTF-8"));
+            if (!o.optBoolean("ok")) return null;
+            return o.optString("text", "");
+        } catch (Exception e) {
+            LogUtil.w(TAG, "theme preview api failed: %s", e.getMessage());
+            return null;
+        }
+    }
+
+    /** 主题包大小上限：正常的主题只有几 KB 到几十 KB。 */
+    private static final int THEME_MAX_BYTES = 2 * 1024 * 1024;
+
+    /**
+     * 把附件里的主题临时放进主题目录，返回落盘后的文件。
+     * id 取文件名（与 {@code ThemeRepository} 的规则一致），重名时换一个新 id，
+     * 免得把用户自己装的主题覆盖掉。
+     */
+    private static File stashTheme(android.content.Context ctx, String attachName, Theme theme) {
+        try {
+            if (theme == null) return null;
+            ThemeRepository repo = ThemeRepository.getInstance();
+            File dir = new File(StorageManager.getInstance(ctx).getThemesDir());
+            if (!dir.isDirectory() && !dir.mkdirs()) return null;
+            String base = attachName == null ? "" : attachName.trim();
+            if (base.toLowerCase().endsWith(THEME_SUFFIX)) {
+                base = base.substring(0, base.length() - THEME_SUFFIX.length());
+            }
+            base = ThemeRepository.safeFileName(base);
+            if (base.length() == 0) base = "feedback-theme";
+            String id = base;
+            for (int n = 1; n < 50 && repo.find(id) != null; n++) id = base + "-fb" + n;
+            // 落盘用的 id 与内存里这份一致，预览页才能按它取到
+            theme.id = id;
+            File out = new File(dir, id + THEME_SUFFIX);
+            java.io.OutputStream os = new java.io.FileOutputStream(out);
+            try {
+                os.write(theme.toJson().getBytes("UTF-8"));
+            } finally {
+                try {
+                    os.close();
+                } catch (Exception ignored) {
+                    // 关闭失败不影响已写出的内容
+                }
+            }
+            repo.invalidate();
+            LogUtil.i(TAG, "stashTheme: %s -> %s (%d bytes)", attachName, out.getName(), out.length());
+            return out;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "stashTheme failed: %s", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 预览页退出后由宿主调用，删掉临时落盘的主题。
+     * 失败也不报错：主题目录里的多余文件用户能在主题管理里看到并删掉。
+     */
+    static void discardTheme(File f) {
+        if (f == null) return;
+        try {
+            if (f.delete()) {
+                LogUtil.d(TAG, "discardTheme: %s", f.getName());
+                ThemeRepository.getInstance().invalidate();
+            }
+        } catch (Exception e) {
+            LogUtil.w(TAG, "discardTheme failed: %s", e.getMessage());
+        }
     }
 
     // ---------------------------------------------------------------- 网络

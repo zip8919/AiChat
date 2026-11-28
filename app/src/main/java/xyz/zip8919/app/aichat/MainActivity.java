@@ -2442,6 +2442,12 @@ public class MainActivity extends ThemedActivity {
         if (conversationId != null) {
             switchToConversation(conversationId);
         }
+        // 别的界面「丢下中间页回到主界面」时用它清栈：只在这里处理，不在
+        // onCreate 里——冷启动本就没有中间页，查一遍是白查
+        if (intent != null && intent.getBooleanExtra(EXTRA_CLOSE_UPPER, false)) {
+            intent.removeExtra(EXTRA_CLOSE_UPPER);
+            closeUpperScreens();
+        }
         // 首启引导还没确认时不能直接发：否则从别的应用「发送到 AiChat」，
         // 消息会在引导弹窗背后被发出去。等用户点「同意」时再统一处理 getIntent()。
         if (!prefs.getBoolean(KEY_FIRST_LAUNCH_DONE, false)) {
@@ -2449,6 +2455,42 @@ public class MainActivity extends ThemedActivity {
             return;
         }
         handlePromptIntent(intent);
+    }
+
+    /**
+     * 把主界面之上的中间页（会话管理、反馈、选择器、预览……）一次收掉，
+     * 让栈回到「只剩主界面」。
+     *
+     * <p>调用方带的是 {@code CLEAR_TOP | SINGLE_TOP}：系统是按最近任务里的栈序
+     * 逐页 finish 的，所以本方法执行时直接翻 {@code getParent()} 拿不到即将被收掉的页，
+     * 这里只负责最后一步——把顶上的实例（若还有）也收掉，收尾保证用户看见的是主界面，
+     * 而不是某个中间页。
+     *
+     * <p>不碰请求状态：只关页面，正在跑的会话请求照常继续。
+     */
+    private void closeUpperScreens() {
+        Activity self = this;
+        Activity parent = getParent();
+        int guard = 0;
+        while (parent != null && parent != self && guard++ < 8) {
+            LogUtil.i(TAG, "closeUpperScreens: finish %s", parent.getClass().getSimpleName());
+            try {
+                parent.finish();
+            } catch (Throwable ignored) {
+                // 已经销毁或正在销毁：跳过继续往上收
+            }
+            parent = parent.getParent();
+        }
+        if (isFinishing()) {
+            // 本实例也被别人收掉了：再拉一次自己，保证「回到主界面」说到做到
+            LogUtil.w(TAG, "closeUpperScreens: main activity already finishing, relaunch");
+            try {
+                startActivity(new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (Throwable ignored) {
+                // 起不来就维持现状，不额外报错：用户按返回也能回到主界面
+            }
+        }
     }
 
     /**
@@ -5441,6 +5483,8 @@ public class MainActivity extends ThemedActivity {
     static final String EXTRA_PROMPT_SEND = "extra_prompt_send";
     static final String EXTRA_PREVIEW_LANG = "extra_preview_lang";
     static final String EXTRA_PREVIEW_CODE = "extra_preview_code";
+    /** 收掉主界面之上的所有中间页，只留主界面（见 {@link #closeUpperScreens()}）。 */
+    static final String EXTRA_CLOSE_UPPER = "extra_close_upper";
 
     // ========== 快速搜题 ==========
 

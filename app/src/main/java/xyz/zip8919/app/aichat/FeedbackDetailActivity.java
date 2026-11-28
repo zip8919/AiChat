@@ -166,10 +166,14 @@ public class FeedbackDetailActivity extends ThemedActivity {
         remarkView.setVisibility(remark.length() == 0 ? View.GONE : View.VISIBLE);
         if (remark.length() > 0) remarkView.setText(remark);
 
-        renderAttachments(item.optJSONArray("attachments"));
+        renderAttachments(item.optJSONArray("attachments"), body);
     }
 
-    private void renderAttachments(JSONArray attachments) {
+    /**
+     * @param feedbackBody 整条反馈的正文。附件里没带原文（老反馈、或接口只回地址）时，
+     *                     正文里往往就是主题包的全文——那是用户从「复制主题」粘进来的。
+     */
+    private void renderAttachments(JSONArray attachments, String feedbackBody) {
         attachmentsBox.removeAllViews();
         int count = attachments == null ? 0 : attachments.length();
 
@@ -188,6 +192,10 @@ public class FeedbackDetailActivity extends ThemedActivity {
             String sizeText = a.optString("sizeText");
             final AttachmentViewer.Item start = findItem(parsed, url);
             final boolean inApp = start != null && canPreview(start);
+            // 主题包的内容可能就在附件字段或反馈正文里，提前解析出来交给预览，
+            // 免得再去网络取一遍（取回来往往还是空的）
+            final Theme inlineTheme = (start != null && start.isTheme())
+                    ? themeOf(a, feedbackBody) : null;
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -227,6 +235,13 @@ public class FeedbackDetailActivity extends ThemedActivity {
                 textBox.addView(size);
             }
 
+            // 主题包不是「一个文件」而是一套外观：只写文件名，谁也看不出它是什么。
+            // 这里补上主题自己的名称、作者与简介——附件里原本以明文 JSON 存着，
+            // 只是之前没人读出来。
+            if (start != null && start.isTheme()) {
+                addThemeMeta(textBox, a, feedbackBody);
+            }
+
             TextView preview = new TextView(this);
             preview.setTextSize(13);
             preview.setTextColor(getResources().getColor(R.color.primary));
@@ -234,9 +249,11 @@ public class FeedbackDetailActivity extends ThemedActivity {
             preview.setText(inApp ? R.string.feedbackdetailactivity_020 : R.string.feedbackdetailactivity_021);
             // 类型认不出来（后缀陌生或没有后缀）的附件按纯文本打开：日志、配置这类文件
             // 往往没有标准后缀，直接丢给系统应用反而没人能打开。PDF 仍交给系统，
-            // 按文本打开会是一屏乱码
+            // 按文本打开会是一屏乱码。主题包也不能当文本读——原始文件是二进制，
+            // 走预览接口又拿回空字符串，那正是「点预览显示空文件」的由来
             final AttachmentViewer.Item asText =
-                    (start != null && !inApp && !AttachmentViewer.Kind.PDF.equals(start.kind))
+                    (start != null && !inApp && !start.isTheme()
+                            && !AttachmentViewer.Kind.PDF.equals(start.kind))
                             ? asTextItem(start) : null;
             if (asText != null) preview.setText(R.string.feedbackdetailactivity_020);
             row.addView(preview);
@@ -258,6 +275,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
                     }
                     AttachmentViewer.Item target = asText != null ? asText : start;
                     AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
+                            inlineTheme,
                             new AttachmentViewer.Fallback() {
                                 public void openWithSystem(String target) {
                                     openUrl(target);
@@ -275,6 +293,59 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
         attachmentsHint.setVisibility(View.VISIBLE);
         attachmentsHint.setText(R.string.feedbackdetailactivity_011);
+    }
+
+    /**
+     * 主题附件补两行说明：主题名 + 作者，以及简介。
+     *
+     * <p>优先读附件里带的原文（{@code text} 字段）；没有就退回反馈正文里找——
+     * 用户常把主题全文直接粘进正文。两处都拿不到就只留文件名，不硬造内容。
+     */
+    private void addThemeMeta(LinearLayout box, JSONObject attachment, String feedbackBody) {
+        Theme t = themeOf(attachment, feedbackBody);
+        if (t == null) return;
+
+        String name = t.name == null ? "" : t.name.trim();
+        String author = t.author == null ? "" : t.author.trim();
+        if (name.length() > 0 || author.length() > 0) {
+            TextView head = new TextView(this);
+            head.setTextSize(12);
+            head.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            if (name.length() > 0 && author.length() > 0) {
+                head.setText(Strings.get(R.string.feedbackdetailactivity_028, name, author));
+            } else if (name.length() > 0) {
+                head.setText(name);
+            } else {
+                head.setText(Strings.get(R.string.feedbackdetailactivity_029, author));
+            }
+            box.addView(head);
+        }
+
+        String desc = t.description == null ? "" : t.description.trim();
+        if (desc.length() > 0) {
+            TextView intro = new TextView(this);
+            intro.setTextSize(12);
+            intro.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            intro.setText(desc);
+            // 简介可能很长，最多放到两行，剩下的在主题预览里看
+            intro.setMaxLines(2);
+            intro.setEllipsize(TextUtils.TruncateAt.END);
+            box.addView(intro);
+        }
+    }
+
+    /**
+     * 主题附件里能解析出的主题：先看附件自带的原文，再看反馈正文。
+     * 两处都没有就返回 null，调用方只显示文件名。
+     */
+    private static Theme themeOf(JSONObject attachment, String feedbackBody) {
+        if (attachment != null) {
+            Theme t = ThemeRepository.getInstance().fromValidated(attachment.optString("text"));
+            if (t != null) return t;
+            t = AttachmentViewer.themeFromText(attachment.optString("text"));
+            if (t != null) return t;
+        }
+        return AttachmentViewer.themeFromText(feedbackBody);
     }
 
     /** 按地址在解析结果里定位：列表顺序变了也不会错位。 */
@@ -296,6 +367,8 @@ public class FeedbackDetailActivity extends ThemedActivity {
      */
     private static boolean canPreview(AttachmentViewer.Item item) {
         if (item == null) return false;
+        // 主题包按后缀认，不看 kind：服务端只给得出 other / 老附件干脆没有这个字段
+        if (item.isTheme()) return true;
         String kind = item.kind;
         if (kind == null || kind.length() == 0) {
             kind = AttachmentViewer.guessKind(item.name);

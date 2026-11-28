@@ -132,6 +132,13 @@ public class ConversationManagerActivity extends ThemedActivity {
         findViewById(R.id.new_conversation_button).setVisibility(View.GONE);
         findViewById(R.id.clear_history_button).setVisibility(View.GONE);
         findViewById(R.id.tools_entry_button).setVisibility(View.GONE);
+        // 标题栏放一个「在主页面打开」：只读区里看不过瘾时直接回主界面接着聊
+        findViewById(R.id.open_in_main_button).setVisibility(View.VISIBLE);
+        findViewById(R.id.open_in_main_button).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                openInMainPage();
+            }
+        });
 
         ViewGroup holder = (ViewGroup) listView.getParent();
         if (holder == null) return;
@@ -152,6 +159,30 @@ public class ConversationManagerActivity extends ThemedActivity {
     }
 
     /**
+     * 只查看模式下的「在主页面打开」。
+     *
+     * <p>用户原话是「清除所有界面回到主页面」，所以这里不能只是 REORDER_TO_FRONT：
+     * 那样本页、反馈页、附件选择器会一起压在栈里，按返回又一层层弹回来。
+     * {@code CLEAR_TOP | SINGLE_TOP} 让系统把主界面之上的页面全部收掉并复用同一个
+     * 实例（主界面持有 WebView、请求状态，不能新开一个）；再带
+     * {@link MainActivity#EXTRA_CLOSE_UPPER}，主界面收到后做最后收尾。
+     *
+     * <p>没选会话时用「列表里高亮的那条」，再没有就只回主界面、不动当前会话——
+     * 用户点的是标题栏按钮，期望是回主界面，不该因为没选而被无视。
+     */
+    private void openInMainPage() {
+        String id = viewingId;
+        if (id == null) id = highlightId;
+        LogUtil.i(TAG, "openInMainPage: id=%s", id);
+        Intent it = new Intent(this, MainActivity.class);
+        if (id != null) it.putExtra("conversation_id", id);
+        it.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        it.putExtra(MainActivity.EXTRA_CLOSE_UPPER, true);
+        startActivity(it);
+        finish();
+    }
+
+    /**
      * 只查看模式下打开一条会话：内容画在下方，列表保持不动。
      * 同一时刻只展示一条，再点另一条直接替换，不做多开。
      */
@@ -165,6 +196,18 @@ public class ConversationManagerActivity extends ThemedActivity {
         }
         viewingId = conv.id;
         reader.show(conv);
+    }
+
+    /**
+     * 从反馈选择器进来时已经知道要看哪条：列表加载完就替用户点开，
+     * 不用再让他自己找一遍。只认第一次，之后用户点别的照常切换。
+     */
+    private void adoptPendingView() {
+        if (viewingId != null || highlightId == null) return;
+        int idx = indexOfConversation(highlightId);
+        if (idx < 0 || idx >= conversations.size()) return;
+        LogUtil.i(TAG, "adoptPendingView: auto open id=%s", highlightId);
+        viewConversation(conversations.get(idx));
     }
 
     @Override
@@ -486,6 +529,7 @@ public class ConversationManagerActivity extends ThemedActivity {
                                 listView.setSelection(0);
                             }
                         }
+                        if (browseMode) adoptPendingView();
                     }
                 });
             }

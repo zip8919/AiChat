@@ -200,6 +200,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `SystemInfo` | 系统 / WebView 信息与占位符填充 | 不做 IO，不持有 Context |
 | `CrashCatcher` | 未捕获异常落盘 | 不吞异常，不弹窗 |
 | `FeedbackFileSource` | 反馈附件的应用内来源：会话 / 文件 / 图片 / 日志 / 主题 / 配置的分类枚举，配置打码副本 | 不碰 UI，不改原文件，不打乱原目录 |
+| `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
 | `TlsCompat` | 老设备 TLS 兼容 | 不改变证书校验策略（风险见 §13） |
 
 ## 7. 配置约定
@@ -308,6 +309,8 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 反馈建议的三个入口 | `AboutActivity.showFeedback`（邮件 / Issue / 应用内反馈中心） |
 | 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource` |
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用 |
+| 从只查看页回主界面 | 标题栏「在主页面打开」→ `MainActivity` 带 `CLEAR_TOP \| SINGLE_TOP` + `EXTRA_CLOSE_UPPER`，`closeUpperScreens()` 收尾。不要用 `REORDER_TO_FRONT`：中间页会全留在栈里，返回又一层层弹回来 |
+| 反馈详情里的 `.actheme` 附件 | 不按文本预览（直链是二进制、`/api/preview` 对 `.actheme` 返回空 text）；`AttachmentViewer.openTheme` 下载后按 `ThemeValidator` 解析，临时落盘到主题目录再用 `ThemePreviewActivity` 只读预览，退出即删 |
 
 ## 11. 开发规范
 
