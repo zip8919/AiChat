@@ -58,6 +58,13 @@ final class ToolExecutor {
         /** 开始执行某个工具，例如「正在搜索 xxx」。 */
         void onStatus(String text);
 
+        /**
+         * 显示或清除「正在调用」占位卡片。
+         * {@code html} 非空时把卡片挂进气泡（每个工具一张，新的替换旧的）；
+         * 为空时摘掉当前挂着的卡片——结果卡片已在 trace 里，占位不能再留。
+         */
+        void onToolLive(String html);
+
         /** 一次工具执行完毕、卡片已追加到 trace 后回调，arg 是追加后的完整 trace。 */
         void onTraceAppended(String traceSoFar);
 
@@ -146,6 +153,7 @@ final class ToolExecutor {
 
             JSONObject args = parseArgs(call.optString("arguments", ""));
             host.onStatus(ToolCalls.statusText(name, args));
+            host.onToolLive(ToolCalls.liveCard(name, args));
 
             String result;
             if (WebSearchTool.TOOL_TIME.equals(name)) {
@@ -184,6 +192,8 @@ final class ToolExecutor {
             trace.append(WebSearchTool.buildTraceBlock(name, args, result));
             if (TraceKit.cap(trace)) host.onTraceTrimmed();
             host.onTraceAppended(trace.toString());
+            // 结果卡片已进 trace，摘掉占位卡片：空串 + reset 的语义就是清除
+            host.onToolLive("");
 
             if (!host.isAlive()) {
                 backfill(conversation, toolHistory, calls, i + 1, ToolCalls.abortNotice());
