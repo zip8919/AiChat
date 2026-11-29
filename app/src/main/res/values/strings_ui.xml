@@ -2193,6 +2193,7 @@
     <string name="updateactivity_105">可填 %1$s，默认 %2$d。同时测速的数量越大越快，老设备建议不超过 8。关闭并行测速后不会用到这个值。</string>
     <string name="updateactivity_106">请输入 %1$s 范围内的整数</string>
     <string name="updateactivity_107">没有可以打开这个安装包的应用，请在文件管理器里手动打开</string>
+    <string name="updateactivity_108">选择打开方式</string>
     <string name="storageactivity_088">缓存与中间文件共 %1$s，其中 %2$s 可以清理。\n\n包括拍照与裁剪的中间图、网页缓存、导入残留与写入中转。清理时会跳过正在使用的文件。</string>
     <string name="storageactivity_090">可用 %1$s · 共 %2$s</string>
     <string name="storageactivity_089">点「复制」后，把路径粘贴到文件管理器地址栏即可打开。\n旧对话里的图片会在打开应用时自动迁移，不用手动处理。</string>

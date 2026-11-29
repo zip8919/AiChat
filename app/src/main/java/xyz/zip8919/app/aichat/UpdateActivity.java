@@ -793,9 +793,10 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
     /**
      * 在 UI 线程调起系统处理安装包的应用。
      *
-     * <p>安装与打开都是同一个 ACTION_VIEW + {@code application/vnd.android.package-archive}：
-     * 系统按这个类型找默认应用（通常是安装器）。不给显式组件，也不套自己的选择框，
-     * 有默认应用就直接进，没有就由系统自己列表让用户挑。
+     * <p>两者都是 ACTION_VIEW + {@code application/vnd.android.package-archive}，差别只有一处：
+     * 「安装」直接交给系统按默认应用处理；「打开」先弹一次打开方式列表，让用户自己选
+     * （装了第三方包管理器、应用商店或文件管理器时才有得选）。列表用系统自带的，
+     * 不自己查应用列表——4.4 上查询结果与系统列表口径不一致时，用户会以为少了应用。
      */
     private void launchInstaller(File apkFile, boolean install) {
         try {
@@ -816,7 +817,17 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
+            if (install) {
+                startActivity(i);
+            } else {
+                // 选择框本身也要带上读权限：API 19~21 的选择框不会把权限透传给被选中的应用，
+                // 4.4 这条链路用的是 file:// 不受影响，这里只对新系统生效。
+                Intent chooser = Intent.createChooser(i, Strings.get(R.string.updateactivity_108));
+                if (Build.VERSION.SDK_INT >= 24) {
+                    chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
+                startActivity(chooser);
+            }
             LogUtil.i(TAG, "%s: %s", install ? "install" : "open", apkFile.getName());
         } catch (ActivityNotFoundException e) {
             AcToast.showLong(this, Strings.get(install
