@@ -447,7 +447,12 @@ final class RendererAssets {
             "if(items[i]===imgEl)ci=all.length;" +
             "var itag=items[i].tagName.toUpperCase();" +
             "if(itag==='IMG'){" +
-            "all.push({src:items[i].src,alt:items[i].alt||'',type:'raster'});" +
+            // 公式位图也走图片查看器，但要在查看页带上 LaTeX 源码：与只读页一致，
+            // 按类名识别（行内 img.math-inline，块级外面套一层 .math-block）。
+            "var pn=items[i].parentNode||null;" +
+            "var inMath=(''+items[i].className).indexOf('math-inline')>=0||" +
+            "(pn&&(''+pn.className).indexOf('math-block')>=0);" +
+            "all.push({src:items[i].src,alt:items[i].alt||'',type:'raster',math:inMath});" +
             "}else{" +
             "var imgChild=items[i].querySelector('image');" +
             "if(imgChild){" +

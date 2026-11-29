@@ -93,6 +93,8 @@ final class ViewerController {
         String alt;
         String svg;   // 纯矢量 SVG 的原始标记（模型生成）
         String type;  // "raster" 或 "svg"
+        /** 公式位图：查看页在位图下方显示 LaTeX 源码（alt 即原文）。 */
+        boolean math;
     }
 
     // ==================== 图片 ====================
@@ -114,6 +116,7 @@ final class ViewerController {
                 info.alt = obj.optString("alt", "");
                 info.type = obj.optString("type", "raster");
                 info.svg = obj.optString("svg", "");
+                info.math = obj.optBoolean("math", false);
                 images.add(info);
             }
         } catch (Exception e) {
@@ -277,26 +280,68 @@ final class ViewerController {
             float fill = swapped ? 0.62f : 0.95f;
             int maxW = Math.max(1, (int) (boxW * fill));
             int maxH = Math.max(1, (int) (boxH * fill));
-            html = "<!DOCTYPE html><html><head>" +
-                    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
-                    "<style>" +
-                    "*{margin:0;padding:0;}" +
-                    "html{width:100%;height:100%;}" +
-                    "html,body{background:" + bgColor + ";overflow:auto;" +
-                    "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
-                    "body{width:100%;height:100%;display:table;}" +
-                    ".img-cell{display:table-cell;vertical-align:middle;text-align:center;width:100%;height:" + boxH + "px;}" +
-                    "img,svg{display:inline-block;vertical-align:middle;max-width:" + maxW + "px;" +
-                    "max-height:" + maxH + "px;" + rotateCss + "}" +
-                    "</style>" +
-                    "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
-                    "var t='scale('+vZoom+')';" +
-                    "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
-                    ViewerBg.SET_BG_JS +
-                    "</script>" +
-                    "</head><body>" +
-                    "<div class=\"img-cell\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
-                    "</body></html>";
+            if (info.math && alt.length() > 0) {
+                // 公式位图：位图在上（照常可缩放/旋转），LaTeX 源码固定列在下方，
+                // 长按可选中复制。源码是放大位图之外真正有用的信息——窄屏上的
+                // 上下标、分数线在位图里糊成一团，源码里一眼可辨。
+                String srcHtml = "";
+                try {
+                    srcHtml = "<div class=\"math-src\">" +
+                            "<div class=\"math-src-label\">" + Html.esc(
+                                Strings.get(R.string.viewercontroller_010)) + "</div>" +
+                            "<div class=\"math-src-text\">" + Html.esc(info.alt) + "</div>" +
+                            "</div>";
+                } catch (Exception ignored) {
+                }
+                html = "<!DOCTYPE html><html><head>" +
+                        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
+                        "<style>" +
+                        "*{margin:0;padding:0;}" +
+                        "html,body{background:" + bgColor + ";overflow:auto;" +
+                        "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
+                        "body{padding:" + TOOLBAR_INSET_PX + "px 0 24px 0;" +
+                        "-webkit-box-sizing:border-box;box-sizing:border-box;}" +
+                        ".math-img{display:block;text-align:center;padding:16px 12px 8px 12px;}" +
+                        ".math-img img{max-width:" + maxW + "px;max-height:" + maxH + "px;" +
+                        rotateCss + "}" +
+                        ".math-src{margin:4px 12px 0 12px;" +
+                        "border-top:1px solid rgba(128,128,128,0.45);padding-top:10px;}" +
+                        // 源码字色固定（同表格单元格）：切背景只变底色，字体颜色不变。
+                        ".math-src-label{font-size:12px;color:#888888;margin-bottom:6px;}" +
+                        ".math-src-text{font-family:monospace;font-size:14px;color:#24292e;" +
+                        "white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;}" +
+                        "</style>" +
+                        "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
+                        "var t='scale('+vZoom+')';" +
+                        "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
+                        ViewerBg.SET_BG_JS +
+                        "</script>" +
+                        "</head><body>" +
+                        "<div class=\"math-img\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
+                        srcHtml +
+                        "</body></html>";
+            } else {
+                html = "<!DOCTYPE html><html><head>" +
+                        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
+                        "<style>" +
+                        "*{margin:0;padding:0;}" +
+                        "html{width:100%;height:100%;}" +
+                        "html,body{background:" + bgColor + ";overflow:auto;" +
+                        "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
+                        "body{width:100%;height:100%;display:table;}" +
+                        ".img-cell{display:table-cell;vertical-align:middle;text-align:center;width:100%;height:" + boxH + "px;}" +
+                        "img,svg{display:inline-block;vertical-align:middle;max-width:" + maxW + "px;" +
+                        "max-height:" + maxH + "px;" + rotateCss + "}" +
+                        "</style>" +
+                        "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
+                        "var t='scale('+vZoom+')';" +
+                        "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
+                        ViewerBg.SET_BG_JS +
+                        "</script>" +
+                        "</head><body>" +
+                        "<div class=\"img-cell\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
+                        "</body></html>";
+            }
         }
 
         imageWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);

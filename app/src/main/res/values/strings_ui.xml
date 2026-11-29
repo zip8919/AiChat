@@ -1805,6 +1805,7 @@
     <string name="viewercontroller_007">预览</string>
     <string name="viewercontroller_008">预览</string>
     <string name="viewercontroller_009">源码</string>
+    <string name="viewercontroller_010">公式源代码</string>
         <string name="viewerexport_040">已保存  %1$s\n尺寸  %2$d×%3$d   格式  %4$s   体积  %5$d KB\n来源  %6$s\n位置  %7$s\n\n</string>
 <string name="viewerexport_001">预览尚未就绪，请等内容显示后再导出。</string>
     <string name="viewerexport_002">导出为图片 · 选择格式</string>
