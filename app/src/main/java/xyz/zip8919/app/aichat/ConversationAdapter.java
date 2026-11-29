@@ -30,6 +30,21 @@ public class ConversationAdapter extends BaseAdapter {
     /** 从「最占空间」跳进来时定位的会话；只影响底色，不影响选中。 */
     private String highlightId;
 
+    /**
+     * 只查看模式下正在展示的那条会话。
+     *
+     * <p>与 {@link #highlightId} 分开：highlightId 是进来时定位用的固定值，
+     * 点别的会话不会变；正在看的那条要跟着点击走，否则高亮一直停在第一条，
+     * 用户不知道下面显示的是哪条。
+     */
+    private String activeId;
+
+    public void setActiveId(String id) {
+        if (id == null ? activeId == null : id.equals(activeId)) return;
+        this.activeId = id;
+        notifyDataSetChanged();
+    }
+
     public void setHighlightId(String id) {
         LogUtil.d(TAG, "setHighlightId: %s", id);
         this.highlightId = id;
@@ -202,8 +217,10 @@ public class ConversationAdapter extends BaseAdapter {
         } else {
             holder.checkView.setVisibility(View.GONE);
             holder.checkView.setChecked(false);
-            // 高亮只表达「你刚点的是这一条」，不能和选中态混淆，所以优先级放在选中之后
-            convertView.setBackgroundColor(conv.id.equals(highlightId)
+            // 高亮只表达「你刚点的是这一条」，不能和选中态混淆，所以优先级放在选中之后。
+            // 正在查看的那条优先：进来时定位的那条已经不再高亮，避免两条看着都像选中。
+            String mark = activeId != null ? activeId : highlightId;
+            convertView.setBackgroundColor(mark != null && mark.equals(conv.id)
                     ? ThemeRecolor.listMarkBg(convertView.getContext(), 0xFFE3F2FD)
                     : ThemeRecolor.listBg(convertView.getContext()));
         }

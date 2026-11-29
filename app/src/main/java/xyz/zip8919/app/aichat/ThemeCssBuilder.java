@@ -169,7 +169,12 @@ final class ThemeCssBuilder {
         s.append(".thinking-block{background:").append(surface).append(";border-left-color:")
          .append(border).append(";color:").append(text2).append(";}");
         s.append(".thinking-toggle{color:").append(link).append(";}");
-        s.append("th,td{border-color:").append(border).append(";}");
+        // 表格线、分隔线这类「结构线」统一走边框色：漏一个就是深色页上一条浅色横线，
+        // 而它们都不是颜色 token，模板规则刷不到。
+        s.append("th,td,hr{border-color:").append(border).append(";}");
+        // 列表标记（圆点、序号）显式写一次文字色：个别内核把标记画成默认黑点，
+        // 深底上就看不见了。
+        s.append("li{color:").append(text).append(";}");
         s.append("th{background:").append(surface).append(";color:").append(text).append(";}");
         s.append("blockquote{border-left-color:").append(accent).append(";background:")
          .append(surface).append(";color:").append(text).append(";}");

@@ -132,6 +132,13 @@ public class ConversationManagerActivity extends ThemedActivity {
         findViewById(R.id.new_conversation_button).setVisibility(View.GONE);
         findViewById(R.id.clear_history_button).setVisibility(View.GONE);
         findViewById(R.id.tools_entry_button).setVisibility(View.GONE);
+        // 只查看是「挑一条看」，没有批量操作：全选 / 反选 / 删除选中都不该出现。
+        // 选择栏留着不动，里面只放一行说明，标题不会被挤成「删除选中」。
+        findViewById(R.id.select_mode_button).setVisibility(View.GONE);
+        findViewById(R.id.selection_cancel_button).setVisibility(View.GONE);
+        if (sortToggle != null) sortToggle.setVisibility(View.GONE);
+        selectionCount.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+        selectionCount.setText(R.string.conversationmanageractivity_052);
         // 标题栏放一个「在主页面打开」：只读区里看不过瘾时直接回主界面接着聊
         findViewById(R.id.open_in_main_button).setVisibility(View.VISIBLE);
         findViewById(R.id.open_in_main_button).setOnClickListener(new View.OnClickListener() {
@@ -194,9 +201,12 @@ public class ConversationManagerActivity extends ThemedActivity {
                 && reader.root().getVisibility() == View.VISIBLE) {
             reader.hide();
             viewingId = null;
+            if (adapter != null) adapter.setActiveId(null);
             return;
         }
         viewingId = conv.id;
+        // 高亮跟着走：否则点第二条时底色还停在第一条，看不出下面显示的是哪条
+        if (adapter != null) adapter.setActiveId(conv.id);
         reader.show(conv);
     }
 
@@ -406,6 +416,15 @@ public class ConversationManagerActivity extends ThemedActivity {
     }
 
     private void updateSelectionBar() {
+        if (browseMode) {
+            // 只查看模式没有选择功能，说明行固定，不跟着选中数变
+            selectionActions.setVisibility(View.GONE);
+            selectModeButton.setVisibility(View.GONE);
+            selectionCancelButton.setVisibility(View.GONE);
+            if (sortToggle != null) sortToggle.setVisibility(View.GONE);
+            selectionCount.setText(R.string.conversationmanageractivity_052);
+            return;
+        }
         selectionActions.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
         selectModeButton.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
         selectionCancelButton.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
@@ -414,8 +433,7 @@ public class ConversationManagerActivity extends ThemedActivity {
         }
         selectionCount.setText(selectionMode
                 ? (Strings.get(R.string.conversationmanageractivity_010, adapter == null ? 0 : adapter.getSelectedCount(), conversations.size()))
-                : (browseMode ? Strings.get(R.string.conversationmanageractivity_052)
-                        : (fromStorage ? Strings.get(R.string.conversationmanageractivity_011) : Strings.get(R.string.conversationmanageractivity_012))));
+                : (fromStorage ? Strings.get(R.string.conversationmanageractivity_011) : Strings.get(R.string.conversationmanageractivity_012)));
     }
 
     /** 按当前模式排序。作用在副本上，不动 ConversationManager 内部列表。 */
@@ -517,8 +535,10 @@ public class ConversationManagerActivity extends ThemedActivity {
                         applySort();
                         updateSelectionBar();
                         if (highlightId != null) {
-                            // 从「最占空间」点进来：定位并高亮那一行。找不到（已删）就正常回到顶部
-                            adapter.setHighlightId(highlightId);
+                            // 从「最占空间」点进来：定位并高亮那一行。找不到（已删）就正常回到顶部。
+                            // 只查看模式下不走这里：高亮要跟着「正在看的那条」走，
+                            // 写死进来时那条会让用户点别的会话时底色停在第一条不变。
+                            if (!browseMode) adapter.setHighlightId(highlightId);
                             int idx = indexOfConversation(highlightId);
                             if (idx >= 0) listView.setSelection(idx);
                         }
