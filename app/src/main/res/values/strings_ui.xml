@@ -269,6 +269,9 @@
     <string name="conversationmanageractivity_056">共 %1$d 条，显示最近 %2$d 条</string>
     <string name="conversationmanageractivity_057">（附件）</string>
     <string name="conversationmanageractivity_058">查看对话</string>
+    <string name="conversationmanageractivity_059">这段对话读不出来，可能文件已损坏</string>
+    <string name="conversationmanageractivity_060">没有可以打开链接的应用</string>
+    <string name="conversationmanageractivity_061">正在排版…</string>
     <string name="cropactivity_001">没有可裁剪的图片</string>
     <string name="cropactivity_002">不是可识别的图片</string>
     <string name="cropactivity_003">图片解码失败</string>

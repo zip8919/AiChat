@@ -1,27 +1,47 @@
 package xyz.zip8919.app.aichat;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * 只读的会话内容区：把一段对话原样列出来，供非聊天界面查看历史。
+ * 只读的会话内容区：把一段对话按聊天页那套排版渲染出来，供别的页面回看历史。
  *
- * <p><b>为什么不再复用聊天页的 WebView</b>：那条链路依赖整页脚本、{@code window.Android}
- * 桥、外观单例与灌页时序。搬到另一个页面里用，等于把同一个东西再搭一遍，任何一环
- * 没对齐，4.4 的 WebView 就会整段崩掉——用户看到的「点开就退回上一页」就是这么来的。
- * 查看历史只需要「这段对话说了什么」，用系统自带控件就够：稳、快、没有内核依赖。
+ * <p><b>为什么不用纯 TextView 列气泡</b>：历史上的回答是 markdown，带表格、代码块、
+ * 公式、工具卡片、来源折叠。纯文本控件只会把 {@code **加粗**}、{@code |---|}、
+ * {@code $$…$$} 原样吐出来——「看历史」和「看天书」没区别。这里直接复用聊天页的
+ * {@link MessageHtmlRenderer} + {@link MarkdownPipeline#buildPage}，markdown、代码高亮、
+ * 公式位图、表格、来源都与聊天页一致，配色也走同一套主题 token。
  *
- * <p>显示规则：用户消息靠右、AI 消息靠左，各自带时间；正文按原文保留换行。
- * 不解析 markdown、不执行任何脚本——只读，也就没有「点了会改数据」的入口。
+ * <p><b>为什么不会再闪退</b>：早期版本把聊天页的 WebView 连交互脚本一起搬过来，
+ * 依赖整页脚本、{@code window.Android} 桥与灌页时序，任何一环没对齐就整页崩。
+ * 现在页面按 {@code readOnly=true} 构建：脚本只剩
+ * {@link RendererAssets#STATIC_JS}（把桥接函数全部换成空实现）加静态排版，
+ * <b>不注册任何 JavascriptInterface</b>，链接点击由本类的 WebViewClient 收口，
+ * 页面里没有任何一条路径能回到 Java 侧改数据。
+ *
+ * <p>显示规则：用户消息靠右、AI 消息靠左，与会话列表共用同一份明暗配色；
+ * 内容区不接收焦点、不参与编辑，纯粹用来读。
  */
 final class ConversationReader {
 
@@ -30,29 +50,43 @@ final class ConversationReader {
     /** 一次最多画多少条：几千条的老会话一次性铺开在 4.4 上要卡住好几秒。 */
     private static final int MAX_MESSAGES = 300;
 
+    /*
+     * 2026-03 之后的改动：正文改由 WebView 渲染。
+     *
+     * 铁律（踩过两次，都是整页退回上一页）：
+     *   1. 页面一律 readOnly 构建，绝不 registerJavascriptInterface；
+     *   2. WebView 只能挂进本类自己的 FrameLayout，外部拿 root() 挂载整块容器，
+     *      绝不能把 WebView 直接 addView 到第二个父容器（重复挂载必抛
+     *      IllegalStateException，用户看到的就是「点开就闪退」）。
+     */
+
     private final Activity activity;
     private final LinearLayout container;
     private final TextView titleView;
     private final TextView metaView;
     private final TextView hintView;
-    private final LinearLayout body;
+    private final FrameLayout bodyHolder;
+    private final ProgressBar progress;
+    /** 当前这一版正文；换会话时 destroy 掉，避免 4.4 上残留的 WebView 占内存。 */
+    private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    /** 气泡底色跟着当前外观走：浅色 / 深色各一套，深色下不能再用浅色气泡压浅色字。 */
+    /** 正文用哪套明暗画：换色时必须重灌整页，公式位图的字色在出图时就定死了。 */
     private final boolean dark;
 
     /** 每次加载自增，后台读回来对不上就丢弃。 */
     private int seq;
 
     private ConversationReader(Activity activity, LinearLayout container, TextView titleView,
-                               TextView metaView, TextView hintView, LinearLayout body,
-                               boolean dark) {
+                               TextView metaView, TextView hintView, FrameLayout bodyHolder,
+                               ProgressBar progress, boolean dark) {
         this.activity = activity;
         this.dark = dark;
         this.container = container;
         this.titleView = titleView;
         this.metaView = metaView;
         this.hintView = hintView;
-        this.body = body;
+        this.bodyHolder = bodyHolder;
+        this.progress = progress;
     }
 
     /**
@@ -74,7 +108,7 @@ final class ConversationReader {
         title.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
         title.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
         title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), 0);
         root.addView(title);
 
@@ -85,27 +119,47 @@ final class ConversationReader {
         meta.setPadding(dp(activity, 12), dp(activity, 2), dp(activity, 12), dp(activity, 6));
         root.addView(meta);
 
+        // 正文槽位：WebView 与「空会话」提示、加载圈都在这一层里叠放，
+        // 换会话时只替换 WebView，外面的布局参数不动。
+        FrameLayout holder = new FrameLayout(activity);
+        holder.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(holder);
+
+        // 空会话提示：没有正文可渲染时给一句话，不留一块白屏
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.setFillViewport(true);
         LinearLayout scrollBody = new LinearLayout(activity);
         scrollBody.setOrientation(LinearLayout.VERTICAL);
-        scrollBody.setPadding(dp(activity, 10), 0, dp(activity, 10), dp(activity, 10));
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        scroll.setFillViewport(false);
         scroll.addView(scrollBody, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll);
-
+        holder.addView(scroll);
         TextView hint = new TextView(activity);
         hint.setTextSize(13);
         hint.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
         hint.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT_SECONDARY);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(activity, 12), dp(activity, 32), dp(activity, 12), 0);
-        hint.setVisibility(View.GONE);
-        root.addView(hint);
+        // 这里曾经直接 setText(R.string.activity_conversation_manager_010)，
+        // 而那条是选择栏上「删除选中」按钮的文案，于是空会话提示里也冒出「删除选中」。
+        hint.setText(R.string.conversationmanageractivity_061);
+        scrollBody.addView(hint);
 
-        return new ConversationReader(activity, root, title, meta, hint, scrollBody,
+        ProgressBar bar = new ProgressBar(activity);
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.gravity = Gravity.CENTER;
+        holder.addView(bar, barLp);
+
+        // 加载圈与提示叠在 WebView 之上但默认隐藏；WebView 后加进来，盖住它们。
+        // 提示先写一句「正在排版…」：WebView 没出画之前它就是空会话的样子，
+        // 空着会让人以为这段对话是空的。
+        hint.setVisibility(View.GONE);
+        bar.setVisibility(View.GONE);
+
+        return new ConversationReader(activity, root, title, meta, hint, holder, bar,
                 isDark(activity));
     }
 
@@ -121,7 +175,9 @@ final class ConversationReader {
         titleView.setText(ConversationManager.normalizeTitle(conv.title));
         metaView.setText("");
         hintView.setVisibility(View.GONE);
-        body.removeAllViews();
+        // 先清掉上一条的正文：宽屏上「点开第二条时第一条还留在下面」就是这么来的
+        dropWeb();
+        setBusy(true);
         LogUtil.i(TAG, "show: id=%s title=%s", conv.id, conv.title);
 
         new Thread(new Runnable() {
@@ -129,6 +185,7 @@ final class ConversationReader {
                 final Conversation full = readQuietly(conv.id);
                 ui.post(new Runnable() {
                     public void run() {
+                        // 换会话 / 关页之后迟到的结果一律丢弃，不然后画的会盖掉当前这条
                         if (mine != seq || isGone()) return;
                         paint(full);
                     }
@@ -137,110 +194,243 @@ final class ConversationReader {
         }, "aichat-reader-load").start();
     }
 
-    /** 把一条会话铺进内容区。全程主线程，只拼装控件，不做解析。 */
-    private void paint(Conversation conv) {
+    /**
+     * 把一条会话渲染进内容区。
+     *
+     * <p>拼页在后台线程完成：{@link MessageHtmlRenderer#buildConversationHtml} 要把
+     * markdown 逐条解析、公式逐条出图，几百条的老会话在主线程上就是几百毫秒的卡顿。
+     * 拼好的字符串回到主线程只做一次 {@code loadDataWithBaseURL}。
+     */
+    private void paint(final Conversation conv) {
         if (conv == null || conv.messages == null || conv.messages.isEmpty()) {
+            setBusy(false);
             hintView.setText(R.string.conversationmanageractivity_049);
             hintView.setVisibility(View.VISIBLE);
             return;
         }
-        int total = conv.messages.size();
-        int from = Math.max(0, total - MAX_MESSAGES);
+        final List<Message> all = conv.messages;
+        final int total = all.size();
+        final int from = Math.max(0, total - MAX_MESSAGES);
         metaView.setText(from > 0
                 ? Strings.get(R.string.conversationmanageractivity_056, total, MAX_MESSAGES)
                 : Strings.get(R.string.conversationmanageractivity_051, total));
 
-        for (int i = from; i < total; i++) {
-            addMessage(conv.messages.get(i));
+        final int mine = seq;
+        new Thread(new Runnable() {
+            public void run() {
+                final String page;
+                try {
+                    // readOnly=true：页面脚本换成不带交互的那一套，卡片按钮、上滑加载、
+                    // 长按菜单全部变成空实现，也就不会去找 window.Android。
+                    page = buildPage(all, from);
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "buildConversationHtml failed: %s", t.getMessage());
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (mine != seq || isGone()) return;
+                            setBusy(false);
+                            hintView.setText(R.string.conversationmanageractivity_059);
+                            hintView.setVisibility(View.VISIBLE);
+                        }
+                    });
+                    return;
+                }
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (mine != seq || isGone()) return;
+                        bindWeb(page);
+                    }
+                });
+            }
+        }, "aichat-reader-paint").start();
+    }
+
+    /**
+     * 拼这一版只读页面。
+     *
+     * <p>公式（jlatexmath）与 markdown 解析都可能在少数消息上抛错——公式渲染失败本身
+     * 有降级，但类初始化失败这类问题会直接打断整页。这里分两段兜：先按带公式的完整
+     * 方式拼；抛错就退回「把公式替换成源码文本」的简化副本再拼一次。宁可公式显示成
+     * 源码，也不能让整段对话变成一句「读不出来」。
+     */
+    private String buildPage(List<Message> all, int from) {
+        try {
+            return MessageHtmlRenderer.buildConversationHtml(all, from, activity, 1, 0, true);
+        } catch (Throwable first) {
+            LogUtil.w(TAG, "full page failed (%s), retry without math", first.getMessage());
+            return MessageHtmlRenderer.buildConversationHtml(
+                    stripMath(all, from), 0, activity, 1, 0, true);
         }
     }
 
     /**
-     * 一条消息：气泡 + 时间。
+     * 把公式定界符换成行内代码，让 LaTeX 源码排得整齐一点。
      *
-     * <p>正文按原文显示（保留换行），不做富文本排版：这里是回看，也就不会因为
-     * 某条消息里的特殊内容把整页带崩。
+     * <p>只在兜底路径上用：公式渲染整体不可用时，{@code $$…$$} 会原样留着美元符号，
+     * 看着像坏掉的文本；换成反引号包里的一点，读起来是「公式没画出来，内容还在」。
+     * 只复制这一段用到的字段，不改动会话对象本身。
      */
-    private void addMessage(Message m) {
-        if (m == null) return;
-        boolean user = m.isUser();
-        String text = m.content == null ? "" : m.content;
-        if (text.trim().length() == 0) {
-            // 只发了附件：给一行说明，不留一个空气泡
-            text = Strings.get(R.string.conversationmanageractivity_057);
+    private static List<Message> stripMath(List<Message> all, int from) {
+        List<Message> copy = new ArrayList<Message>();
+        for (int j = from; j < all.size(); j++) {
+            Message src = all.get(j);
+            if (src == null) continue;
+            Message m = new Message(src.role, src.content);
+            m.timestamp = src.timestamp;
+            m.sources = src.sources;
+            m.sendFailed = src.sendFailed;
+            m.errorDetail = src.errorDetail;
+            if (m.content != null) {
+                // 整串扫一遍，不用 String.replace 串六次：每句对话都过一遍，
+                // 长回答上那点分配量在 4.4 上是能感觉到的。
+                m.content = neutralizeMath(m.content);
+            }
+            copy.add(m);
         }
-
-        TextView bubble = new TextView(activity);
-        bubble.setTextSize(13);
-        bubble.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
-        // 打上 token：外观一变，ThemeApplier 会按标记把颜色刷成新值，
-        // 不再依赖「颜色反查映射表」去猜这个气泡该是什么色。
-        bubble.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
-        // 小屏上 13sp 一行贴着行，回看长对话容易串行；行距放宽一点
-        bubble.setLineSpacing(dp(activity, 3), 1f);
-        bubble.setText(text);
-        bubble.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
-        bubble.setBackgroundDrawable(bubbleBackground(user));
-        bubble.setMaxWidth(Math.max(dp(activity, 120),
-                (activity.getResources().getDisplayMetrics().widthPixels * 88) / 100));
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = user ? dp(activity, 32) : 0;
-        lp.rightMargin = user ? 0 : dp(activity, 32);
-
-        LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setGravity(user ? Gravity.END : Gravity.START);
-        row.setPadding(0, dp(activity, 5), 0, dp(activity, 5));
-        row.addView(bubble, lp);
-
-        if (m.timestamp > 0) {
-            TextView time = new TextView(activity);
-            time.setTextSize(10);
-            time.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
-            time.setText(clock(m.timestamp));
-            time.setPadding(0, dp(activity, 2), 0, 0);
-            row.addView(time);
-        }
-        body.addView(row);
+        return copy;
     }
 
     /**
-     * 气泡底色：纯色圆角，不引额外图片资源，4.4 上开销小。
+     * 去掉公式定界符 {@code $$} / {@code \[ \]} / {@code \( \)}，换成一对反引号。
      *
-     * <p>跟随当前明暗：深色模式原来用的还是浅色气泡，字换成了浅色，气泡也还是浅蓝，
-     * 等于浅底浅字，整段看不清。深色下气泡用主题的 AI 气泡色，用户气泡按主色加深一层，
-     * 描边取边框色，不写死。
+     * <p>单个 {@code $} 也一并换掉（含未配对的美元符号）：{@code MathRenderer} 对裸 {@code $} 也认作
+     * 行内公式起点，留着等于让兜底路径再撞同一块石头。
      */
-    private android.graphics.drawable.Drawable bubbleBackground(boolean user) {
-        int fill;
-        int stroke;
-        if (dark) {
-            int ai = ThemeTokens.getSafe(activity, ThemeTokens.AC_BUBBLE_AI);
-            int primary = ThemeTokens.getSafe(activity, ThemeTokens.AC_PRIMARY);
-            int border = ThemeTokens.getSafe(activity, ThemeTokens.AC_BORDER);
-            fill = user ? blend(ai, primary, 0.35f) : ai;
-            stroke = blend(fill, border, 0.6f);
-        } else {
-            fill = user ? 0xFFE3F2FD : 0xFFF1F3F5;
-            stroke = user ? 0xFFBBDEFB : 0xFFE4E7EA;
+    private static String neutralizeMath(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        int n = text.length();
+        while (i < n) {
+            char c = text.charAt(i);
+            if (c == '$' && i + 1 < n && text.charAt(i + 1) == '$') {
+                out.append('`');
+                i += 2;
+                continue;
+            }
+            if (c == '$') {
+                out.append('`');
+                i++;
+                continue;
+            }
+            if (c == '\\' && i + 1 < n) {
+                char d = text.charAt(i + 1);
+                if (d == '[' || d == ']' || d == '(' || d == ')') {
+                    out.append('`');
+                    i += 2;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
         }
-        android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setCornerRadius(10);
-        g.setColor(fill);
-        g.setStroke(1, stroke);
-        return g;
+        return out.toString();
     }
 
-    /** 按比例把 {@code to} 混进 {@code from}：0 = 全是 from，1 = 全是 to。 */
-    private static int blend(int from, int to, float ratio) {
-        int a = (int) (((to >>> 24) & 0xFF) * ratio + ((from >>> 24) & 0xFF) * (1 - ratio));
-        int r = (int) (((to >> 16) & 0xFF) * ratio + ((from >> 16) & 0xFF) * (1 - ratio));
-        int g = (int) (((to >> 8) & 0xFF) * ratio + ((from >> 8) & 0xFF) * (1 - ratio));
-        int b = (int) ((to & 0xFF) * ratio + (from & 0xFF) * (1 - ratio));
-        return (a << 24) | (r << 16) | (g << 8) | b;
+    /** 建一个只读 WebView 并灌入这一版页面。全程主线程。 */
+    private void bindWeb(String page) {
+        dropWeb();
+        WebView v = new WebView(activity);
+        // 只挂进自己的容器：重复挂载是上一版「点开就闪退」的根因
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        v.setLayoutParams(lp);
+        v.setBackgroundColor(ThemeTokens.getSafe(activity, ThemeTokens.AC_BG));
+
+        WebSettings s = v.getSettings();
+        s.setJavaScriptEnabled(true);        // 静态排版脚本要用；桥不注册，脚本碰不到 Java
+        s.setDefaultTextEncodingName("UTF-8");
+        s.setBuiltInZoomControls(false);
+        s.setSupportZoom(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        // 页面里的公式是 data: URI 位图，不需要任何文件系统权限，一律关掉
+        s.setAllowFileAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        v.setVerticalScrollBarEnabled(true);
+        v.setHorizontalScrollBarEnabled(false);
+        // 只读区不抢焦点：手指抬手落在 WebView 上不该弹软键盘或吃掉返回键
+        v.setFocusable(false);
+        v.setFocusableInTouchMode(false);
+
+        // 注意：这里绝不 registerJavascriptInterface。
+        v.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                // 历史消息里的链接交给系统浏览器/查看器，不在只读页里换页
+                openExternally(url);
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                ViewParent parent = view.getParent();
+                if (parent == bodyHolder) setBusy(false);
+            }
+        });
+        // 外观字号：与聊天页同一套缩放，用户调过字号这里也跟着变
+        try {
+            AppearanceManager am = AppearanceManager.getInstance(activity);
+            WebViewRefresher.applyInitialZoom(v, am.getDisplayPercent());
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "applyInitialZoom failed: %s", t.getMessage());
+        }
+
+        bodyHolder.addView(v);
+        web = v;
+        v.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null);
+        // 排版期间先隐身：WebView 是异步出画的，先把上一版内容亮出来再换掉，
+        // 用户看到的是「闪一下旧会话」，不如一直空着直到这一版画好。
+        if (progress != null) v.setVisibility(View.INVISIBLE);
+        // onPageFinished 在 4.4 上偶尔不来（页面全内联、没有外部资源），
+        // 兜个底把加载圈收掉，免得一直转。
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                setBusy(false);
+            }
+        }, 800);
+        LogUtil.d(TAG, "bindWeb: %d chars", page.length());
+    }
+
+    /** 历史消息里的链接：交给系统处理，找不到接收方就提示一下。 */
+    private void openExternally(String url) {
+        if (url == null || url.length() == 0 || "about:blank".equals(url)) return;
+        try {
+            if (url.regionMatches(true, 0, "data:", 0, 5)
+                    || url.regionMatches(true, 0, "javascript:", 0, 11)) return;
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(it);
+        } catch (ActivityNotFoundException e) {
+            AcToast.show(activity, Strings.get(R.string.conversationmanageractivity_060));
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "open url failed: %s", t.getMessage());
+        }
+    }
+
+    /** 拆掉当前正文 WebView：先停止加载再摘父、destroy，一步都不能省。 */
+    private void dropWeb() {
+        WebView v = web;
+        web = null;
+        if (v == null) return;
+        ViewParent p = v.getParent();
+        if (p instanceof ViewGroup) ((ViewGroup) p).removeView(v);
+        try {
+            v.stopLoading();
+            v.loadUrl("about:blank");
+            v.destroy();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "destroy web failed: %s", t.getMessage());
+        }
+    }
+
+    private void setBusy(boolean busy) {
+        if (progress == null) return;
+        progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        // 排版期间 WebView 还是上一版的内容（或干脆没有），把它压住，
+        // 免得用户先看到旧会话再被换成新的
+        WebView v = web;
+        if (v != null) v.setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
     }
 
     private static boolean isDark(Activity a) {
@@ -249,15 +439,6 @@ final class ConversationReader {
         } catch (Throwable t) {
             return false;
         }
-    }
-
-    private static String clock(long ts) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.setTimeInMillis(ts);
-        int h = c.get(java.util.Calendar.HOUR_OF_DAY);
-        int mi = c.get(java.util.Calendar.MINUTE);
-        return (h < 10 ? "0" + h : String.valueOf(h)) + ":"
-                + (mi < 10 ? "0" + mi : String.valueOf(mi));
     }
 
     /** 读会话。只读不该因为一条损坏的文件把整个查看页带崩。 */
@@ -273,14 +454,15 @@ final class ConversationReader {
     void hide() {
         seq++;
         container.setVisibility(View.GONE);
-        body.removeAllViews();
+        dropWeb();
+        setBusy(false);
     }
 
     /**
      * 建区时的明暗与当前不一致。
      *
-     * <p>气泡底色是按明暗现算的，不像字色那样能靠 token 刷；明暗变了只能重建，
-     * 否则深色下还留着浅色气泡。
+     * <p>正文里公式是预渲染位图，字色在出图时就画死了；主题 CSS 换了也刷不到图里。
+     * 明暗变了只能整页重灌，所以这里报「过期」，由调用页重建。
      */
     boolean isStale() {
         return isDark(activity) != dark;
@@ -293,12 +475,14 @@ final class ConversationReader {
 
     void destroy() {
         seq++;
-        body.removeAllViews();
+        ui.removeCallbacksAndMessages(null);
+        dropWeb();
+        hintView.setVisibility(View.GONE);
     }
 
     private boolean isGone() {
         if (activity.isFinishing()) return true;
-        if (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed()) return true;
+        if (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed()) return true;
         return false;
     }
 

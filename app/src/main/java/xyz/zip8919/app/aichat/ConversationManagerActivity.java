@@ -758,7 +758,13 @@ public class ConversationManagerActivity extends ThemedActivity {
         }
     }
 
-    /** 外观（明暗）变了：拆掉旧内容区，按当前配色重新建一块，正在看的那条保持展开。 */
+    /**
+     * 外观（明暗）变了：拆掉旧内容区，按当前配色重新建一块，正在看的那条保持展开。
+     *
+     * <p>只处理「明暗」这一档：字号、主题色变化由正文页面自己吃（{@code ac-theme} /
+     * {@code ac-font} 两段样式 + textZoom），重建整块内容区会把滚动位置清零，读长会话时
+     * 每调一次字号就被弹回顶部，体验更差。
+     */
     private void rebuildReader() {
         if (reader == null) return;
         final String keep = viewingId;
@@ -775,14 +781,13 @@ public class ConversationManagerActivity extends ThemedActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.4f);
         reader.root().setLayoutParams(readerLp);
         holder.addView(reader.root(), index + 1);
-        reader.root().setVisibility(View.GONE);
-        if (keep == null) {
-            if (adapter != null) adapter.setActiveId(null);
-            return;
-        }
+        // 明暗变了说明用户就是在这块内容区上看的，新的一块直接亮出来，
+        // 不要「收起 — 再展开」，否则看起来像会话被关了又开。
+        reader.root().setVisibility(keep == null ? View.GONE : View.VISIBLE);
+        if (keep == null || adapter == null) return;
         for (int i = 0; i < conversations.size(); i++) {
             Conversation conv = conversations.get(i);
-            if (keep.equals(conv.id)) {
+            if (conv != null && conv.id != null && conv.id.equals(keep)) {
                 viewConversation(conv);
                 break;
             }

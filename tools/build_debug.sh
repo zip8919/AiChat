@@ -163,6 +163,14 @@ for j in $DEPS $INNER $AARS; do
   done
   unzip -oq "$j" 'jni/*' -d "$W/jnitmp" 2>/dev/null || true
 done
+# 兜底：编译期 classpath 里的 3 位方 jar（libs/*.jar，例如 jlatexmath-android）自身也带
+# assets —— 字体 xml 与 ttf。上面只抽了 aar，漏了 jar 的话公式在真机上会退化成源码文本，
+# 而测试环境里 ResourceLoader 走 classpath 反而正常，最难查。这里统一补抽一次。
+for j in $DEPS; do
+  [ -f "$j" ] || continue
+  [ -n "$AJ" ] && [ "$j" = "$AJ" ] && continue
+  unzip -oq "$j" 'assets/*' 'lib/*' -d . 2>/dev/null || true
+done
 if [ -d "$W/jnitmp/jni" ]; then
   mkdir -p lib && cp -r "$W/jnitmp/jni/." lib/
 fi
