@@ -486,7 +486,11 @@ final class MarkdownPipeline {
     }
 
     /**
-     * @param readOnly 只读查看别的会话时用。页面照样带脚本——脚本负责代码高亮、
+     * @param readOnly 只读查看别的会话时用。除了静态排版，还会追加
+     *                 {@link RendererAssets#READONLY_JS}：公式 / 图片 / 表格点击放大、
+     *                 代码块复制，全部走自定义地址回宿主，不注册 JS 桥。
+     *
+     * <p>页面照样带脚本——脚本负责代码高亮、
      *                 表格渲染、数学公式这些静态排版，去掉就会看到一堆未处理的占位；
      *                 只把「交互类」的那一半换成空实现，卡片上的按钮、上滑加载、
      *                 长按菜单点了都不响应，也拿不到改写数据的桥。
@@ -527,7 +531,8 @@ final class MarkdownPipeline {
                "window.__TH_DIAG=" + BuildConfig.DEBUG + ";\n</script>\n" +
                "<div id=\"msgs\">\n" + bodyHtml + "\n</div>\n" +
                "<script>\n" + RendererAssets.localize(readOnly
-                       ? RendererAssets.STATIC_JS + RendererAssets.JS : RendererAssets.JS) + "\n</script>\n" +
+                       ? RendererAssets.STATIC_JS + RendererAssets.JS + RendererAssets.READONLY_JS
+                       : RendererAssets.JS) + "\n</script>\n" +
                "</body>\n</html>";
     }
     // ---- AST → HTML visitor ----

@@ -1,8 +1,11 @@
 package xyz.zip8919.app.aichat;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -23,6 +26,8 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import org.json.JSONArray;
 
 /**
  * 只读的会话内容区：把一段对话按聊天页那套排版渲染出来，供别的页面回看历史。
@@ -50,6 +55,14 @@ final class ConversationReader {
     /** 一次最多画多少条：几千条的老会话一次性铺开在 4.4 上要卡住好几秒。 */
     private static final int MAX_MESSAGES = 300;
 
+    /**
+     * 页面点「放大」时回宿主用的自定义地址前缀。与
+     * {@link RendererAssets#READONLY_JS} 里的 {@code toView()} 一一对应，
+     * 改一边必须改另一边。用自定义 scheme 而不是 JS 桥：桥一旦注册，
+     * 页面就又能改数据，而只读视图的底线是页面碰不到 Java。
+     */
+    private static final String VIEW_SCHEME = "aichat-view:";
+
     /*
      * 2026-03 之后的改动：正文改由 WebView 渲染。
      *
@@ -75,6 +88,12 @@ final class ConversationReader {
 
     /** 每次加载自增，后台读回来对不上就丢弃。 */
     private int seq;
+
+    /**
+     * 点公式 / 表格 / 图片时的全屏预览。与聊天页共用同一个实现，
+     * 懒建：只回看不下钻的用户一辈子也用不到它。
+     */
+    private ViewerController viewer;
 
     private ConversationReader(Activity activity, LinearLayout container, TextView titleView,
                                TextView metaView, TextView hintView, FrameLayout bodyHolder,
@@ -392,9 +411,16 @@ final class ConversationReader {
         LogUtil.d(TAG, "bindWeb: %d chars", page.length());
     }
 
-    /** 历史消息里的链接：交给系统处理，找不到接收方就提示一下。 */
+    /**
+     * 页面里点出来的地址统一在这里收口：{@code aichat-view:} 留在本页放大，
+     * 其余（http / mailto / file …）交给系统。
+     */
     private void openExternally(String url) {
         if (url == null || url.length() == 0 || "about:blank".equals(url)) return;
+        if (url.regionMatches(true, 0, VIEW_SCHEME, 0, VIEW_SCHEME.length())) {
+            handleViewerUrl(url);
+            return;
+        }
         try {
             if (url.regionMatches(true, 0, "data:", 0, 5)
                     || url.regionMatches(true, 0, "javascript:", 0, 11)) return;
@@ -405,6 +431,144 @@ final class ConversationReader {
             AcToast.show(activity, Strings.get(R.string.conversationmanageractivity_060));
         } catch (Throwable t) {
             LogUtil.w(TAG, "open url failed: %s", t.getMessage());
+        }
+    }
+
+    /**
+     * 拆 {@code aichat-view:} 地址，按载荷分派到 {@link ViewerController}。
+     *
+     * <p>协议由 {@link RendererAssets#READONLY_JS} 生成，三段以第一个 {@code :} 分开，
+     * 后面整体是 {@code encodeURIComponent} 过的原文（表格 HTML 里有换行和引号，
+     * 位置太靠后，只有解码在前、切分在后才不会把 {@code #} 当锚点截掉）：
+     * <ul>
+     *   <li>{@code math:<LaTeX>} —— 块级公式的源码，弹框可选中可复制</li>
+     *   <li>{@code table:<表格 HTML>} —— 原样交给表格查看器</li>
+     *   <li>{@code image:<序号>|<图片数组 JSON>} —— 交给图片查看器</li>
+     * </ul>
+     *
+     * <p>只读页不注册 JS 桥，这条自定义地址是页面回到原生侧的唯一通道，
+     * 所以这里必须把畸形输入挡干净：解不开就当没发生，绝不抛到 WebView 的
+     * 回调里（4.4 上回调抛异常会直接整页白掉）。
+     */
+    private void handleViewerUrl(String url) {
+        String body = url.substring(VIEW_SCHEME.length());
+        String payload;
+        try {
+            payload = Uri.decode(body);
+        } catch (Throwable t) {
+            payload = body;
+        }
+        int cut = payload.indexOf(':');
+        if (cut <= 0) return;
+        String kind = payload.substring(0, cut);
+        String data = payload.substring(cut + 1);
+        try {
+            if ("table".equals(kind)) {
+                viewer().showTable(data);
+            } else if ("image".equals(kind)) {
+                int bar = data.indexOf('|');
+                if (bar <= 0) return;
+                String json = data.substring(bar + 1);
+                int idx;
+                try {
+                    idx = Integer.parseInt(data.substring(0, bar).trim());
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                // 公式图不在图片查看器里翻页：它是预渲染位图，和相邻的正文图片
+                // 混在一串里前后跳，翻到的多半是「上一段文字里的图」，很怪。
+                if (isMathImage(json, idx)) {
+                    showMathText(mathAltFrom(json, idx));
+                    return;
+                }
+                viewer().showImage(idx, json);
+            } else if ("math".equals(kind)) {
+                showMathText(data);
+            }
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "viewer url failed (%s): %s", kind, t.getMessage());
+        }
+    }
+
+    /** 懒建：只回看不下钻的用户不占这份开销。 */
+    private ViewerController viewer() {
+        if (viewer == null) viewer = new ViewerController(activity);
+        return viewer;
+    }
+
+    /**
+     * 公式放大：位图在窄屏上糊成一团，放大后更有用的是它的 LaTeX 原文——
+     * 能看清每一层上下标，也能长按抄走。
+     */
+    private void showMathText(String latex) {
+        if (latex == null || latex.trim().length() == 0) return;
+        if (isGone()) return;
+
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(activity, 16);
+        panel.setPadding(pad, pad, pad, pad);
+
+        ScrollView sc = new ScrollView(activity);
+        TextView tv = new TextView(activity);
+        tv.setText(latex);
+        tv.setTextSize(15);
+        // 公式源码是等宽的上下标堆叠，等宽字体比比例字体好认
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
+        tv.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
+        sc.addView(tv);
+        panel.addView(sc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final AlertDialog dlg = AcDialog.builder(activity)
+                .setTitle(Strings.get(R.string.conversationmanageractivity_062))
+                .setView(panel)
+                .setPositiveButton(Strings.get(R.string.conversationmanageractivity_063), null)
+                .setNegativeButton(Strings.get(R.string.conversationmanageractivity_064),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                copyText(tv.getText().toString());
+                            }
+                        })
+                .create();
+        dlg.show();
+    }
+
+    /** 复制到剪贴板。4.4 上剪贴板是系统服务，取不到就静默算了。 */
+    private void copyText(String text) {
+        try {
+            Object svc = activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (svc instanceof android.content.ClipboardManager) {
+                ((android.content.ClipboardManager) svc)
+                        .setPrimaryClip(ClipData.newPlainText("latex", text));
+                AcToast.show(activity, Strings.get(R.string.conversationmanageractivity_065));
+            }
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "copy failed: %s", t.getMessage());
+        }
+    }
+
+    /** 只读页图片数组里第 idx 项是不是公式位图（{@code math:true} 由页面打上）。 */
+    private static boolean isMathImage(String json, int idx) {
+        try {
+            JSONArray arr = new JSONArray(json);
+            if (idx < 0 || idx >= arr.length()) return false;
+            return arr.getJSONObject(idx).optBoolean("math", false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 取公式位图上的 LaTeX 原文；数组坏了就返回空串。 */
+    private static String mathAltFrom(String json, int idx) {
+        try {
+            JSONArray arr = new JSONArray(json);
+            if (idx < 0 || idx >= arr.length()) return "";
+            return arr.getJSONObject(idx).optString("alt", "");
+        } catch (Throwable t) {
+            return "";
         }
     }
 
@@ -477,6 +641,12 @@ final class ConversationReader {
         seq++;
         ui.removeCallbacksAndMessages(null);
         dropWeb();
+        // 预览对话框独立于正文，Activity 结束时必须一起收，
+        // 否则它攥着已销毁的 Activity 和三个 WebView。
+        if (viewer != null) {
+            viewer.destroy();
+            viewer = null;
+        }
         hintView.setVisibility(View.GONE);
     }
 

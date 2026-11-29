@@ -437,7 +437,8 @@ final class RendererAssets {
             "var html='';" +
             "try{html=new XMLSerializer().serializeToString(tableEl);}" +
             "catch(e3){html=tableEl.outerHTML||'';}" +
-            "if(html&&window.Android)Android.showTableViewer(html);" +
+            "if(html&&window.Android&&Android.showTableViewer){" +
+            "Android.showTableViewer(html);}" +
             "return false;}" +
             "if(imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
@@ -458,7 +459,8 @@ final class RendererAssets {
             "catch(e2){svgHtml=items[i].outerHTML||'';}" +
             "all.push({src:'',alt:items[i].getAttribute('aria-label')||'',type:'svg',svg:svgHtml});" +
             "}}}" +
-            "if(ci>=0&&window.Android)Android.showImageViewer(''+ci,JSON.stringify(all));" +
+            "if(ci>=0&&window.Android&&Android.showImageViewer){" +
+            "Android.showImageViewer(''+ci,JSON.stringify(all));}" +
             "return false;}" +
             "});" +
             "window.fmtTok=function(n){" +
@@ -2839,8 +2841,125 @@ final class RendererAssets {
             "var f=['loadOlderNow','messageLongPress','messageMenu','retryFailedUserMessage'," +
             "'retryNow','openUrl','copyCode','saveCode','importTheme','runJs','previewCode'," +
             "'showTableViewer','showImageViewer','setScrollBubble'];" +
-            "for(var i=0;i<f.length;i++){try{window[f[i]]=function(){};}catch(e){}}" +
+            // 静态排版要用的两个函数原样留着：只读页的「点击放大」靠它们做占位与补齐。
+            // 把 15 个名字一律清空是最早的写法，干净，但页面初始化会顺手调这两个，
+            // 被清空后静态排版当场断在半路——只读页里正是靠它们把表格 / 图片 / 公式
+            // 的骨架搭出来，清了就只剩一堆没展开的占位。
+            "var keep={showTableViewer:1,showImageViewer:1};" +
+            "for(var i=0;i<f.length;i++){if(keep[f[i]])continue;" +
+            "try{window[f[i]]=function(){};}catch(e){}}" +
             "try{window.__TH_DIAG=false;}catch(e){}" +
+            // 只读页没有消息菜单，三行点按钮只会显示一个没有功能的控件：直接去掉。
+            // 工具卡片的折叠照常保留——那只改本地 DOM，不动任何数据。
+            "try{var ms=document.querySelectorAll('.msg-menu-btn');" +
+            "for(var j=0;j<ms.length;j++){" +
+            "var w=ms[j].parentNode;" +
+            "if(w&&w.parentNode)w.parentNode.removeChild(w);else if(ms[j].parentNode)" +
+            "ms[j].parentNode.removeChild(ms[j]);}}catch(e){}" +
+            "})();\n";
+
+    /**
+     * 只读页的点击放大：公式、图片、表格点一下全屏看，代码块补上「复制」。
+     *
+     * <p>聊天页这三件事是写在主脚本的 {@code document click} 里、经 {@code window.Android}
+     * 交回原生处理的。只读页故意不挂桥（挂了就又回到「点开就闪退」那条路），
+     * 所以这里单独装一套监听，把要展示的内容交给宿主页面：本页自己的
+     * {@code WebViewClient.shouldOverrideUrlLoading} 收 {@code aichat-view:} 开头的
+     * 自定义地址，再转 {@link ViewerController}。不注册 JavascriptInterface，
+     * 页面里也没有任何一条路径能改写数据。
+     *
+     * <p>公式块单独拦一下：生成公式的位图时就带上了原始 LaTeX（{@code alt}），
+     * 放大后显示 LaTeX 源码比显示一张模糊的位图更清楚，也方便抄走。
+     */
+    static final String READONLY_JS =
+            "(function(){" +
+            // 代码块：与聊天页同款按钮，只是复制走 navigator.clipboard / 选中兜底
+            "function addCopy(root){" +
+            "var pres=(root||document).querySelectorAll('pre');" +
+            "for(var i=0;i<pres.length;i++){(function(pre){" +
+            "if(!pre.querySelector('.code-head')){" +
+            "var hd=document.createElement('div');hd.className='code-head';" +
+            "if(pre.firstChild)pre.insertBefore(hd,pre.firstChild);else pre.appendChild(hd);}" +
+            "if(pre.querySelector('.copy-btn'))return;" +
+            "var btn=document.createElement('button');" +
+            "btn.className='copy-btn';btn.textContent='@@L_COPY@@';" +
+            "btn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "var code=pre.querySelector('code');" +
+            "var text=code?code.textContent:pre.textContent;" +
+            "var ok=false;" +
+            "try{if(navigator.clipboard&&navigator.clipboard.writeText){" +
+            "navigator.clipboard.writeText(text);ok=true;}}catch(e1){}" +
+            "if(!ok){try{var ta=document.createElement('textarea');" +
+            "ta.value=text;ta.style.position='fixed';ta.style.top='0';ta.style.opacity='0';" +
+            "document.body.appendChild(ta);ta.select();" +
+            "ok=document.execCommand('copy');document.body.removeChild(ta);}catch(e2){}}" +
+            "if(ok){btn.textContent='@@L_COPIED@@';" +
+            "setTimeout(function(){btn.textContent='@@L_COPY@@';},2000);}" +
+            "else{var r=document.createRange();" +
+            "if(code){r.selectNodeContents(code);}" +
+            "var sel=window.getSelection();if(sel){sel.removeAllRanges();sel.addRange(r);}}};" +
+            "pre.appendChild(btn);" +
+            "})(pres[i]);}" +
+            "}" +
+            "function toView(qs){window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
+            "document.addEventListener('click',function(e){" +
+            "var t=e.target,imgEl=null,tableEl=null,mathEl=null,isBtn=false;" +
+            "while(t&&t!==document.body){" +
+            "var tag=t.tagName.toUpperCase();" +
+            "if(tag==='BUTTON')isBtn=true;" +
+            "if(!mathEl&&(''+t.className).indexOf('math-block')>=0)mathEl=t;" +
+            "if(!imgEl&&(tag==='IMG'||tag==='SVG'))imgEl=t;" +
+            "if(!tableEl&&tag==='TABLE')tableEl=t;" +
+            "t=t.parentElement;}" +
+            "if(isBtn)return;" +
+            // 公式块：整块可点，展示 LaTeX 原文
+            "if(mathEl){" +
+            "e.preventDefault();e.stopPropagation();" +
+            "var im=mathEl.querySelector('img'),alt='';" +
+            "if(im)alt=im.getAttribute('alt')||'';else alt=(mathEl.textContent||'')" +
+            // 这里的正则只用 [\\t\\n ] 这组字面字符，不写 \\s / \\x：JS 侧语义一样，
+            // 但反斜杠在 Java 字符串里要写两遍，写漏一次就变成非法转义，编译期才报。
+            ".replace(/^[\\t\\n ]+|[\\t\\n ]+$/g,'');" +
+            // 行内公式卡片式布局下，公式位图外面还包着一层 <p class="math-block">，
+            // 这一层在内容下面还挂着渲染失败时的「源码 + 错误」行。若整块取
+            // textContent，用户点开看到的会是一段 LaTeX 后面追着报错信息。
+            // 有 img 就只认 alt，没有 img 才退回取文字。
+            "if(alt)toView('math:'+alt);return false;}" +
+            "if(tableEl&&!imgEl){" +
+            "e.preventDefault();e.stopPropagation();" +
+            "var wrap=tableEl.parentElement;" +
+            "if(wrap&&(''+wrap.className).indexOf('table-scroll')>=0)tableEl=wrap;" +
+            "var html='';" +
+            "try{html=new XMLSerializer().serializeToString(tableEl);}" +
+            "catch(e3){html=tableEl.outerHTML||'';}" +
+            "if(html)toView('table:'+html);return false;}" +
+            "if(imgEl){" +
+            "e.preventDefault();e.stopPropagation();" +
+            "var all=[],items=document.querySelectorAll('.msg img, .msg svg'),ci=-1;" +
+            "for(var i=0;i<items.length;i++){" +
+            "var itag=items[i].tagName.toUpperCase();" +
+            "var inMath=items[i].parentNode&&(''+items[i].parentNode.className)" +
+            ".indexOf('math-block')>=0;" +
+            "if(items[i]===imgEl)ci=all.length;" +
+            "if(itag==='IMG'){" +
+            "all.push({src:items[i].src,alt:items[i].alt||'',type:'raster',math:inMath});" +
+            "}else{" +
+            "var ic=items[i].querySelector('image');" +
+            "if(ic){" +
+            "var href=ic.getAttribute('href')||ic.getAttribute('xlink:href')||'';" +
+            "all.push({src:href,alt:items[i].getAttribute('aria-label')||'',type:'raster',math:inMath});" +
+            "}else{" +
+            "var svgHtml='';" +
+            "try{svgHtml=new XMLSerializer().serializeToString(items[i]);}" +
+            "catch(e2){svgHtml=items[i].outerHTML||'';}" +
+            "all.push({src:'',alt:items[i].getAttribute('aria-label')||'',type:'svg',svg:svgHtml,math:inMath});" +
+            "}}}" +
+            "if(ci>=0)toView('image:'+ci+'|'+JSON.stringify(all));" +
+            "return false;}" +
+            "},false);" +
+            "window.__acAddCopy=addCopy;" +
+            "addCopy();" +
+            "window.addEventListener('load',function(){addCopy();});" +
             "})();\n";
 
     /** 页面脚本：复制 / 保存按钮、工具卡片折叠、流式更新、图片预览桥接。 */
