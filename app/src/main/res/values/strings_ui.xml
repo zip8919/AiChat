@@ -1715,7 +1715,7 @@
     <string name="updateactivity_062">重试下载</string>
     <string name="updateactivity_063">下载失败：%1$s（换个镜像或直连再试）</string>
     <string name="updateactivity_065">安装</string>
-    <string name="updateactivity_066">下载完成 %1$s，点「安装」</string>
+    <string name="updateactivity_066">下载完成 %1$s，可安装或打开</string>
     <string name="updateactivity_068">安装包不存在</string>
     <string name="updateactivity_069">无法准备安装包，请在“已保存文件”中手动打开，或检查存储空间后重试</string>
     <string name="updateactivity_070">未找到系统安装程序，请用文件管理器打开已下载的安装包</string>
@@ -2134,6 +2134,7 @@
     <string name="activity_update_014">添加</string>
     <string name="activity_update_015">选一个镜像后点下载</string>
     <string name="activity_update_016">下载</string>
+    <string name="activity_update_017">打开</string>
     <string name="dialog_image_viewer_001">存</string>
     <string name="dialog_image_viewer_002">预览</string>
     <string name="dialog_prompt_preview_001">返回改需求</string>
@@ -2191,6 +2192,7 @@
     <string name="settingsactivity_075">改动系统提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改系统提示词。</string>
     <string name="updateactivity_105">可填 %1$s，默认 %2$d。同时测速的数量越大越快，老设备建议不超过 8。关闭并行测速后不会用到这个值。</string>
     <string name="updateactivity_106">请输入 %1$s 范围内的整数</string>
+    <string name="updateactivity_107">没有可以打开这个安装包的应用，请在文件管理器里手动打开</string>
     <string name="storageactivity_088">缓存与中间文件共 %1$s，其中 %2$s 可以清理。\n\n包括拍照与裁剪的中间图、网页缓存、导入残留与写入中转。清理时会跳过正在使用的文件。</string>
     <string name="storageactivity_090">可用 %1$s · 共 %2$s</string>
     <string name="storageactivity_089">点「复制」后，把路径粘贴到文件管理器地址栏即可打开。\n旧对话里的图片会在打开应用时自动迁移，不用手动处理。</string>

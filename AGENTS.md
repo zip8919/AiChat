@@ -507,7 +507,7 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 | 矢量图 | 不用 `VectorDrawable`（minSdk 18 无支持库）。图标用多密度 PNG，或代码自绘（`FileIcons`） |
 | WebView | API 19 上是 Chromium 30：**没有 CSS 变量、没有 ES6、没有 fetch/Promise、没有 flex gap**。页面脚本按 ES5 写，颜色靠字符串拼进 CSS（`ThemeCssBuilder` 就是为此存在） |
 | 权限 | 无运行时权限，全部安装时授予；不要调用 `requestPermissions` |
-| APK 安装 | API 19 的 `PackageInstallerActivity` 只声明 `file` scheme，必须用 `file://`；API 24+ 才走 `FilePathProvider` 的 `content://` + 临时授权 |
+| APK 安装 | API 19 的 `PackageInstallerActivity` 只声明 `file` scheme，必须用 `file://`；API 24+ 才走 `FilePathProvider` 的 `content://` + 临时授权。更新页的「安装」与「打开」共用这一条链路，区别只在失败提示 |
 | 图片解码 | 必须采样：先读 bounds，再按 `inSampleSize` + `RGB_565` 解码。整图 decode 一张 4000×3000 就会 OOM |
 | 内存 | 附件单文件 10 MB、合计 20M 字符（约 40 MB 堆）；代码高亮超 120K 字符关闭、超 400K 只显示前段；`.md` 预览 64K 截断。这些不是产品限制，是防 OOM 与 ANR 的线 |
 | 列表 | 一律 `ListView` + ViewHolder 复用；长列表分批渲染（首屏 40 条，上滑每次追加 30 条） |

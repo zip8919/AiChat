@@ -61,7 +61,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
     private TextView statusView, assetView, progressText;
     private ProgressBar progress;
     private Button btnRefresh, btnNotes, btnSwitchAsset, btnProbe, btnAdd;
-    private Button btnCustomOk, btnAction;
+    private Button btnCustomOk, btnAction, btnOpen;
     private ListView mirrorList;
     private LinearLayout customBox;
     private MirrorAdapter mirrorAdapter;
@@ -119,6 +119,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         btnAdd = (Button) findViewById(R.id.btn_add);
         btnCustomOk = (Button) findViewById(R.id.btn_custom_ok);
         btnAction = (Button) findViewById(R.id.btn_action);
+        btnOpen = (Button) findViewById(R.id.btn_open);
         mirrorList = (ListView) findViewById(R.id.mirror_list);
         customBox = (LinearLayout) findViewById(R.id.custom_box);
         customInput = (EditText) findViewById(R.id.custom_input);
@@ -462,6 +463,13 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                 }
             }
         });
+        // 已下载的包可以不走应用内安装，直接交给系统的默认应用打开
+        btnOpen.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (downloading) return;
+                openDownloaded();
+            }
+        });
     }
 
     // ==================== 检查 / 测速 ====================
@@ -477,6 +485,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         asset = null;
         btnAction.setText(Strings.get(R.string.updateactivity_021));
         btnAction.setEnabled(false);
+        setOpenVisible(false);
         btnNotes.setEnabled(false);
         btnSwitchAsset.setEnabled(false);
         statusView.setText(Strings.get(R.string.updateactivity_022));
@@ -674,6 +683,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         resortDirty = false;
         UpdateManager.cancelProbe();
         btnAction.setText(Strings.get(R.string.updateactivity_056));
+        setOpenVisible(false);
         btnRefresh.setEnabled(false);
         btnProbe.setEnabled(false);
         btnAdd.setEnabled(false);
@@ -710,31 +720,46 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         if (err != null || f == null) {
             apkFile = null;
             btnAction.setText(Strings.get(R.string.updateactivity_062));
+            setOpenVisible(false);
             progressText.setText(Strings.get(R.string.updateactivity_063, err));
             return;
         }
         installPending = false;
         apkFile = f;
         btnAction.setText(Strings.get(R.string.updateactivity_065));
+        setOpenVisible(true);
         progressText.setText(Strings.get(R.string.updateactivity_066, formatSize(f.length())));
     }
 
     private void install() {
+        launchApk(true);
+    }
+
+    /** 用系统的默认打开方式打开已下载的安装包（不弹自定义的应用选择框）。 */
+    private void openDownloaded() {
+        launchApk(false);
+    }
+
+    /**
+     * @param install true = 交给系统安装器安装；false = 按系统默认方式打开
+     */
+    private void launchApk(final boolean install) {
         if (apkFile == null || !apkFile.isFile()) {
             AcToast.show(this, Strings.get(R.string.updateactivity_068));
             return;
         }
         final File src = apkFile;
         // N+ 用 FileProvider 的 content://，本身就能授权读内部私有目录，不需要任何拷贝。
-        // 只有 4.4（<24）只认 file://、且安装器以别的 uid 读不到 /data/data 时，
+        // 只有 4.4（<24）只认 file://、且接收方以别的 uid 读不到 /data/data 时，
         // 才需要把 5MB APK 拷到公共 Download —— 那是 4.4 老机 + 慢卡上 0.5~1.5s 的同步 IO，
         // 原来在点击回调里直接跑，用户点「安装」界面先僵住，现在放后台。
         if (Build.VERSION.SDK_INT >= 24) {
-            launchInstaller(src);
+            launchInstaller(src, install);
             return;
         }
         installPending = true;
         btnAction.setEnabled(false);
+        btnOpen.setEnabled(false);
         new Thread(new Runnable() {
             public void run() {
                 File ready = null;
@@ -750,6 +775,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                     public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         btnAction.setEnabled(true);
+                        btnOpen.setEnabled(apkFile != null && apkFile.isFile());
                         if (!installPending) return;   // 期间切换了安装包/重新检查：作废，别弹旧包
                         installPending = false;
                         if (result == null) {
@@ -757,15 +783,21 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                                     Strings.get(R.string.updateactivity_069));
                             return;
                         }
-                        launchInstaller(result);
+                        launchInstaller(result, install);
                     }
                 });
             }
         }, "apk-install").start();
     }
 
-    /** 在 UI 线程调起系统安装器。 */
-    private void launchInstaller(File apkFile) {
+    /**
+     * 在 UI 线程调起系统处理安装包的应用。
+     *
+     * <p>安装与打开都是同一个 ACTION_VIEW + {@code application/vnd.android.package-archive}：
+     * 系统按这个类型找默认应用（通常是安装器）。不给显式组件，也不套自己的选择框，
+     * 有默认应用就直接进，没有就由系统自己列表让用户挑。
+     */
+    private void launchInstaller(File apkFile, boolean install) {
         try {
             // 4.4 的 PackageInstaller intent-filter 只声明 file scheme，不认 content://，
             // 用 content:// 会直接 ActivityNotFoundException。targetSdk 18 也不会触发
@@ -785,13 +817,22 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
-            LogUtil.i(TAG, "install: %s", apkFile.getName());
+            LogUtil.i(TAG, "%s: %s", install ? "install" : "open", apkFile.getName());
         } catch (ActivityNotFoundException e) {
-            AcToast.showLong(this, Strings.get(R.string.updateactivity_070));
+            AcToast.showLong(this, Strings.get(install
+                    ? R.string.updateactivity_070
+                    : R.string.updateactivity_107));
         } catch (Throwable t) {
-            LogUtil.w(TAG, "install failed: " + t.getMessage());
+            LogUtil.w(TAG, "launch failed: " + t.getMessage());
             AcToast.show(this, Strings.get(R.string.updateactivity_071));
         }
+    }
+
+    /** 下载完成后才出现；下载中、出错、换包时收起，避免点到不存在的文件。 */
+    private void setOpenVisible(boolean show) {
+        if (btnOpen == null) return;
+        btnOpen.setVisibility(show ? View.VISIBLE : View.GONE);
+        btnOpen.setEnabled(show && !downloading);
     }
 
     /**
@@ -999,6 +1040,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                         btnAction.setEnabled(true);
                         assetView.setText(Strings.get(R.string.updateactivity_102, asset.name, formatSize(asset.size)));
                         btnAction.setText(Strings.get(R.string.updateactivity_103));
+                        setOpenVisible(false);
                         progressText.setText(Strings.get(R.string.updateactivity_104));
                         for (UpdateManager.Mirror m : mirrors) {
                             m.latency = UpdateManager.NOT_TESTED;

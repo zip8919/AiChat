@@ -252,12 +252,32 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"/>
 
-        <Button
-            android:id="@+id/btn_action"
-            android:text="@string/activity_update_016"
-            android:textSize="13sp"
-            android:minHeight="44dp"
+        <LinearLayout
+            android:orientation="horizontal"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
+            android:layout_height="wrap_content">
+
+            <Button
+                android:id="@+id/btn_action"
+                android:text="@string/activity_update_016"
+                android:textSize="13sp"
+                android:minHeight="44dp"
+                android:layout_weight="1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"/>
+
+            <!-- 下载完成后才出现：把已经下载的安装包交给系统默认应用打开，
+                 与「安装」并存，方便装不上时换文件管理器或应用商店打开。 -->
+            <Button
+                android:id="@+id/btn_open"
+                android:text="@string/activity_update_017"
+                android:textSize="13sp"
+                android:minHeight="44dp"
+                android:minWidth="72dp"
+                android:visibility="gone"
+                android:layout_marginLeft="8dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"/>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
