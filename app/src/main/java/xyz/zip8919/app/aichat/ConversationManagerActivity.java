@@ -102,9 +102,10 @@ public class ConversationManagerActivity extends ThemedActivity {
         this.browseMode = getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_VIEW_ONLY, false);
         if (browseMode) {
-            // 只查看时没有「回到主界面」这条路，标题写清在看什么
+            // 只查看时没有「回到主界面」这条路，标题写清在看什么。
+            // 这里原本误用了布局里「删除选中」按钮的那条文案，标题一路显示成「删除选中」。
             TextView heading = (TextView) findViewById(R.id.conv_mgr_title);
-            if (heading != null) heading.setText(R.string.activity_conversation_manager_010);
+            if (heading != null) heading.setText(R.string.conversationmanageractivity_058);
         }
         if (highlightId != null) LogUtil.i(TAG, "highlight conversation: %s", highlightId);
         this.conversationManager = ConversationManager.getInstance();
@@ -132,8 +133,10 @@ public class ConversationManagerActivity extends ThemedActivity {
         findViewById(R.id.new_conversation_button).setVisibility(View.GONE);
         findViewById(R.id.clear_history_button).setVisibility(View.GONE);
         findViewById(R.id.tools_entry_button).setVisibility(View.GONE);
-        // 只查看是「挑一条看」，没有批量操作：全选 / 反选 / 删除选中都不该出现。
-        // 选择栏留着不动，里面只放一行说明，标题不会被挤成「删除选中」。
+        // 只查看是「挑一条看」，没有批量操作：选择栏连同「全选 / 反选 / 删除选中」一起收起。
+        // 顺序也有讲究：整行先隐藏，再摆好里面各控件的显隐，避免收起瞬间闪一下浅色横条。
+        findViewById(R.id.selection_bar).setVisibility(View.GONE);
+        selectionActions.setVisibility(View.GONE);
         findViewById(R.id.select_mode_button).setVisibility(View.GONE);
         findViewById(R.id.selection_cancel_button).setVisibility(View.GONE);
         if (sortToggle != null) sortToggle.setVisibility(View.GONE);
@@ -417,12 +420,8 @@ public class ConversationManagerActivity extends ThemedActivity {
 
     private void updateSelectionBar() {
         if (browseMode) {
-            // 只查看模式没有选择功能，说明行固定，不跟着选中数变
-            selectionActions.setVisibility(View.GONE);
-            selectModeButton.setVisibility(View.GONE);
-            selectionCancelButton.setVisibility(View.GONE);
-            if (sortToggle != null) sortToggle.setVisibility(View.GONE);
-            selectionCount.setText(R.string.conversationmanageractivity_052);
+            // 只查看模式没有选择功能：整行收起，列表直接顶到标题栏下方
+            findViewById(R.id.selection_bar).setVisibility(View.GONE);
             return;
         }
         selectionActions.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
@@ -750,5 +749,43 @@ public class ConversationManagerActivity extends ThemedActivity {
     protected void onResume() {
         super.onResume();
         LogUtil.d(TAG, "onResume");
+        // 只查看页的内容区是在跑起来之后才建的，基类那次整树刷色刷不到它。
+        // 回到本页时如果明暗跟建区时不一致，就按当前外观重画一遍，
+        // 免得深色下还留着浅色气泡。
+        if (browseMode && reader != null && reader.isStale()) {
+            LogUtil.i(TAG, "appearance changed, rebuild reader for %s", viewingId);
+            rebuildReader();
+        }
+    }
+
+    /** 外观（明暗）变了：拆掉旧内容区，按当前配色重新建一块，正在看的那条保持展开。 */
+    private void rebuildReader() {
+        if (reader == null) return;
+        final String keep = viewingId;
+        ViewGroup holder = (ViewGroup) listView.getParent();
+        if (holder == null) return;
+        holder.removeView(reader.root());
+        reader.destroy();
+        reader = null;
+        viewingId = null;
+
+        int index = holder.indexOfChild(listView);
+        reader = ConversationReader.create(this);
+        LinearLayout.LayoutParams readerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.4f);
+        reader.root().setLayoutParams(readerLp);
+        holder.addView(reader.root(), index + 1);
+        reader.root().setVisibility(View.GONE);
+        if (keep == null) {
+            if (adapter != null) adapter.setActiveId(null);
+            return;
+        }
+        for (int i = 0; i < conversations.size(); i++) {
+            Conversation conv = conversations.get(i);
+            if (keep.equals(conv.id)) {
+                viewConversation(conv);
+                break;
+            }
+        }
     }
 }

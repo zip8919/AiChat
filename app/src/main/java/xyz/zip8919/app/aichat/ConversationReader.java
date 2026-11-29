@@ -37,13 +37,17 @@ final class ConversationReader {
     private final TextView hintView;
     private final LinearLayout body;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    /** 气泡底色跟着当前外观走：浅色 / 深色各一套，深色下不能再用浅色气泡压浅色字。 */
+    private final boolean dark;
 
     /** 每次加载自增，后台读回来对不上就丢弃。 */
     private int seq;
 
     private ConversationReader(Activity activity, LinearLayout container, TextView titleView,
-                               TextView metaView, TextView hintView, LinearLayout body) {
+                               TextView metaView, TextView hintView, LinearLayout body,
+                               boolean dark) {
         this.activity = activity;
+        this.dark = dark;
         this.container = container;
         this.titleView = titleView;
         this.metaView = metaView;
@@ -68,6 +72,7 @@ final class ConversationReader {
         title.setTextSize(15);
         title.getPaint().setFakeBoldText(true);
         title.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
+        title.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), 0);
@@ -76,6 +81,7 @@ final class ConversationReader {
         TextView meta = new TextView(activity);
         meta.setTextSize(11);
         meta.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
+        meta.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT_SECONDARY);
         meta.setPadding(dp(activity, 12), dp(activity, 2), dp(activity, 12), dp(activity, 6));
         root.addView(meta);
 
@@ -93,12 +99,14 @@ final class ConversationReader {
         TextView hint = new TextView(activity);
         hint.setTextSize(13);
         hint.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
+        hint.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT_SECONDARY);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(activity, 12), dp(activity, 32), dp(activity, 12), 0);
         hint.setVisibility(View.GONE);
         root.addView(hint);
 
-        return new ConversationReader(activity, root, title, meta, hint, scrollBody);
+        return new ConversationReader(activity, root, title, meta, hint, scrollBody,
+                isDark(activity));
     }
 
     View root() {
@@ -165,8 +173,12 @@ final class ConversationReader {
         TextView bubble = new TextView(activity);
         bubble.setTextSize(13);
         bubble.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
+        // 打上 token：外观一变，ThemeApplier 会按标记把颜色刷成新值，
+        // 不再依赖「颜色反查映射表」去猜这个气泡该是什么色。
+        bubble.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
+        // 小屏上 13sp 一行贴着行，回看长对话容易串行；行距放宽一点
+        bubble.setLineSpacing(dp(activity, 3), 1f);
         bubble.setText(text);
-        bubble.setLineSpacing(dp(activity, 2), 1f);
         bubble.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
         bubble.setBackgroundDrawable(bubbleBackground(user));
         bubble.setMaxWidth(Math.max(dp(activity, 120),
@@ -194,14 +206,49 @@ final class ConversationReader {
         body.addView(row);
     }
 
-    /** 气泡底色：纯色圆角，不引额外图片资源，4.4 上开销小。 */
-    private static android.graphics.drawable.Drawable bubbleBackground(boolean user) {
+    /**
+     * 气泡底色：纯色圆角，不引额外图片资源，4.4 上开销小。
+     *
+     * <p>跟随当前明暗：深色模式原来用的还是浅色气泡，字换成了浅色，气泡也还是浅蓝，
+     * 等于浅底浅字，整段看不清。深色下气泡用主题的 AI 气泡色，用户气泡按主色加深一层，
+     * 描边取边框色，不写死。
+     */
+    private android.graphics.drawable.Drawable bubbleBackground(boolean user) {
+        int fill;
+        int stroke;
+        if (dark) {
+            int ai = ThemeTokens.getSafe(activity, ThemeTokens.AC_BUBBLE_AI);
+            int primary = ThemeTokens.getSafe(activity, ThemeTokens.AC_PRIMARY);
+            int border = ThemeTokens.getSafe(activity, ThemeTokens.AC_BORDER);
+            fill = user ? blend(ai, primary, 0.35f) : ai;
+            stroke = blend(fill, border, 0.6f);
+        } else {
+            fill = user ? 0xFFE3F2FD : 0xFFF1F3F5;
+            stroke = user ? 0xFFBBDEFB : 0xFFE4E7EA;
+        }
         android.graphics.drawable.GradientDrawable g =
                 new android.graphics.drawable.GradientDrawable();
         g.setCornerRadius(10);
-        g.setColor(user ? 0xFFE3F2FD : 0xFFF1F3F5);
-        g.setStroke(1, user ? 0xFFBBDEFB : 0xFFE4E7EA);
+        g.setColor(fill);
+        g.setStroke(1, stroke);
         return g;
+    }
+
+    /** 按比例把 {@code to} 混进 {@code from}：0 = 全是 from，1 = 全是 to。 */
+    private static int blend(int from, int to, float ratio) {
+        int a = (int) (((to >>> 24) & 0xFF) * ratio + ((from >>> 24) & 0xFF) * (1 - ratio));
+        int r = (int) (((to >> 16) & 0xFF) * ratio + ((from >> 16) & 0xFF) * (1 - ratio));
+        int g = (int) (((to >> 8) & 0xFF) * ratio + ((from >> 8) & 0xFF) * (1 - ratio));
+        int b = (int) ((to & 0xFF) * ratio + (from & 0xFF) * (1 - ratio));
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static boolean isDark(Activity a) {
+        try {
+            return AppearanceManager.getInstance(a).isDark();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static String clock(long ts) {
@@ -227,6 +274,16 @@ final class ConversationReader {
         seq++;
         container.setVisibility(View.GONE);
         body.removeAllViews();
+    }
+
+    /**
+     * 建区时的明暗与当前不一致。
+     *
+     * <p>气泡底色是按明暗现算的，不像字色那样能靠 token 刷；明暗变了只能重建，
+     * 否则深色下还留着浅色气泡。
+     */
+    boolean isStale() {
+        return isDark(activity) != dark;
     }
 
     /** 标题被改名时只换标题，正文不必重新画。 */
