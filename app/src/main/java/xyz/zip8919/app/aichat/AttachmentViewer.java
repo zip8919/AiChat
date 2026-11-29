@@ -379,6 +379,37 @@ final class AttachmentViewer {
         }
     }
 
+    /**
+     * 反馈正文里没带完整主题时，退一步从文字里认名字、作者与说明。
+     *
+     * <p>用户反馈主题问题时往往只贴一段描述（「这套深色的名字叫夜航，作者是小林……」），
+     * 附件只有文件名。这里按「名字叫 X」「作者 X」「说明 X」这类写法认一次；
+     * 一条都认不出来就返回 null，界面上只显示文件名，不硬造内容。
+     */
+    static Theme themeMetaFromText(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.length() == 0 || text.length() > 4000) return null;
+        String name = after(text, "名字叫|名称是|名为|主题叫|叫做|叫");
+        String author = after(text, "作者是|作者|由|来自");
+        String desc = after(text, "说明是|说明|简介是|简介|描述是|描述|用途是|用途");
+        if (name.length() == 0 && author.length() == 0 && desc.length() == 0) return null;
+        Theme t = new Theme();
+        t.name = name;
+        t.author = author;
+        t.description = desc;
+        return t;
+    }
+
+    /** 匹配 {@code 关键字 + 可选分隔符 + 到标点/换行为止} 的那一段。 */
+    private static String after(String text, String keys) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?:" + keys + ")\\s*[:：]?\\s*[「『“\"]?([^\\s，。；、,;\\n「」『』“”\"]{1,32})")
+                .matcher(text);
+        if (!m.find()) return "";
+        return m.group(1).trim();
+    }
+
     /** 从 {@code start} 处的 '{' 找配对的 '}'；字符串里的花括号与转义不算。 */
     private static int matchBrace(String s, int start) {
         int depth = 0;

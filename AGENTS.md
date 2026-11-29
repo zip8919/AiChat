@@ -167,7 +167,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `TextKit` / `Html` | 流式纯文本、标题截断、HTML 转义 | 无状态纯函数 |
 | `MarkdownPage` / `SourcePage` | `.md` 预览页 / 源码页的 HTML 壳 | 不做源码高亮（那是 `CodeHighlighter`） |
 | `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看 | 不持有会话状态 |
-| `ConversationReader` | 只查看模式下把一条会话按聊天页的样子画出来（独立 WebView，禁脚本） | 不改会话、不参与流式渲染 |
+| `ConversationReader` | 只查看模式下把一条会话按聊天页的样子画出来（独立 WebView，设置与聊天页一致，脚本照跑、桥为只读实现） | 不改会话、不参与流式渲染；不要关脚本——页面初始化依赖它 |
 | `ViewerBg` / `ViewerExport` | 查看器背景设置 / 导出 PNG·JPEG | 不做解码决策 |
 | `FullscreenInputActivity` | 全屏输入编辑，完成后回填主输入框 | 不做草稿持久化（主输入框是唯一数据源） |
 | `MessageQueue` | 排队发送（每条带原话与附件快照） | 不知道消息内容怎么发 |

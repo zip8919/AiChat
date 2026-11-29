@@ -345,7 +345,10 @@ public class FeedbackDetailActivity extends ThemedActivity {
             t = AttachmentViewer.themeFromText(attachment.optString("text"));
             if (t != null) return t;
         }
-        return AttachmentViewer.themeFromText(feedbackBody);
+        Theme t = AttachmentViewer.themeFromText(feedbackBody);
+        if (t != null) return t;
+        // 正文里没有主题全文时，退一步认文字里的名字与说明
+        return AttachmentViewer.themeMetaFromText(feedbackBody);
     }
 
     /** 按地址在解析结果里定位：列表顺序变了也不会错位。 */

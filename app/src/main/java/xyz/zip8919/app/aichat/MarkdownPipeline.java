@@ -482,6 +482,17 @@ final class MarkdownPipeline {
      *                  编号进来，对不上就说明脚本发给的是另一版页面，直接丢弃。
      */
     static String buildPage(String bodyHtml, int olderCount, int pageVersion, int msgListId) {
+        return buildPage(bodyHtml, olderCount, pageVersion, msgListId, false);
+    }
+
+    /**
+     * @param readOnly 只读查看别的会话时用。页面照样带脚本——脚本负责代码高亮、
+     *                 表格渲染、数学公式这些静态排版，去掉就会看到一堆未处理的占位；
+     *                 只把「交互类」的那一半换成空实现，卡片上的按钮、上滑加载、
+     *                 长按菜单点了都不响应，也拿不到改写数据的桥。
+     */
+    static String buildPage(String bodyHtml, int olderCount, int pageVersion, int msgListId,
+                            boolean readOnly) {
         // olderCount = 尚未渲染的更早消息条数；>0 时顶部显示上滑提示
         String hint = olderCount > 0
                 ? "<div id=\"older-hint\" onclick=\"loadOlderNow()\">"
@@ -515,7 +526,8 @@ final class MarkdownPipeline {
                // MutationObserver、是否把每条记录经 Android.thinkTrace 落到文件。
                "window.__TH_DIAG=" + BuildConfig.DEBUG + ";\n</script>\n" +
                "<div id=\"msgs\">\n" + bodyHtml + "\n</div>\n" +
-               "<script>\n" + RendererAssets.localize(RendererAssets.JS) + "\n</script>\n" +
+               "<script>\n" + RendererAssets.localize(readOnly
+                       ? RendererAssets.STATIC_JS + RendererAssets.JS : RendererAssets.JS) + "\n</script>\n" +
                "</body>\n</html>";
     }
     // ---- AST → HTML visitor ----

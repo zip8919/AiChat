@@ -2826,6 +2826,23 @@ final class RendererAssets {
             "if(!la||la.querySelector('.content').childNodes.length===0){window.appendAiDiv(-1);}}" +
             "})();";
 
+    /**
+     * 只读查看用的页面脚本：先去掉「点了会改东西」的那几处，再执行其余静态排版。
+     *
+     * <p>聊天页脚本里夹着上滑加载、长按菜单、重试、打开链接、复制保存这些交互，
+     * 在别人会话的只读视图里点了不该有任何反应。这里把它们先换成空函数再整体执行，
+     * 页面初始化（代码高亮、表格、折叠、公式占位）照常跑完——只把脚本一关了事，
+     * 页面上剩下一堆没处理的占位，而那正是上一版「点开就退」的同一个坑。
+     */
+    static final String STATIC_JS =
+            "(function(){" +
+            "var f=['loadOlderNow','messageLongPress','messageMenu','retryFailedUserMessage'," +
+            "'retryNow','openUrl','copyCode','saveCode','importTheme','runJs','previewCode'," +
+            "'showTableViewer','showImageViewer','setScrollBubble'];" +
+            "for(var i=0;i<f.length;i++){try{window[f[i]]=function(){};}catch(e){}}" +
+            "try{window.__TH_DIAG=false;}catch(e){}" +
+            "})();\n";
+
     /** 页面脚本：复制 / 保存按钮、工具卡片折叠、流式更新、图片预览桥接。 */
     static final String JS = jsPack(JS_PART_1, JS_PART_2);
 }

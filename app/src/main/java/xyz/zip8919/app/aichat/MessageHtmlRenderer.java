@@ -125,6 +125,15 @@ public class MessageHtmlRenderer {
      */
     public static String buildConversationHtml(List<Message> messages, int from, Context ctx,
             int pageVersion, int msgListId) {
+        return buildConversationHtml(messages, from, ctx, pageVersion, msgListId, false);
+    }
+
+    /**
+     * @param readOnly 只读视图（别的页面里看某条历史）：页面脚本换成不带交互的那一套，
+     *                 见 {@link MarkdownPipeline#buildPage(String, int, int, int, boolean)}
+     */
+    public static String buildConversationHtml(List<Message> messages, int from, Context ctx,
+            int pageVersion, int msgListId, boolean readOnly) {
         long startTs = System.currentTimeMillis();
         ensureCacheSig(ctx);
         int total = messages == null ? 0 : messages.size();
@@ -145,7 +154,8 @@ public class MessageHtmlRenderer {
         if (total == 0 && start == 0) {
             body.append(WelcomePhrases.buildHtml());
         }
-        String page = MarkdownPipeline.buildPage(body.toString(), start, pageVersion, msgListId);
+        String page = MarkdownPipeline.buildPage(body.toString(), start, pageVersion, msgListId,
+                readOnly);
         LogUtil.d(TAG, "buildConversationHtml done: rendered=%d, body=%d chars, page=%d chars in %d ms",
                 total - start, body.length(), page.length(), System.currentTimeMillis() - startTs);
         return page;

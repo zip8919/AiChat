@@ -389,6 +389,7 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
      */
     private void openConversation(FeedbackFileSource.Item it) {
         if (it.conversationId == null || it.conversationId.length() == 0) return;
+        LogUtil.i(TAG, "openConversation: %s (%s)", it.conversationId, it.title);
         Intent i = new Intent(this, ConversationManagerActivity.class);
         i.putExtra(ConversationManagerActivity.EXTRA_VIEW_ONLY, true);
         i.putExtra(StorageActivity.EXTRA_HIGHLIGHT_ID, it.conversationId);
