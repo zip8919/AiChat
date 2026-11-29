@@ -191,11 +191,15 @@ public class FeedbackDetailActivity extends ThemedActivity {
             String name = requireName(a.optString("name"), i);
             String sizeText = a.optString("sizeText");
             final AttachmentViewer.Item start = findItem(parsed, url);
-            final boolean inApp = start != null && canPreview(start);
-            // 主题包的内容可能就在附件字段或反馈正文里，提前解析出来交给预览，
+            // 主题包在任何一步判定的口径都要一致：后缀认、内容认，且不看接口给的 kind
+            final boolean themeFile = isThemeFile(start, name);
+            if (start != null && themeFile) start.markTheme();
+            // 主题包的内容可能就在附件字段、本机同名主题或反馈正文里，提前解析出来交给预览，
             // 免得再去网络取一遍（取回来往往还是空的）
-            final Theme inlineTheme = (start != null && start.isTheme())
-                    ? themeOf(a, feedbackBody) : null;
+            final Theme inlineTheme = themeFile ? themeOf(a, feedbackBody) : null;
+            final boolean inApp = themeFile
+                    ? true
+                    : (start != null && canPreview(start));
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -236,10 +240,9 @@ public class FeedbackDetailActivity extends ThemedActivity {
             }
 
             // 主题包不是「一个文件」而是一套外观：只写文件名，谁也看不出它是什么。
-            // 这里补上主题自己的名称、作者与简介——附件里原本以明文 JSON 存着，
-            // 只是之前没人读出来。
-            if (start != null && start.isTheme()) {
-                addThemeMeta(textBox, a, feedbackBody);
+            // 这里补上主题自己的名称、作者与简介。
+            if (themeFile || inlineTheme != null) {
+                addThemeMeta(textBox, inlineTheme);
             }
 
             TextView preview = new TextView(this);
@@ -252,7 +255,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
             // 按文本打开会是一屏乱码。主题包也不能当文本读——原始文件是二进制，
             // 走预览接口又拿回空字符串，那正是「点预览显示空文件」的由来
             final AttachmentViewer.Item asText =
-                    (start != null && !inApp && !start.isTheme()
+                    (start != null && !inApp && !themeFile
                             && !AttachmentViewer.Kind.PDF.equals(start.kind))
                             ? asTextItem(start) : null;
             if (asText != null) preview.setText(R.string.feedbackdetailactivity_020);
@@ -269,11 +272,17 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
             preview.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (start == null) {
-                        openUrl(url);
-                        return;
-                    }
                     AttachmentViewer.Item target = asText != null ? asText : start;
+                    if (target == null) {
+                        // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
+                        // 其他类型交系统，不在这里猜
+                        if (!themeFile) {
+                            openUrl(url);
+                            return;
+                        }
+                        target = new AttachmentViewer.Item(name, sizeText, url,
+                                AttachmentViewer.Kind.THEME);
+                    }
                     AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
                             inlineTheme,
                             new AttachmentViewer.Fallback() {
@@ -301,8 +310,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
      * <p>优先读附件里带的原文（{@code text} 字段）；没有就退回反馈正文里找——
      * 用户常把主题全文直接粘进正文。两处都拿不到就只留文件名，不硬造内容。
      */
-    private void addThemeMeta(LinearLayout box, JSONObject attachment, String feedbackBody) {
-        Theme t = themeOf(attachment, feedbackBody);
+    private void addThemeMeta(LinearLayout box, Theme t) {
         if (t == null) return;
 
         String name = t.name == null ? "" : t.name.trim();
@@ -327,28 +335,53 @@ public class FeedbackDetailActivity extends ThemedActivity {
             intro.setTextSize(12);
             intro.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
             intro.setText(desc);
-            // 简介可能很长，最多放到两行，剩下的在主题预览里看
+            // 简介最多两行，其余在主题预览里看
             intro.setMaxLines(2);
             intro.setEllipsize(TextUtils.TruncateAt.END);
             box.addView(intro);
         }
     }
 
+    /** 后缀就是主题包（大小写都认）：这类附件一律按主题处理，不按普通文件。 */
+    private static boolean isThemeFile(AttachmentViewer.Item item, String name) {
+        if (item != null && item.isTheme()) return true;
+        String n = (name == null ? "" : name).toLowerCase();
+        return n.endsWith(AttachmentViewer.THEME_SUFFIX);
+    }
+
     /**
-     * 主题附件里能解析出的主题：先看附件自带的原文，再看反馈正文。
-     * 两处都没有就返回 null，调用方只显示文件名。
+     * 主题附件里能解析出的主题。
+     *
+     * <p>三级取值，任一命中就用它：附件自带的原文（有的接口会回全文）、
+     * 本机同名主题（附件名就是主题 id）、反馈正文里粘的主题全文。
+     * 都拿不到时返回 null，正文里用来辨认名字与说明的文字识别也交给它兜一次底。
      */
     private static Theme themeOf(JSONObject attachment, String feedbackBody) {
         if (attachment != null) {
-            Theme t = ThemeRepository.getInstance().fromValidated(attachment.optString("text"));
+            String text = attachment.optString("text");
+            Theme t = ThemeRepository.getInstance().fromValidated(text);
+            if (t == null) t = AttachmentViewer.themeFromText(text);
             if (t != null) return t;
-            t = AttachmentViewer.themeFromText(attachment.optString("text"));
-            if (t != null) return t;
+            Theme local = localThemeOf(attachment.optString("name"));
+            if (local != null) return local;
         }
         Theme t = AttachmentViewer.themeFromText(feedbackBody);
         if (t != null) return t;
         // 正文里没有主题全文时，退一步认文字里的名字与说明
         return AttachmentViewer.themeMetaFromText(feedbackBody);
+    }
+
+    /**
+     * 附件名就是主题 id 时，直接读本机那份：文件名 {@code <id>.actheme} 与主题目录里的
+     * 命名规则一致，自己反馈时附上的往往就是本机主题，名称与说明现成可读。
+     */
+    private static Theme localThemeOf(String fileName) {
+        String n = fileName == null ? "" : fileName.trim();
+        if (!n.toLowerCase().endsWith(AttachmentViewer.THEME_SUFFIX)) return null;
+        String id = n.substring(0, n.length() - AttachmentViewer.THEME_SUFFIX.length());
+        if (id.length() == 0) return null;
+        Theme t = ThemeRepository.getInstance().find(id);
+        return t == null ? null : t;
     }
 
     /** 按地址在解析结果里定位：列表顺序变了也不会错位。 */

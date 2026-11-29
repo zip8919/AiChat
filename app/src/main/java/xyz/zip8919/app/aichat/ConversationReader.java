@@ -4,61 +4,51 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.List;
-
 /**
- * 只读的会话内容区：把一段对话按聊天页的样子画出来，供非聊天界面查看历史。
+ * 只读的会话内容区：把一段对话原样列出来，供非聊天界面查看历史。
  *
- * <p><b>为什么不做成能点开的链接再跳主界面</b>：主界面是栈底页面，跳过去之后返回键
- * 直接退出应用，调用页（反馈页、工具页）和已填内容全丢。这里就在调用页内部显示，
- * 返回键只是收回这块区域，不会牵动页面栈。
+ * <p><b>为什么不再复用聊天页的 WebView</b>：那条链路依赖整页脚本、{@code window.Android}
+ * 桥、外观单例与灌页时序。搬到另一个页面里用，等于把同一个东西再搭一遍，任何一环
+ * 没对齐，4.4 的 WebView 就会整段崩掉——用户看到的「点开就退回上一页」就是这么来的。
+ * 查看历史只需要「这段对话说了什么」，用系统自带控件就够：稳、快、没有内核依赖。
  *
- * <p><b>和聊天页共用一条渲染管线</b>：页面是 {@link MessageHtmlRenderer} 出的一整套
- * HTML 与脚本，WebView 的设置也按聊天页那一份来配（脚本开着、{@code Android} 桥
- * 挂着）。上一版图省事关掉了脚本、又不挂桥，页面里现成的初始化代码取桥时抛错，
- * 设备上表现就是「点开就退」。脚本要跑，但桥换成只读实现：按钮点下去不响应，
- * 不改任何数据。
- *
- * <p>只读：卡片上的菜单、重试、编辑、外链一律不响应；滚动与选中复制照常可用。
+ * <p>显示规则：用户消息靠右、AI 消息靠左，各自带时间；正文按原文保留换行。
+ * 不解析 markdown、不执行任何脚本——只读，也就没有「点了会改数据」的入口。
  */
 final class ConversationReader {
 
     private static final String TAG = "ConversationReader";
 
-    /** 一次最多画多少条：几千条的老会话整页渲染在 4.4 上会卡十几秒。 */
+    /** 一次最多画多少条：几千条的老会话一次性铺开在 4.4 上要卡住好几秒。 */
     private static final int MAX_MESSAGES = 300;
-
-    /** 页面脚本调桥用的名字，与主界面一致。 */
-    static final String BRIDGE_NAME = "Android";
 
     private final Activity activity;
     private final LinearLayout container;
     private final TextView titleView;
     private final TextView metaView;
-    private final TextView emptyView;
-    private final WebView webView;
+    private final TextView hintView;
+    private final LinearLayout body;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    /** 每次加载自增，后台渲染回来对不上就丢弃。 */
+    /** 每次加载自增，后台读回来对不上就丢弃。 */
     private int seq;
 
     private ConversationReader(Activity activity, LinearLayout container, TextView titleView,
-                               TextView metaView, TextView emptyView, WebView webView) {
+                               TextView metaView, TextView hintView, LinearLayout body) {
         this.activity = activity;
         this.container = container;
         this.titleView = titleView;
         this.metaView = metaView;
-        this.emptyView = emptyView;
-        this.webView = webView;
+        this.hintView = hintView;
+        this.body = body;
     }
 
     /** 建一块内容区并挂到 {@code parent} 末尾；显隐由调用页控制。 */
@@ -73,7 +63,7 @@ final class ConversationReader {
         title.getPaint().setFakeBoldText(true);
         title.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
         title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), 0);
         root.addView(title);
 
@@ -83,87 +73,139 @@ final class ConversationReader {
         meta.setPadding(dp(activity, 12), dp(activity, 2), dp(activity, 12), dp(activity, 6));
         root.addView(meta);
 
-        TextView empty = new TextView(activity);
-        empty.setTextSize(13);
-        empty.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
-        empty.setGravity(android.view.Gravity.CENTER);
-        empty.setPadding(dp(activity, 12), dp(activity, 32), dp(activity, 12), 0);
-        root.addView(empty);
-
-        WebView wv = new WebView(activity);
-        wv.setLayoutParams(new LinearLayout.LayoutParams(
+        LinearLayout scrollBody = new LinearLayout(activity);
+        scrollBody.setOrientation(LinearLayout.VERTICAL);
+        scrollBody.setPadding(dp(activity, 10), 0, dp(activity, 10), dp(activity, 10));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        // 与聊天页同一份设置：页面脚本按这些前提写的，少一项就可能整段不执行
-        WebSettings s = wv.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDefaultTextEncodingName("UTF-8");
-        s.setBuiltInZoomControls(false);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setAllowFileAccess(true);
-        s.setAllowFileAccessFromFileURLs(true);
-        // 只读桥：页面里的按钮点了不响应，数据一条都改不了
-        wv.addJavascriptInterface(new QuietBridge(), BRIDGE_NAME);
-        wv.setBackgroundColor(ThemeTokens.get(activity, ThemeTokens.AC_BG));
-        // 链接一律不跳转：查看历史时不该把用户带到浏览器
-        wv.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return true;
-            }
+        scroll.setFillViewport(false);
+        scroll.addView(scrollBody, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll);
 
-            @Override
-            public void onReceivedError(WebView view, int errorCode, String description,
-                                        String failingUrl) {
-                LogUtil.w(TAG, "webview error: %d %s", errorCode, description);
-            }
-        });
-        root.addView(wv);
+        TextView hint = new TextView(activity);
+        hint.setTextSize(13);
+        hint.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(dp(activity, 12), dp(activity, 32), dp(activity, 12), 0);
+        hint.setVisibility(View.GONE);
+        root.addView(hint);
 
         parent.addView(root);
-        return new ConversationReader(activity, root, title, meta, empty, wv);
+        return new ConversationReader(activity, root, title, meta, hint, scrollBody);
     }
 
     View root() {
         return container;
     }
 
-    /** 显示一条会话；列表项可能没带正文，这里补读后渲染。 */
+    /** 显示一条会话；列表项可能没带正文，这里补读后再画。 */
     void show(final Conversation conv) {
         if (conv == null) return;
         final int mine = ++seq;
         container.setVisibility(View.VISIBLE);
         titleView.setText(ConversationManager.normalizeTitle(conv.title));
         metaView.setText("");
-        emptyView.setVisibility(View.GONE);
-        webView.setVisibility(View.INVISIBLE);
+        hintView.setVisibility(View.GONE);
+        body.removeAllViews();
         LogUtil.i(TAG, "show: id=%s title=%s", conv.id, conv.title);
 
         new Thread(new Runnable() {
             public void run() {
                 final Conversation full = readQuietly(conv.id);
-                final int count = full == null ? 0
-                        : Math.min(full.messages == null ? 0 : full.messages.size(), MAX_MESSAGES);
-                String page = null;
-                if (full != null) page = hydrate(full);
-                final String html = page;
                 ui.post(new Runnable() {
                     public void run() {
                         if (mine != seq || isGone()) return;
-                        if (html == null) {
-                            emptyView.setVisibility(View.VISIBLE);
-                            emptyView.setText(R.string.conversationmanageractivity_049);
-                            return;
-                        }
-                        metaView.setText(Strings.get(
-                                R.string.conversationmanageractivity_051, count));
-                        webView.setVisibility(View.VISIBLE);
-                        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
-                        LogUtil.i(TAG, "loaded: %d chars, %d messages", html.length(), count);
+                        paint(full);
                     }
                 });
             }
         }, "aichat-reader-load").start();
+    }
+
+    /** 把一条会话铺进内容区。全程主线程，只拼装控件，不做解析。 */
+    private void paint(Conversation conv) {
+        if (conv == null || conv.messages == null || conv.messages.isEmpty()) {
+            hintView.setText(R.string.conversationmanageractivity_049);
+            hintView.setVisibility(View.VISIBLE);
+            return;
+        }
+        int total = conv.messages.size();
+        int from = Math.max(0, total - MAX_MESSAGES);
+        metaView.setText(from > 0
+                ? Strings.get(R.string.conversationmanageractivity_056, total, MAX_MESSAGES)
+                : Strings.get(R.string.conversationmanageractivity_051, total));
+
+        for (int i = from; i < total; i++) {
+            addMessage(conv.messages.get(i));
+        }
+    }
+
+    /**
+     * 一条消息：气泡 + 时间。
+     *
+     * <p>正文按原文显示（保留换行），不做富文本排版：这里是回看，也就不会因为
+     * 某条消息里的特殊内容把整页带崩。
+     */
+    private void addMessage(Message m) {
+        if (m == null) return;
+        boolean user = m.isUser();
+        String text = m.content == null ? "" : m.content;
+        if (text.trim().length() == 0) {
+            // 只发了附件：给一行说明，不留一个空气泡
+            text = Strings.get(R.string.conversationmanageractivity_057);
+        }
+
+        TextView bubble = new TextView(activity);
+        bubble.setTextSize(13);
+        bubble.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
+        bubble.setText(text);
+        bubble.setLineSpacing(dp(activity, 2), 1f);
+        bubble.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        bubble.setBackgroundDrawable(bubbleBackground(user));
+        bubble.setMaxWidth(Math.max(dp(activity, 120),
+                (activity.getResources().getDisplayMetrics().widthPixels * 88) / 100));
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = user ? dp(activity, 32) : 0;
+        lp.rightMargin = user ? 0 : dp(activity, 32);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(user ? Gravity.END : Gravity.START);
+        row.setPadding(0, dp(activity, 5), 0, dp(activity, 5));
+        row.addView(bubble, lp);
+
+        if (m.timestamp > 0) {
+            TextView time = new TextView(activity);
+            time.setTextSize(10);
+            time.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT_SECONDARY));
+            time.setText(clock(m.timestamp));
+            time.setPadding(0, dp(activity, 2), 0, 0);
+            row.addView(time);
+        }
+        body.addView(row);
+    }
+
+    /** 气泡底色：纯色圆角，不引额外图片资源，4.4 上开销小。 */
+    private static android.graphics.drawable.Drawable bubbleBackground(boolean user) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(10);
+        g.setColor(user ? 0xFFE3F2FD : 0xFFF1F3F5);
+        g.setStroke(1, user ? 0xFFBBDEFB : 0xFFE4E7EA);
+        return g;
+    }
+
+    private static String clock(long ts) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(ts);
+        int h = c.get(java.util.Calendar.HOUR_OF_DAY);
+        int mi = c.get(java.util.Calendar.MINUTE);
+        return (h < 10 ? "0" + h : String.valueOf(h)) + ":"
+                + (mi < 10 ? "0" + mi : String.valueOf(mi));
     }
 
     /** 读会话。只读不该因为一条损坏的文件把整个查看页带崩。 */
@@ -176,44 +218,20 @@ final class ConversationReader {
         }
     }
 
-    /** 生成整页 HTML。必须在后台线程调用：渲染会跑 markdown、公式、代码高亮。 */
-    private static String hydrate(Conversation conv) {
-        List<Message> messages = conv.messages;
-        if (messages == null) return null;
-        if (messages.size() > MAX_MESSAGES) {
-            messages = messages.subList(messages.size() - MAX_MESSAGES, messages.size());
-        }
-        try {
-            // 上下文用应用级 Context：页面渲染只读资源，不持有页面
-            return MessageHtmlRenderer.buildConversationHtml(
-                    messages, 0, Strings.context(), 0, 0, true);
-        } catch (Throwable t) {
-            LogUtil.w(TAG, "hydrate failed: %s", t.getMessage());
-            return null;
-        }
-    }
-
     void hide() {
         seq++;
         container.setVisibility(View.GONE);
-        webView.loadUrl("about:blank");
+        body.removeAllViews();
     }
 
-    /** 标题被改名时只换标题，正文不必重新渲染。 */
+    /** 标题被改名时只换标题，正文不必重新画。 */
     void updateTitle(String title) {
         titleView.setText(ConversationManager.normalizeTitle(title));
     }
 
     void destroy() {
         seq++;
-        try {
-            webView.stopLoading();
-            webView.loadUrl("about:blank");
-            webView.removeAllViews();
-            webView.destroy();
-        } catch (Throwable ignored) {
-            // 内核已崩或重复销毁：退出时清理失败不影响页面关闭
-        }
+        body.removeAllViews();
     }
 
     private boolean isGone() {
@@ -224,32 +242,5 @@ final class ConversationReader {
 
     private static int dp(Context ctx, int v) {
         return (int) (v * ctx.getResources().getDisplayMetrics().density + 0.5f);
-    }
-
-    /**
-     * 只读期间顶替主界面 {@code Android} 桥。
-     *
-     * <p>页面脚本里几乎所有交互都写成 {@code if(window.Android)Android.xxx(...)}，
-     * 这里给一个什么都不做的实现：按钮点下去不报错、也不改任何数据。
-     * 必须是具体类：4.4 的 {@code addJavascriptInterface} 只暴露声明了
-     * {@code @JavascriptInterface} 的公有方法，空对象反而会被拦下。
-     */
-    static final class QuietBridge {
-        @JavascriptInterface public void copyCode(String s) { }
-        @JavascriptInterface public void saveCode(String lang, String s) { }
-        @JavascriptInterface public void importTheme(String s) { }
-        @JavascriptInterface public void runJs(String s) { }
-        @JavascriptInterface public void previewCode(String lang, String s) { }
-        @JavascriptInterface public void messageLongPress(int i) { }
-        @JavascriptInterface public void messageMenu(String i) { }
-        @JavascriptInterface public void openUrl(String s) { }
-        @JavascriptInterface public void retryFailedUserMessage(int i) { }
-        @JavascriptInterface public void retryNow() { }
-        @JavascriptInterface public void showTableViewer(String s) { }
-        @JavascriptInterface public void showImageViewer(String s, String a) { }
-        @JavascriptInterface public void loadOlderMessages() { }
-        @JavascriptInterface public void setScrollBubble(boolean b) { }
-        @JavascriptInterface public void thinkTrace(String s) { }
-        @JavascriptInterface public void onRenderLanded(int list, int gen, int seq, int idx) { }
     }
 }

@@ -109,7 +109,7 @@ final class AttachmentViewer {
         final String name;
         final String sizeText;
         final String url;
-        final String kind;
+        String kind;
 
         Item(String name, String sizeText, String url, String kind) {
             this.name = name == null ? "" : name;
@@ -117,6 +117,17 @@ final class AttachmentViewer {
             this.url = url == null ? "" : url;
             String k = kind == null ? "" : kind;
             this.kind = k.length() == 0 ? guessKind(this.name) : k;
+        }
+
+        /**
+         * 按内容判定是主题包时打上标记。
+         *
+         * <p>服务端认不出 {@code .actheme}，会把 kind 写成 {@code other}；文件名又被
+         * 改过（少后缀、被重命名）时连后缀都靠不住。调用方按内容认出主题后调这里，
+         * 后续预览就统一走主题那条路。
+         */
+        void markTheme() {
+            this.kind = Kind.THEME;
         }
 
         /**
@@ -363,6 +374,16 @@ final class AttachmentViewer {
         if (raw == null) return null;
         String text = raw.trim();
         if (text.length() == 0) return null;
+        // 主题包里 CSS 常带 `{`：从头逐个 `{` 试配对等于对整份 CSS 反复扫描，几百 KB 时能卡住主线程。
+        // 真的主题第一个 `{` 就是根对象，直接按它配对，失败再顺序找下一处，最多试几次。
+        if (text.charAt(0) == '{') {
+            int end = matchBrace(text, 0);
+            if (end > 0) {
+                Theme fast = ThemeRepository.getInstance()
+                        .fromValidated(text.substring(0, end + 1));
+                if (fast != null) return fast;
+            }
+        }
         int from = 0;
         while (true) {
             int start = text.indexOf('{', from);
@@ -511,6 +532,18 @@ final class AttachmentViewer {
         i.putExtra("theme_id", theme.id);
         // 只读：这里的「应用」会把别人的主题装到本机，反馈页里不该给这个入口
         i.putExtra(ThemePreviewActivity.EXTRA_READ_ONLY, true);
+        // 主题名与简介写进预览页：进来先看到「这是哪一套、干什么用的」，再看配色
+        String name = theme.name == null ? "" : theme.name.trim();
+        if (name.length() > 0) i.putExtra(ThemePreviewActivity.EXTRA_TITLE, name);
+        StringBuilder intro = new StringBuilder();
+        String desc = theme.description == null ? "" : theme.description.trim();
+        if (desc.length() > 0) intro.append(desc);
+        String author = theme.author == null ? "" : theme.author.trim();
+        if (author.length() > 0) {
+            if (intro.length() > 0) intro.append('\n');
+            intro.append(Strings.get(R.string.feedbackdetailactivity_029, author));
+        }
+        if (intro.length() > 0) i.putExtra(ThemePreviewActivity.EXTRA_DESCRIPTION, intro.toString());
         activity.startActivity(i);
     }
 

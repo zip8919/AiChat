@@ -27,6 +27,10 @@ public class ThemePreviewActivity extends ThemedActivity {
      * 此时隐藏「应用」按钮，避免看文件顺手把当前主题改掉。
      */
     static final String EXTRA_READ_ONLY = "read_only";
+    /** 预览页标题（主题名）。不传时沿用资源里的默认标题。 */
+    static final String EXTRA_TITLE = "theme_title";
+    /** 标题下方的一行说明（主题简介、作者）。 */
+    static final String EXTRA_DESCRIPTION = "theme_description";
 
     private ThemeRepository repo;
     private AppearanceManager am;
@@ -65,6 +69,17 @@ public class ThemePreviewActivity extends ThemedActivity {
         this.percent = percent;
         if (percent != 100) {
             title.setText(Strings.get(R.string.themepreviewactivity_002, percent));
+        }
+        // 反馈里的主题附件：标题与说明直接写在这里，用户点进来就知道在看哪一套
+        String name = getIntent().getStringExtra(EXTRA_TITLE);
+        if (name != null && name.trim().length() > 0) {
+            title.setText(name.trim());
+        }
+        String intro = getIntent().getStringExtra(EXTRA_DESCRIPTION);
+        if (intro != null && intro.trim().length() > 0) {
+            info.setText(intro.trim());
+            info.setSingleLine(false);
+            info.setMaxLines(4);
         }
         wire();
         render();

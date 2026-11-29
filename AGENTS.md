@@ -167,7 +167,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `TextKit` / `Html` | 流式纯文本、标题截断、HTML 转义 | 无状态纯函数 |
 | `MarkdownPage` / `SourcePage` | `.md` 预览页 / 源码页的 HTML 壳 | 不做源码高亮（那是 `CodeHighlighter`） |
 | `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看 | 不持有会话状态 |
-| `ConversationReader` | 只查看模式下把一条会话按聊天页的样子画出来（独立 WebView，设置与聊天页一致，脚本照跑、桥为只读实现） | 不改会话、不参与流式渲染；不要关脚本——页面初始化依赖它 |
+| `ConversationReader` | 只查看模式下把一条会话按原文列出来（TextView 气泡列表：用户靠右、AI 靠左、带时间） | 不改会话、不解析 markdown；不要再往这里塞 WebView——页面脚本与桥在非聊天页上跑会连带进程崩掉，查看历史也不需要它 |
 | `ViewerBg` / `ViewerExport` | 查看器背景设置 / 导出 PNG·JPEG | 不做解码决策 |
 | `FullscreenInputActivity` | 全屏输入编辑，完成后回填主输入框 | 不做草稿持久化（主输入框是唯一数据源） |
 | `MessageQueue` | 排队发送（每条带原话与附件快照） | 不知道消息内容怎么发 |
@@ -309,6 +309,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 反馈建议的三个入口 | `AboutActivity.showFeedback`（邮件 / Issue / 应用内反馈中心） |
 | 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource` |
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用 |
+| 反馈详情里的 `.actheme` | 标题与简介取「附件原文 → 本机同名主题 → 反馈正文里的主题全文 → 正文文字里的名字/作者/说明」，四步都取不到才只显示文件名；预览页接收 `EXTRA_TITLE` / `EXTRA_DESCRIPTION`，进来先看到是哪一套 |
 | 从只查看页回主界面 | 标题栏「在主页面打开」→ `MainActivity` 带 `CLEAR_TOP \| SINGLE_TOP` + `EXTRA_CLOSE_UPPER`，`closeUpperScreens()` 收尾。不要用 `REORDER_TO_FRONT`：中间页会全留在栈里，返回又一层层弹回来 |
 | 反馈详情里的 `.actheme` 附件 | 不按文本预览（直链是二进制、`/api/preview` 对 `.actheme` 返回空 text）；`AttachmentViewer.openTheme` 下载后按 `ThemeValidator` 解析，临时落盘到主题目录再用 `ThemePreviewActivity` 只读预览，退出即删 |
 
