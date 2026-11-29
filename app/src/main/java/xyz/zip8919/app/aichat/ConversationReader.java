@@ -51,8 +51,14 @@ final class ConversationReader {
         this.body = body;
     }
 
-    /** 建一块内容区并挂到 {@code parent} 末尾；显隐由调用页控制。 */
-    static ConversationReader create(Activity activity, LinearLayout parent) {
+    /**
+     * 建一块内容区。这里只负责把控件搭好，不挂到任何父容器上：
+     * 调用方要把它插到列表下方并给一份权重布局参数，挂载由调用方完成。
+     * 若在这里先 {@code addView} 一次、调用方再 {@code addView} 一次，
+     * 同一个 View 就有了两个父容器，框架直接抛
+     * {@code IllegalStateException: The specified child already has a parent}。
+     */
+    static ConversationReader create(Activity activity) {
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutParams(new LinearLayout.LayoutParams(
@@ -92,7 +98,6 @@ final class ConversationReader {
         hint.setVisibility(View.GONE);
         root.addView(hint);
 
-        parent.addView(root);
         return new ConversationReader(activity, root, title, meta, hint, scrollBody);
     }
 

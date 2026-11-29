@@ -145,7 +145,7 @@ public class ConversationManagerActivity extends ThemedActivity {
         int index = holder.indexOfChild(listView);
         float weight = listView.getLayoutParams() instanceof LinearLayout.LayoutParams
                 ? ((LinearLayout.LayoutParams) listView.getLayoutParams()).weight : 1f;
-        reader = ConversationReader.create(this, (LinearLayout) holder);
+        reader = ConversationReader.create(this);
         // 列表与内容区上下平分：列表负责挑，内容负责看，窄屏上各有半屏。
         // 列表原本是 weight=1 且高度 0dp，这里仍按同一套权重，只是再插一份给内容区。
         LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
@@ -153,6 +153,8 @@ public class ConversationManagerActivity extends ThemedActivity {
         listView.setLayoutParams(listLp);
         LinearLayout.LayoutParams readerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, weight * 1.4f);
+        // 先给布局参数再挂载：内容区由本页插入列表下方，ConversationReader 自己不 addView，
+        // 否则同一个 View 会被挂两次，框架抛 IllegalStateException（点了就闪退的原因）。
         reader.root().setLayoutParams(readerLp);
         holder.addView(reader.root(), index + 1);
         reader.root().setVisibility(View.GONE);
@@ -187,8 +189,8 @@ public class ConversationManagerActivity extends ThemedActivity {
      * 同一时刻只展示一条，再点另一条直接替换，不做多开。
      */
     private void viewConversation(Conversation conv) {
-        if (conv == null) return;
-        if (conv.id != null && conv.id.equals(viewingId) && reader != null
+        if (conv == null || reader == null) return;
+        if (conv.id != null && conv.id.equals(viewingId)
                 && reader.root().getVisibility() == View.VISIBLE) {
             reader.hide();
             viewingId = null;
