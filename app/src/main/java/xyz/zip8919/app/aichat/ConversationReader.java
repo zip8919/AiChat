@@ -444,6 +444,7 @@ final class ConversationReader {
      *   <li>{@code math:<LaTeX>} —— 块级公式的源码，弹框可选中可复制</li>
      *   <li>{@code table:<表格 HTML>} —— 原样交给表格查看器</li>
      *   <li>{@code image:<序号>|<图片数组 JSON>} —— 交给图片查看器</li>
+     *   <li>{@code save:<语言>|<代码正文>} —— 走与聊天页同一个「另存为」流程</li>
      * </ul>
      *
      * <p>只读页不注册 JS 桥，这条自定义地址是页面回到原生侧的唯一通道，
@@ -484,6 +485,15 @@ final class ConversationReader {
                 viewer().showImage(idx, json);
             } else if ("math".equals(kind)) {
                 showMathText(data);
+            } else if ("save".equals(kind)) {
+                // 代码块「保存」：语言在第一个 | 之前，正文是之后全部。
+                // 正文里可能出现 |（位运算、管道、markdown 表格），所以只切第一刀。
+                int bar = data.indexOf('|');
+                if (bar < 0) return;
+                String lang = data.substring(0, bar);
+                String code = data.substring(bar + 1);
+                if (code.trim().length() == 0) return;
+                ExportHelper.saveCode(activity, lang, code);
             }
         } catch (Throwable t) {
             LogUtil.w(TAG, "viewer url failed (%s): %s", kind, t.getMessage());

@@ -2873,20 +2873,36 @@ final class RendererAssets {
      */
     static final String READONLY_JS =
             "(function(){" +
-            // 代码块：与聊天页同款按钮，只是复制走 navigator.clipboard / 选中兜底
+            "function toView(qs){window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
+            "function preLang(pre){var t=pre.querySelector('.lang-tag');" +
+            "return t?t.textContent.replace(/^[\\t\\n ]+|[\\t\\n ]+$/g,'').toLowerCase():'';}" +
+            "function preText(pre){var c=pre.querySelector('code');" +
+            "return c?c.textContent:pre.textContent;}" +
+            /*
+             * 代码块：复制 + 保存。
+             *
+             * 这两个按钮本来由聊天页脚本建好，onclick 直接调 window.Android.copyCode /
+             * saveCode。只读页不挂桥，window.Android 是 undefined，按钮照样画在页面上，
+             * 点下去却什么都不发生——用户看到的就是「保存点了没反应」，比没有按钮更难受。
+             * 这里不新建一套按钮（会和聊天页那套重叠、位置打架），而是接管已有按钮的
+             * onclick：复制走浏览器自带能力，保存把语言和正文经 aichat-view: 交回宿主。
+             *
+             * data-ac-ro 标记「已接管」：MutationObserver 会反复调本函数，没有标记的话
+             * 每次都要把按钮文字重置回「复制 / 保存」，用户点完看到「已复制」又被刷回去。
+             */
             "function addCopy(root){" +
             "var pres=(root||document).querySelectorAll('pre');" +
             "for(var i=0;i<pres.length;i++){(function(pre){" +
             "if(!pre.querySelector('.code-head')){" +
             "var hd=document.createElement('div');hd.className='code-head';" +
             "if(pre.firstChild)pre.insertBefore(hd,pre.firstChild);else pre.appendChild(hd);}" +
-            "if(pre.querySelector('.copy-btn'))return;" +
-            "var btn=document.createElement('button');" +
-            "btn.className='copy-btn';btn.textContent='@@L_COPY@@';" +
+            "var btn=pre.querySelector('.copy-btn');" +
+            "if(!btn){btn=document.createElement('button');" +
+            "btn.className='copy-btn';btn.textContent='@@L_COPY@@';pre.appendChild(btn);}" +
+            "if(btn.getAttribute('data-ac-ro')!=='1'){" +
+            "btn.setAttribute('data-ac-ro','1');" +
             "btn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
-            "var code=pre.querySelector('code');" +
-            "var text=code?code.textContent:pre.textContent;" +
-            "var ok=false;" +
+            "var text=preText(pre),ok=false;" +
             "try{if(navigator.clipboard&&navigator.clipboard.writeText){" +
             "navigator.clipboard.writeText(text);ok=true;}}catch(e1){}" +
             "if(!ok){try{var ta=document.createElement('textarea');" +
@@ -2895,13 +2911,37 @@ final class RendererAssets {
             "ok=document.execCommand('copy');document.body.removeChild(ta);}catch(e2){}}" +
             "if(ok){btn.textContent='@@L_COPIED@@';" +
             "setTimeout(function(){btn.textContent='@@L_COPY@@';},2000);}" +
-            "else{var r=document.createRange();" +
-            "if(code){r.selectNodeContents(code);}" +
-            "var sel=window.getSelection();if(sel){sel.removeAllRanges();sel.addRange(r);}}};" +
-            "pre.appendChild(btn);" +
+            "else{var c=pre.querySelector('code'),r=document.createRange();" +
+            "if(c){r.selectNodeContents(c);}" +
+            "var sel=window.getSelection();" +
+            "if(sel){sel.removeAllRanges();sel.addRange(r);}}};}" +
+            "var sbtn=pre.querySelector('.save-btn');" +
+            "if(!sbtn&&pre.querySelector('.copy-btn')){" +
+            "sbtn=document.createElement('button');" +
+            "sbtn.className='save-btn';sbtn.textContent='@@L_SAVE@@';pre.appendChild(sbtn);}" +
+            "if(sbtn&&sbtn.getAttribute('data-ac-ro')!=='1'){" +
+            "sbtn.setAttribute('data-ac-ro','1');" +
+            "sbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "toView('save:'+preLang(pre)+'|'+preText(pre));};" +
+            // 导入主题会改写本机主题配置，只读页没有这条通路；按钮留着只会点了不动，
+            // 顺手把原本为它让出的位置还给「保存」。
+            "var ibtn=pre.querySelector('.import-btn');" +
+            "if(ibtn&&ibtn.parentNode)ibtn.parentNode.removeChild(ibtn);" +
+            "if(sbtn&&preLang(pre)==='actheme'){sbtn.style.right='56px';sbtn.style.display='';}" +
+            "}" +
             "})(pres[i]);}" +
             "}" +
-            "function toView(qs){window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
+            // 页面会陆续补节点（主题折叠、块级公式重排），新插入的 pre 也得接管。
+            // 只认是元素节点的 addedNodes：按钮改文字新增的是文本节点，不满足条件，
+            // 否则「改文字 → 触发观察 → 再改文字」会自己转成死循环。
+            "function hasPre(n){" +
+            "if(!n||n.nodeType!==1)return false;" +
+            "if(n.tagName&&n.tagName.toUpperCase()==='PRE')return true;" +
+            "try{return !!(n.querySelector&&n.querySelector('pre'));}catch(e){return false;}}" +
+            "var pending=false;" +
+            "function sync(){" +
+            "if(pending)return;pending=true;" +
+            "setTimeout(function(){pending=false;try{addCopy();}catch(e){}},120);}" +
             "document.addEventListener('click',function(e){" +
             "var t=e.target,imgEl=null,tableEl=null,mathEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
@@ -2960,6 +3000,11 @@ final class RendererAssets {
             "window.__acAddCopy=addCopy;" +
             "addCopy();" +
             "window.addEventListener('load',function(){addCopy();});" +
+            "try{var mo=new MutationObserver(function(rs){" +
+            "for(var i=0;i<rs.length;i++){" +
+            "var a=rs[i].addedNodes;if(!a)continue;" +
+            "for(var j=0;j<a.length;j++){if(hasPre(a[j])){sync();return;}}}});" +
+            "mo.observe(document.body,{childList:true,subtree:true});}catch(e){}" +
             "})();\n";
 
     /** 页面脚本：复制 / 保存按钮、工具卡片折叠、流式更新、图片预览桥接。 */
