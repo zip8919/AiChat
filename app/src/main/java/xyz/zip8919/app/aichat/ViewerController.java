@@ -10,7 +10,9 @@ import android.view.ViewTreeObserver;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -49,6 +51,8 @@ final class ViewerController {
     private WebView imageWebView;
     private TextView imageCounter;
     private Button imagePrev, imageNext;
+    /** 工具栏「源码」按钮：仅公式位图可见。 */
+    private Button imageSourceBtn;
     private List<ImageInfo> imageList;
     private int imageIndex;
     private int imageRotation;
@@ -149,8 +153,17 @@ final class ViewerController {
         Button reset = (Button) view.findViewById(R.id.viewer_reset);
         Button bgToggle = (Button) view.findViewById(R.id.viewer_bg_toggle);
         Button close = (Button) view.findViewById(R.id.viewer_close);
-
+        // 「源码」按钮：点开后弹一个小菜单，里面对公式位图才有「公式源代码」一项。
+        // 不复用 viewer_preview：那是文件查看器专用的「预览 / 源码」切换位，改文案
+        // 会串到另一条链路。
         configureWebView(imageWebView, bgColor);
+        final Button sourceBtn = (Button) view.findViewById(R.id.viewer_source);
+        imageSourceBtn = sourceBtn;
+        if (sourceBtn != null) {
+            sourceBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { openImageActions(sourceBtn); }
+            });
+        }
 
         imagePrev.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -215,6 +228,7 @@ final class ViewerController {
                 if (imageDialog == dlg) {
                     imageDialog = null;
                     imageList = null;
+                    imageSourceBtn = null;
                 }
             }
         });
@@ -242,6 +256,9 @@ final class ViewerController {
         imageCounter.setText((imageIndex + 1) + "/" + imageList.size());
         imagePrev.setEnabled(imageIndex > 0);
         imageNext.setEnabled(imageIndex < imageList.size() - 1);
+        // 只有公式位图才有源码可看：翻到普通图片时按钮自动收起，不和缩放、
+        // 旋转挤在同一排。
+        bindMathSource(info);
 
         String bgColor = ViewerBg.hex(ViewerController.this.bgColor);
         String rotateCss = rotateTransform(imageRotation);
@@ -280,71 +297,106 @@ final class ViewerController {
             float fill = swapped ? 0.62f : 0.95f;
             int maxW = Math.max(1, (int) (boxW * fill));
             int maxH = Math.max(1, (int) (boxH * fill));
-            if (info.math && alt.length() > 0) {
-                // 公式位图：位图在上（照常可缩放/旋转），LaTeX 源码固定列在下方，
-                // 长按可选中复制。源码是放大位图之外真正有用的信息——窄屏上的
-                // 上下标、分数线在位图里糊成一团，源码里一眼可辨。
-                String srcHtml = "";
-                try {
-                    srcHtml = "<div class=\"math-src\">" +
-                            "<div class=\"math-src-label\">" + Html.esc(
-                                Strings.get(R.string.viewercontroller_010)) + "</div>" +
-                            "<div class=\"math-src-text\">" + Html.esc(info.alt) + "</div>" +
-                            "</div>";
-                } catch (Exception ignored) {
-                }
-                html = "<!DOCTYPE html><html><head>" +
-                        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
-                        "<style>" +
-                        "*{margin:0;padding:0;}" +
-                        "html,body{background:" + bgColor + ";overflow:auto;" +
-                        "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
-                        "body{padding:" + TOOLBAR_INSET_PX + "px 0 24px 0;" +
-                        "-webkit-box-sizing:border-box;box-sizing:border-box;}" +
-                        ".math-img{display:block;text-align:center;padding:16px 12px 8px 12px;}" +
-                        ".math-img img{max-width:" + maxW + "px;max-height:" + maxH + "px;" +
-                        rotateCss + "}" +
-                        ".math-src{margin:4px 12px 0 12px;" +
-                        "border-top:1px solid rgba(128,128,128,0.45);padding-top:10px;}" +
-                        // 源码字色固定（同表格单元格）：切背景只变底色，字体颜色不变。
-                        ".math-src-label{font-size:12px;color:#888888;margin-bottom:6px;}" +
-                        ".math-src-text{font-family:monospace;font-size:14px;color:#24292e;" +
-                        "white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;}" +
-                        "</style>" +
-                        "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
-                        "var t='scale('+vZoom+')';" +
-                        "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
-                        ViewerBg.SET_BG_JS +
-                        "</script>" +
-                        "</head><body>" +
-                        "<div class=\"math-img\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
-                        srcHtml +
-                        "</body></html>";
-            } else {
-                html = "<!DOCTYPE html><html><head>" +
-                        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
-                        "<style>" +
-                        "*{margin:0;padding:0;}" +
-                        "html{width:100%;height:100%;}" +
-                        "html,body{background:" + bgColor + ";overflow:auto;" +
-                        "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
-                        "body{width:100%;height:100%;display:table;}" +
-                        ".img-cell{display:table-cell;vertical-align:middle;text-align:center;width:100%;height:" + boxH + "px;}" +
-                        "img,svg{display:inline-block;vertical-align:middle;max-width:" + maxW + "px;" +
-                        "max-height:" + maxH + "px;" + rotateCss + "}" +
-                        "</style>" +
-                        "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
-                        "var t='scale('+vZoom+')';" +
-                        "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
-                        ViewerBg.SET_BG_JS +
-                        "</script>" +
-                        "</head><body>" +
-                        "<div class=\"img-cell\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
-                        "</body></html>";
-            }
+            html = "<!DOCTYPE html><html><head>" +
+                    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
+                    "<style>" +
+                    "*{margin:0;padding:0;}" +
+                    "html{width:100%;height:100%;}" +
+                    "html,body{background:" + bgColor + ";overflow:auto;" +
+                    "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
+                    "body{width:100%;height:100%;display:table;}" +
+                    ".img-cell{display:table-cell;vertical-align:middle;text-align:center;width:100%;height:" + boxH + "px;}" +
+                    "img,svg{display:inline-block;vertical-align:middle;max-width:" + maxW + "px;" +
+                    "max-height:" + maxH + "px;" + rotateCss + "}" +
+                    "</style>" +
+                    "<script>var vZoom=1;function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
+                    "var t='scale('+vZoom+')';" +
+                    "document.body.style.webkitTransform=t;document.body.style.transform=t;}" +
+                    ViewerBg.SET_BG_JS +
+                    "</script>" +
+                    "</head><body>" +
+                    "<div class=\"img-cell\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
+                    "</body></html>";
         }
 
         imageWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    /**
+     * 图片查看页的「源码」入口：公式位图直接展源码，其它图片提示读不到源码。
+     *
+     * <p>按当前页判断，翻到普通图片后按钮本身已收起，这里再兜一次，防止
+     * 用户正好点中翻页瞬间还没隐藏的按钮。
+     */
+    private void openImageActions(View anchor) {
+        if (imageList == null || imageIndex < 0 || imageIndex >= imageList.size()) return;
+        ImageInfo info = imageList.get(imageIndex);
+        if (info != null && info.math && info.alt != null && info.alt.trim().length() > 0) {
+            showMathSource(info.alt);
+            return;
+        }
+        AcToast.show(activity, Strings.get(R.string.viewercontroller_011));
+    }
+
+    /**
+     * 公式源代码：等宽字体、可选中、可复制。
+     *
+     * <p>位图在窄屏上放得再大，上下标、分数、嵌套括号也会糊；源码是核对和抄写
+     * 公式的可靠办法。字色取主题正文色，深色页上不刺眼。
+     */
+    private void showMathSource(String latex) {
+        if (latex == null || latex.length() == 0) return;
+        if (activity.isFinishing()) return;
+
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density + 0.5f);
+        panel.setPadding(pad, pad, pad, pad);
+
+        ScrollView sc = new ScrollView(activity);
+        final TextView tv = new TextView(activity);
+        tv.setText(latex);
+        tv.setTextSize(15);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
+        tv.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
+        sc.addView(tv);
+        panel.addView(sc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        AlertDialog dlg = AcDialog.builder(activity)
+                .setTitle(Strings.get(R.string.viewercontroller_012))
+                .setView(panel)
+                .setPositiveButton(Strings.get(R.string.conversationmanageractivity_063), null)
+                .setNegativeButton(Strings.get(R.string.conversationmanageractivity_064),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                try {
+                                    Object svc = activity.getSystemService(
+                                            android.content.Context.CLIPBOARD_SERVICE);
+                                    if (svc instanceof android.content.ClipboardManager) {
+                                        ((android.content.ClipboardManager) svc).setPrimaryClip(
+                                                android.content.ClipData.newPlainText(
+                                                        "latex", tv.getText().toString()));
+                                        AcToast.show(activity,
+                                                Strings.get(R.string.conversationmanageractivity_065));
+                                    }
+                                } catch (Throwable t) {
+                                    LogUtil.w(TAG, "copy math source failed: %s", t.getMessage());
+                                }
+                            }
+                        })
+                .create();
+        dlg.show();
+    }
+
+    /** 公式图时才显示「源码」按钮；普通图片和翻页时同步收起。 */
+    private void bindMathSource(ImageInfo info) {
+        if (imageSourceBtn == null) return;
+        boolean show = info != null && info.math
+                && info.alt != null && info.alt.trim().length() > 0;
+        imageSourceBtn.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     // ==================== 表格 ====================
