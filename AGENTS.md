@@ -200,6 +200,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `SystemInfo` | 系统 / WebView 信息与占位符填充 | 不做 IO，不持有 Context |
 | `CrashCatcher` | 未捕获异常落盘 | 不吞异常，不弹窗 |
 | `FeedbackFileSource` | 反馈附件的应用内来源：会话 / 文件 / 图片 / 日志 / 主题 / 配置的分类枚举，配置打码副本 | 不碰 UI，不改原文件，不打乱原目录 |
+| `PickPager` | 反馈附件选择页的左右翻页容器：`HorizontalScrollView` 子类，一页一个分类，关闭 fling 后按拖动方向 + 滚动位置取整吸附 | 只管滚动与页码回调，不认识分类内容；`swipeEnabled=false` 时完全不碰触摸事件 |
 | `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
 | `TlsCompat` | 老设备 TLS 兼容 | 不改变证书校验策略（风险见 §13） |
 
@@ -308,6 +309,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 版本更新与镜像测速 | `UpdateManager` + `UpdateActivity` |
 | 反馈建议的三个入口 | `AboutActivity.showFeedback`（邮件 / Issue / 应用内反馈中心） |
 | 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource` |
+| 反馈附件选择页的分类切换 | 六个分类**各有一套** `ListView` / `items` / `adapter` / 加载状态（`Page` 内部类），切分类是 `PickPager` 滑到另一页，**不要改回共用一个列表 + `items.clear()`**：4.4 的 `AbsListView` 在数据清空后、重新布局前仍会按旧行号回调 `getView`，`items.get(position)` 直接抛 `IndexOutOfBoundsException`（表现为点顶部类型就闪退，首次进页面列表是空的所以不崩）。`PickAdapter.getView` 另有一层越界兜底（越界返回占位行）与单行 `bind()` 的 `try/catch` 降级，不要删。翻页与页签高亮统一走 `applyPage(index)`；`ensureLoaded` 按页惰性扫描，`scheduleLoad` 有 140ms 防抖，快速滑过中间页不会连带扫好几个目录 |
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页（`buildConversationHtml(..., readOnly=true)` 生成的只读页面，明暗切换时整块重建，改字号只走 textZoom）；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用。`ConversationReader.create()` 只搭控件、不挂父容器，挂载与 `LayoutParams` 由调用页负责——两边各 `addView` 一次会让同一个 View 有两个父容器，`onCreate` 直接抛 `IllegalStateException`，表现为「点开就闪退」 |
 | 反馈详情里的 `.actheme` | 标题与简介取「附件原文 → 本机同名主题 → 反馈正文里的主题全文 → 正文文字里的名字/作者/说明」，四步都取不到才只显示文件名；预览页接收 `EXTRA_TITLE` / `EXTRA_DESCRIPTION`，进来先看到是哪一套 |
 | 从只查看页回主界面 | 标题栏「在主页面打开」→ `MainActivity` 带 `CLEAR_TOP \| SINGLE_TOP` + `EXTRA_CLOSE_UPPER`，`closeUpperScreens()` 收尾。不要用 `REORDER_TO_FRONT`：中间页会全留在栈里，返回又一层层弹回来 |
@@ -505,14 +507,14 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 |---|---|
 | framework API | 只能用 API 18 及以下存在的 API。更高版本 API 必须 `Build.VERSION.SDK_INT` 判断（现有 11 处），不要用 `@RequiresApi` |
 | 第三方库 | 不引入 AndroidX、Kotlin、Compose、Retrofit/OkHttp、Glide、Gson；新库普遍要求 API 21+ |
-| 布局 | 不用 `ConstraintLayout`、`RecyclerView`、`SwipeRefreshLayout`；用 `LinearLayout` / `RelativeLayout` / `FrameLayout` + `ListView` 复用 |
+| 布局 | 不用 `ConstraintLayout`、`RecyclerView`、`SwipeRefreshLayout`、`ViewPager`（都在 support/AndroidX 里）；用 `LinearLayout` / `RelativeLayout` / `FrameLayout` + `ListView` 复用。需要翻页见 `PickPager`（`HorizontalScrollView` 自己吸附） |
 | 矢量图 | 不用 `VectorDrawable`（minSdk 18 无支持库）。图标用多密度 PNG，或代码自绘（`FileIcons`） |
 | WebView | API 19 上是 Chromium 30：**没有 CSS 变量、没有 ES6、没有 fetch/Promise、没有 flex gap**。页面脚本按 ES5 写，颜色靠字符串拼进 CSS（`ThemeCssBuilder` 就是为此存在） |
 | 权限 | 无运行时权限，全部安装时授予；不要调用 `requestPermissions` |
 | APK 安装 | API 19 的 `PackageInstallerActivity` 只声明 `file` scheme，必须用 `file://`；API 24+ 才走 `FilePathProvider` 的 `content://` + 临时授权。更新页的「安装」用安装包类型，「打开」用普通文件类型（`application/octet-stream`，`FilePathProvider.plainUriFor`）+ 打开方式列表，两者共用同一套 URI 兼容与 4.4 拷贝准备 |
 | 图片解码 | 必须采样：先读 bounds，再按 `inSampleSize` + `RGB_565` 解码。整图 decode 一张 4000×3000 就会 OOM |
 | 内存 | 附件单文件 10 MB、合计 20M 字符（约 40 MB 堆）；代码高亮超 120K 字符关闭、超 400K 只显示前段；`.md` 预览 64K 截断。这些不是产品限制，是防 OOM 与 ANR 的线 |
-| 列表 | 一律 `ListView` + ViewHolder 复用；长列表分批渲染（首屏 40 条，上滑每次追加 30 条） |
+| 列表 | 一律 `ListView` + ViewHolder 复用；长列表分批渲染（首屏 40 条，上滑每次追加 30 条）。列表数据换掉时，适配器必须自己兜住越界行号：4.4 会在清空数据后仍按旧行号要视图 |
 | 主线程 | 扫描、解码、JSON 解析、渲染一律后台线程；`onResume` 不无条件遍历 View 树（用 `AppearanceManager.revision` 门控） |
 | HTTP | `HttpURLConnection`；SSE 长连接读超时设 0，连接超时 30s。不要给流式请求设读超时，模型思考超过阈值会被动断开 |
 | 时间 / 格式化 | 不用 `java.time`（API 26+）；用 `SimpleDateFormat` / `Calendar`，并注意线程安全 |

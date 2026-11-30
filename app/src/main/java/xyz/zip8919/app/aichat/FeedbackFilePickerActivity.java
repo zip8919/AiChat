@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -30,6 +31,14 @@ import java.util.List;
  * <p>分类做成顶部横向页签而不是列表跳转：词典笔屏幕只有 258dp，一次能看到的
  * 文件本来就不多，再套一层分类页会让人每选一个文件都要退两级。页签之间
  * 切换不丢已勾选项，所以「会话 + 日志 + 配置」可以一次凑齐再返回。
+ *
+ * <p><b>每个分类是一页，翻页而不是换数据</b>。早期六个分类共用一个 ListView，
+ * 切类型时先 {@code items.clear()} 再 {@code notifyDataSetChanged()}；
+ * 4.4 的 AbsListView 在同一帧里仍按旧行号向适配器要视图，而数据已经清空，
+ * {@code items.get(position)} 当场抛 IndexOutOfBoundsException ——
+ * 表现就是「列表里只要有内容，点一下别的类型就闪退」。现在每页一套列表与
+ * 独立数据，切类型只是滑到另一页，正在显示的那一页不会被清空；
+ * 适配器另外做了行号与单行渲染的兜底。
  *
  * <p>选中只记路径，真正的读取与打码在点「添加」时统一做：{@code config.json}
  * 要先写一份打码副本，放在主线程做会让界面顿一下，放大文件时更明显。
@@ -52,24 +61,20 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private final List<FeedbackFileSource.Item> items = new ArrayList<FeedbackFileSource.Item>();
     /** 跨页签的已选集合：key 是文件绝对路径。 */
     private final LinkedHashMap<String, FeedbackFileSource.Item> chosen =
             new LinkedHashMap<String, FeedbackFileSource.Item>();
 
-    private int category = FeedbackFileSource.CAT_CONVERSATION;
+    private int page = FeedbackFileSource.CAT_CONVERSATION;
     private int alreadyAttached;
-    private int loadSeq;
+    private boolean preparing;
 
     private LinearLayout tabs;
     private TextView hint;
-    private ListView list;
-    private TextView empty;
-    private TextView loading;
+    private PickPager pager;
     private TextView countView;
     private Button addButton;
-    private PickAdapter adapter;
-    private boolean preparing;
+    private Page[] pages;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,9 +88,7 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
         tabs = (LinearLayout) findViewById(R.id.pick_tabs);
         hint = (TextView) findViewById(R.id.pick_hint);
-        list = (ListView) findViewById(R.id.pick_list);
-        empty = (TextView) findViewById(R.id.pick_empty);
-        loading = (TextView) findViewById(R.id.pick_loading);
+        pager = (PickPager) findViewById(R.id.pick_pager);
         countView = (TextView) findViewById(R.id.pick_count);
         addButton = (Button) findViewById(R.id.pick_add);
 
@@ -100,15 +103,6 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
             }
         });
 
-        adapter = new PickAdapter();
-        list.setAdapter(adapter);
-        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
-                if (pos < 0 || pos >= items.size() || preparing) return;
-                toggle(items.get(pos));
-            }
-        });
-
         addButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (preparing) return;
@@ -117,7 +111,32 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         });
 
         buildTabs();
-        selectCategory(FeedbackFileSource.CAT_CONVERSATION, true);
+        buildPages();
+
+        pager.setPageCount(FeedbackFileSource.CATEGORY_COUNT);
+        pager.setPageWidth(getResources().getDisplayMetrics().widthPixels);
+        pager.setOnPageChangedListener(new PickPager.OnPageChangedListener() {
+            public void onPageChanged(int index) {
+                applyPage(index);
+                // 拖动去远处时中间页会依次回调，这里不马上扫目录，等停稳了再扫
+                scheduleLoad();
+            }
+        });
+
+        applyPage(FeedbackFileSource.CAT_CONVERSATION);
+        ensureLoaded(FeedbackFileSource.CAT_CONVERSATION);
+    }
+
+    /** 停稳后再加载当前页，避免一次滑动把途经的几类目录全扫一遍。 */
+    private final Runnable pendingLoad = new Runnable() {
+        public void run() {
+            ensureLoaded(page);
+        }
+    };
+
+    private void scheduleLoad() {
+        MAIN.removeCallbacks(pendingLoad);
+        MAIN.postDelayed(pendingLoad, 140);
     }
 
     // ------------------------------------------------------------ 页签
@@ -149,8 +168,8 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
             tab.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (preparing || cat == category) return;
-                    selectCategory(cat, true);
+                    if (preparing) return;
+                    goPage(cat);
                 }
             });
             tabs.addView(tab);
@@ -162,7 +181,7 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         int off = getResources().getColor(R.color.text_secondary);
         for (int i = 0; i < tabs.getChildCount(); i++) {
             LinearLayout tab = (LinearLayout) tabs.getChildAt(i);
-            boolean active = i == category;
+            boolean active = i == page;
             TextView label = (TextView) tab.findViewWithTag("label");
             View line = tab.findViewWithTag("line");
             if (label != null) {
@@ -175,50 +194,147 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         }
     }
 
-    private void selectCategory(int cat, boolean reload) {
-        category = cat;
-        paintTabs();
-        hint.setText(FeedbackFileSource.categoryHint(cat));
-        if (reload) load();
+    /** 点了页签：已经在那一页就只补一次加载，否则滑过去（滑动会回调 onPageChanged）。 */
+    private void goPage(int cat) {
+        if (cat == page) {
+            applyPage(cat);
+            ensureLoaded(cat);
+            return;
+        }
+        int w = getResources().getDisplayMetrics().widthPixels;
+        if (w <= 0) {
+            applyPage(cat);
+            ensureLoaded(cat);
+            return;
+        }
+        pager.scrollToPage(cat, true);
     }
 
-    // ------------------------------------------------------------ 列表
+    /** 页签高亮、说明文字、页签条自动跟随，切页与滑动共用。 */
+    private void applyPage(int index) {
+        page = index;
+        paintTabs();
+        hint.setText(FeedbackFileSource.categoryHint(index));
+        scrollTabsTo(index);
+    }
 
-    private void load() {
-        final int seq = ++loadSeq;
-        items.clear();
-        adapter.notifyDataSetChanged();
-        empty.setVisibility(View.GONE);
-        loading.setVisibility(View.VISIBLE);
-        loading.setText(R.string.feedbackfilepickeractivity_034);
+    /**
+     * 页签多到一屏放不下，切到靠右的类型时要把它滚进可视区，
+     * 否则高亮在屏幕外，用户看不出当前在哪一类。
+     */
+    private void scrollTabsTo(int index) {
+        if (index < 0 || index >= tabs.getChildCount()) return;
+        View tab = tabs.getChildAt(index);
+        View parent = (View) tabs.getParent();
+        if (!(parent instanceof HorizontalScrollView)) return;
+        HorizontalScrollView bar = (HorizontalScrollView) parent;
+        int x = tab.getLeft() - dp(48);
+        if (x < 0) x = 0;
+        bar.smoothScrollTo(x, 0);
+    }
 
-        final int cat = category;
+    // ------------------------------------------------------------ 页面
+
+    /** 一页 = 一个分类：自己的列表、自己的数据、自己的加载状态。 */
+    private final class Page {
+        final int cat;
+        final ListView list;
+        final TextView empty;
+        final TextView loading;
+        final List<FeedbackFileSource.Item> items = new ArrayList<FeedbackFileSource.Item>();
+        PickAdapter adapter;
+        int seq;
+        boolean loaded;
+        boolean loadingNow;
+
+        Page(int cat, View root) {
+            this.cat = cat;
+            this.list = (ListView) root.findViewById(R.id.page_list);
+            this.empty = (TextView) root.findViewById(R.id.page_empty);
+            this.loading = (TextView) root.findViewById(R.id.page_loading);
+        }
+    }
+
+    private void buildPages() {
+        LinearLayout box = (LinearLayout) findViewById(R.id.pick_pages);
+        box.removeAllViews();
+        int w = getResources().getDisplayMetrics().widthPixels;
+        pages = new Page[FeedbackFileSource.CATEGORY_COUNT];
+
+        for (int i = 0; i < FeedbackFileSource.CATEGORY_COUNT; i++) {
+            View root = LayoutInflater.from(this).inflate(R.layout.item_pick_page, box, false);
+            root.setLayoutParams(new LinearLayout.LayoutParams(
+                    w, ViewGroup.LayoutParams.MATCH_PARENT));
+            box.addView(root);
+
+            Page p = new Page(i, root);
+            p.adapter = new PickAdapter(p);
+            p.list.setAdapter(p.adapter);
+            p.list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+                public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
+                    Page holder = pageOf(parent);
+                    if (holder == null || pos < 0 || pos >= holder.items.size()) return;
+                    if (preparing) return;
+                    toggle(holder.items.get(pos));
+                }
+            });
+            pages[i] = p;
+        }
+    }
+
+    /** 从 ListView 找回它属于哪一页，避免点错分类勾错文件。 */
+    private Page pageOf(AdapterView<?> parent) {
+        if (pages == null) return null;
+        for (int i = 0; i < pages.length; i++) {
+            if (pages[i].list == parent) return pages[i];
+        }
+        return null;
+    }
+
+    private void ensureLoaded(int index) {
+        if (pages == null || index < 0 || index >= pages.length) return;
+        Page p = pages[index];
+        if (p.loaded || p.loadingNow) return;
+        loadPage(p);
+    }
+
+    private void loadPage(final Page p) {
+        final int seq = ++p.seq;
+        p.loadingNow = true;
+        p.empty.setVisibility(View.GONE);
+        p.loading.setVisibility(View.VISIBLE);
+        p.loading.setText(R.string.feedbackfilepickeractivity_034);
+
+        final int cat = p.cat;
         new Thread(new Runnable() {
             public void run() {
                 final List<FeedbackFileSource.Item> got =
                         FeedbackFileSource.list(getApplicationContext(), cat);
                 MAIN.post(new Runnable() {
                     public void run() {
-                        if (seq != loadSeq || isFinishing()) return;
-                        loading.setVisibility(View.GONE);
-                        items.clear();
-                        items.addAll(got);
-                        adapter.notifyDataSetChanged();
-                        boolean none = items.isEmpty();
-                        empty.setVisibility(none ? View.VISIBLE : View.GONE);
-                        empty.setText(FeedbackFileSource.categoryEmpty(cat));
-                        list.setSelection(0);
-                        refreshBar();
+                        if (seq != p.seq || isFinishing()) return;
+                        p.loadingNow = false;
+                        p.loaded = true;
+                        p.items.clear();
+                        p.items.addAll(got);
+                        p.adapter.notifyDataSetChanged();
+                        p.loading.setVisibility(View.GONE);
+                        boolean none = p.items.isEmpty();
+                        p.empty.setVisibility(none ? View.VISIBLE : View.GONE);
+                        p.empty.setText(FeedbackFileSource.categoryEmpty(cat));
+                        if (!none) p.list.setSelection(0);
                     }
                 });
             }
         }, "feedback-pick-load").start();
     }
 
+    // ------------------------------------------------------------ 勾选
+
     private void toggle(FeedbackFileSource.Item item) {
         if (chosen.containsKey(item.key())) {
             chosen.remove(item.key());
-            adapter.notifyDataSetChanged();
+            notifyCurrentPage();
             refreshBar();
             return;
         }
@@ -232,8 +348,13 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
             return;
         }
         chosen.put(item.key(), item);
-        adapter.notifyDataSetChanged();
+        notifyCurrentPage();
         refreshBar();
+    }
+
+    private void notifyCurrentPage() {
+        if (pages == null || page < 0 || page >= pages.length) return;
+        pages[page].adapter.notifyDataSetChanged();
     }
 
     private int available() {
@@ -258,8 +379,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         if (chosen.isEmpty()) return;
         preparing = true;
         refreshBar();
-        loading.setVisibility(View.VISIBLE);
-        loading.setText(R.string.feedbackfilepickeractivity_031);
+        pager.setSwipeEnabled(false);
+        loadingOf(page).setVisibility(View.VISIBLE);
+        loadingOf(page).setText(R.string.feedbackfilepickeractivity_031);
 
         final List<FeedbackFileSource.Item> picked =
                 new ArrayList<FeedbackFileSource.Item>(chosen.values());
@@ -290,7 +412,8 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                     public void run() {
                         if (isFinishing()) return;
                         preparing = false;
-                        loading.setVisibility(View.GONE);
+                        pager.setSwipeEnabled(true);
+                        loadingOf(page).setVisibility(View.GONE);
                         refreshBar();
                         if (miss > 0) {
                             AcToast.show(FeedbackFilePickerActivity.this,
@@ -307,6 +430,13 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                 });
             }
         }, "feedback-pick-add").start();
+    }
+
+    private TextView loadingOf(int index) {
+        if (pages == null || index < 0 || index >= pages.length) {
+            return (TextView) findViewById(R.id.pick_hint);
+        }
+        return pages[index].loading;
     }
 
     // ------------------------------------------------------------ 预览
@@ -491,14 +621,31 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         return base + ".json";
     }
 
+    /**
+     * 一页的列表适配器。
+     *
+     * <p><b>行号必须自己兜底</b>：ListView 的数据刚换掉、还没重新布局时，
+     * 仍可能拿旧行号来要视图，直接 {@code items.get(position)} 会越界。
+     * 4.4 上这是「切类型闪退」的成因，不是理论风险。
+     *
+     * <p><b>单行渲染失败不能拖垮整页</b>：文件名、时间、图标、缩略图任何一项
+     * 出问题，都退化成「文件名 + 图标」，列表照常能用。
+     */
     private final class PickAdapter extends BaseAdapter {
 
+        private final Page page;
+
+        PickAdapter(Page page) {
+            this.page = page;
+        }
+
         public int getCount() {
-            return items.size();
+            return page.items.size();
         }
 
         public Object getItem(int position) {
-            return items.get(position);
+            if (position < 0 || position >= page.items.size()) return null;
+            return page.items.get(position);
         }
 
         public long getItemId(int position) {
@@ -522,68 +669,98 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                     }
                 });
             }
-            FeedbackFileSource.Item it = items.get(position);
-            if (it == null) return row;
+            if (position < 0 || position >= page.items.size()) return row;
 
-            ImageView icon = (ImageView) row.findViewById(R.id.pick_icon);
-            TextView name = (TextView) row.findViewById(R.id.pick_name);
-            TextView meta = (TextView) row.findViewById(R.id.pick_meta);
-            TextView note = (TextView) row.findViewById(R.id.pick_note);
-            TextView action = (TextView) row.findViewById(R.id.pick_action);
-            TextView state = (TextView) row.findViewById(R.id.pick_state);
-
-            FileIconBinder.bind(icon, it.file);
-            // 会话用标题、主题用主题名，其余用文件名：只给文件名时用户认不出是哪一份
-            boolean hasTitle = it.title != null && it.title.length() > 0
-                    && !it.title.equals(it.file.getName());
-            name.setText(hasTitle ? it.title : it.file.getName());
-
-            String size = Formatter.formatShortFileSize(FeedbackFilePickerActivity.this,
-                    it.file.length());
-            String time = DateFormat.format("MM-dd HH:mm", it.updatedAt).toString();
-            if (it.category == FeedbackFileSource.CAT_CONVERSATION && it.messageCount >= 0) {
-                meta.setText(Strings.get(R.string.feedbackfilepickeractivity_036,
-                        it.messageCount, size, time));
-            } else if (it.category == FeedbackFileSource.CAT_THEME && hasTitle) {
-                // 主题名与文件名不同时两行都写：名称在上，文件名在下
-                meta.setText(Strings.get(R.string.feedbackfilepickeractivity_051,
-                        it.file.getName(), size));
-            } else {
-                meta.setText(Strings.get(R.string.feedbackfilepickeractivity_037, size, time));
+            FeedbackFileSource.Item it = page.items.get(position);
+            try {
+                bind(row, it);
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "bind row %d failed: %s", position, t.getMessage());
+                degrade(row, it);
             }
-            if (it.noteRes != 0) {
-                note.setVisibility(View.VISIBLE);
-                note.setText(it.noteRes);
-            } else {
-                note.setVisibility(View.GONE);
-            }
+            return row;
+        }
+    }
 
-            action.setTag(it);
-            if (it.category == FeedbackFileSource.CAT_CONVERSATION) {
-                action.setVisibility(View.VISIBLE);
-                action.setText(R.string.feedbackfilepickeractivity_025);
-            } else if (it.category == FeedbackFileSource.CAT_THEME) {
-                action.setVisibility(View.VISIBLE);
-                action.setText(R.string.feedbackfilepickeractivity_026);
-            } else {
-                // 已保存文件、图片、日志、配置都可以先看一眼再决定要不要附上
-                action.setVisibility(View.VISIBLE);
-                action.setText(R.string.feedbackfilepickeractivity_025);
-            }
+    private void bind(View row, FeedbackFileSource.Item it) {
+        ImageView icon = (ImageView) row.findViewById(R.id.pick_icon);
+        TextView name = (TextView) row.findViewById(R.id.pick_name);
+        TextView meta = (TextView) row.findViewById(R.id.pick_meta);
+        TextView note = (TextView) row.findViewById(R.id.pick_note);
+        TextView action = (TextView) row.findViewById(R.id.pick_action);
+        TextView state = (TextView) row.findViewById(R.id.pick_state);
 
+        FileIconBinder.bind(icon, it.file);
+        // 会话用标题、主题用主题名，其余用文件名：只给文件名时用户认不出是哪一份
+        boolean hasTitle = it.title != null && it.title.length() > 0
+                && !it.title.equals(it.file.getName());
+        name.setText(hasTitle ? it.title : it.file.getName());
+
+        String size = Formatter.formatShortFileSize(this, it.file.length());
+        String time = DateFormat.format("MM-dd HH:mm", it.updatedAt).toString();
+        if (it.category == FeedbackFileSource.CAT_CONVERSATION && it.messageCount >= 0) {
+            meta.setText(Strings.get(R.string.feedbackfilepickeractivity_036,
+                    it.messageCount, size, time));
+        } else if (it.category == FeedbackFileSource.CAT_THEME && hasTitle) {
+            // 主题名与文件名不同时两行都写：名称在上，文件名在下
+            meta.setText(Strings.get(R.string.feedbackfilepickeractivity_051,
+                    it.file.getName(), size));
+        } else {
+            meta.setText(Strings.get(R.string.feedbackfilepickeractivity_037, size, time));
+        }
+        if (it.noteRes != 0) {
+            note.setVisibility(View.VISIBLE);
+            note.setText(it.noteRes);
+        } else {
+            note.setVisibility(View.GONE);
+        }
+
+        action.setTag(it);
+        action.setVisibility(View.VISIBLE);
+        if (it.category == FeedbackFileSource.CAT_THEME) {
+            action.setText(R.string.feedbackfilepickeractivity_026);
+        } else {
+            action.setText(R.string.feedbackfilepickeractivity_025);
+        }
+
+        boolean picked = chosen.containsKey(it.key());
+        state.setText(picked
+                ? R.string.feedbackfilepickeractivity_028
+                : R.string.feedbackfilepickeractivity_027);
+        state.setTextColor(getResources().getColor(
+                picked ? R.color.primary : R.color.text_secondary));
+    }
+
+    /** 这一行渲染失败时的降级形态：保留文件名与勾选状态，其余留空。 */
+    private void degrade(View row, FeedbackFileSource.Item it) {
+        TextView name = (TextView) row.findViewById(R.id.pick_name);
+        TextView meta = (TextView) row.findViewById(R.id.pick_meta);
+        TextView note = (TextView) row.findViewById(R.id.pick_note);
+        TextView action = (TextView) row.findViewById(R.id.pick_action);
+        TextView state = (TextView) row.findViewById(R.id.pick_state);
+        if (name != null) name.setText(it.file.getName());
+        if (meta != null) meta.setText("");
+        if (note != null) note.setVisibility(View.GONE);
+        if (action != null) action.setVisibility(View.GONE);
+        if (state != null) {
             boolean picked = chosen.containsKey(it.key());
             state.setText(picked
                     ? R.string.feedbackfilepickeractivity_028
                     : R.string.feedbackfilepickeractivity_027);
-            state.setTextColor(getResources().getColor(
-                    picked ? R.color.primary : R.color.text_secondary));
-            return row;
         }
     }
 
     @Override
     protected void onDestroy() {
-        loadSeq++;
+        if (pages != null) {
+            for (int i = 0; i < pages.length; i++) {
+                Page p = pages[i];
+                if (p == null) continue;
+                p.seq++;
+                p.loadingNow = false;
+                p.list.setAdapter(null);
+            }
+        }
         super.onDestroy();
     }
 

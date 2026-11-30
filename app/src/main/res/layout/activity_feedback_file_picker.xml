@@ -87,41 +87,21 @@
         android:layout_width="match_parent"
         android:layout_height="1dp" />
 
-    <FrameLayout
+    <!-- 每个类型一页，左右滑动切换。容器自己算吸附位置，见 PickPager。 -->
+    <xyz.zip8919.app.aichat.PickPager
+        android:id="@+id/pick_pager"
+        android:scrollbars="none"
+        android:fillViewport="true"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <ListView
-            android:id="@+id/pick_list"
-            android:divider="#e0e0e0"
-            android:dividerHeight="1dp"
-            android:background="@color/white"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:id="@+id/pick_pages"
+            android:orientation="horizontal"
+            android:layout_width="wrap_content"
             android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/pick_empty"
-            android:textSize="13sp"
-            android:textColor="@color/text_secondary"
-            android:gravity="center"
-            android:padding="32dp"
-            android:visibility="gone"
-            android:background="@color/white"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/pick_loading"
-            android:textSize="13sp"
-            android:textColor="@color/text_secondary"
-            android:gravity="center"
-            android:padding="32dp"
-            android:visibility="gone"
-            android:background="@color/white"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-    </FrameLayout>
+    </xyz.zip8919.app.aichat.PickPager>
 
     <View
         android:background="#e0e0e0"
