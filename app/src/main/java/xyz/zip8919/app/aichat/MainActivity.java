@@ -2075,7 +2075,11 @@ public class MainActivity extends ThemedActivity {
     }
 
     private void loadSystemPrompt() {
-        systemPrompt = SettingsActivity.getSystemPrompt(this);
+        // 空值等同于全新安装：直接用默认提示词，不带着空提示词发请求。
+        // 设置页输入框里仍是用户保存的空串，打开设置页会看到默认内容，保存即落盘。
+        String prompt = SettingsActivity.getSystemPrompt(this);
+        systemPrompt = (prompt == null || prompt.trim().length() == 0)
+                ? SettingsActivity.defaultSystemPrompt() : prompt;
         LogUtil.d(TAG, "loadSystemPrompt: len=%d preview=%s",
                 systemPrompt == null ? 0 : systemPrompt.length(), LogUtil.preview(systemPrompt, 120));
     }

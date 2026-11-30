@@ -5,7 +5,7 @@
     <string name="aboutactivity_003">未知</string>
     <string name="aboutactivity_004">使用说明</string>
     <string name="aboutactivity_005">关闭</string>
-    <string name="aboutactivity_006">本应用使用了以下开源组件，版权归各自作者所有，分别按其项目仓库中的许可证发布：\n\n• commonmark-java\n  github.com/commonmark/commonmark-java\n\n• jlatexmath-android\n  github.com/noties/jlatexmath-android\n\n• Conscrypt\n  github.com/google/conscrypt</string>
+    <string name="aboutactivity_006">本应用自身以 GNU 通用公共许可证第 3 版（GPL-3.0）发布，完整条款见随附的 LICENSE 文件。你可以在遵守该许可证的前提下使用、研究与再分发本应用；再分发时须保留版权声明与许可证，并向接收者提供完整源代码。\n\n本应用包含下列第三方开源组件。各组件的著作权归其作者所有，并按其项目所列许可证单独授权；本应用的许可证不改变这些组件原有的授权条件。各版本、许可证全文与版权声明以对应项目仓库为准：\n\n· commonmark-java（Markdown 解析）\n  作者：CommonMark Java 项目贡献者\n  许可证：BSD 2-Clause\n  github.com/commonmark/commonmark-java\n\n· jlatexmath-android（LaTeX 公式渲染）\n  作者：ru.noties 等 JLaTeXMath 项目贡献者\n  许可证：GPL-2.0-or-later（随项目声明）\n  github.com/noties/jlatexmath-android\n\n· Conscrypt（TLS 兼容）\n  作者：Google Conscrypt 项目贡献者\n  许可证：Apache License 2.0\n  github.com/google/conscrypt\n\n使用第三方模型服务、搜索服务与图片服务时，还须遵守各服务商的服务条款与隐私政策，本应用不代为授权。</string>
     
     <string name="aboutactivity_008">开源许可</string>
     <string name="aboutactivity_009">关闭</string>
@@ -483,8 +483,8 @@
     <string name="fullscreeninputactivity_005">取消</string>
     <string name="fullscreeninputactivity_006">%1$d 字 · ~%2$s tokens</string>
     <string name="fullscreeninputactivity_007">%1$d 字 · ~%2$s tokens</string>
-    <string name="helptext_025">使用说明\n1. 下方输入问题，点右侧纸飞机发送；生成中点方块可停止。\n2. 输入框有内容时，右侧会出现全屏输入按钮，点开可大屏编辑。\n3. 加号按钮可附加文本文件、图片（相册 / 拍照 / 图片链接），选图和拍照会先进裁剪页，可以只截取需要的区域。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」后，图片会随请求发给模型；未勾选时图片只在本机查看，不会转发。\n5. 点消息下方的附件卡片可打开文件：代码带语法高亮，HTML/SVG/Markdown 右上角可切到预览，JS 可点「运行」，图片直接进图片查看器。\n6. 联网搜索支持图片搜索：结果以缩略图显示，点开可看大图；模型支持多模态时会直接看到这些图片。\n7. 长按任意消息可复制、重试、修改、回溯或创建分支。\n8. 消息底部显示时间；AI 消息另显示 token 用量与生成速度，图片按视觉计费口径估算 token。\n9. 设置页可配置模型、联网搜索、429 自动重试、网络请求权限与代码执行提示词。\n10. 联网搜索、模型调用与网络请求需要自行填写 API Key。</string>
-    <string name="helptext_026">免责声明\n· 模型输出由第三方服务生成，仅供参考，请自行核实。\n· 联网搜索内容版权归原作者所有。\n· API Key 由你自行提供，相应费用与风险由你承担。\n· 开启「允许 AI 发起网络请求」后，模型可代你请求公网地址，请自行确认请求目标可信。\n· 对话内容与密钥只保存在本机，不会上传到任何自有服务器。</string>
+    <string name="helptext_025">使用说明\n\n第一次打开\n1. 到「设置 → 模型配置」选一个服务商，填入 API Key；也可以新增自己的 OpenAI 兼容服务。\n2. 填完点「测试」，显示连通再返回主界面。没有可用的模型时，发送会失败。\n3. 联网搜索需要另外填 Tavily 密钥，或在搜索设置里改用它家的 DeepSeek 服务。\n\n日常使用\n1. 在下方输入框写问题，点右侧纸飞机发送；生成过程中点方块可以停下。\n2. 输入框有内容时，右边会出现全屏输入按钮，长问题在大屏里写更顺手。\n3. 输入框左侧的 + 可以附加文本文件、图片（相册、拍照、图片链接），选图和拍照会先进裁剪页，只截需要的部分。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」，图片才会随问题一起发给模型；没勾选时图片只在本机查看。\n5. 点消息下方的附件卡片可以打开文件：代码带高亮，HTML、SVG、Markdown 可切到预览，JS 可以运行，图片直接进查看器。\n6. 联网搜索支持搜图，结果以缩略图排开，点开可看大图；模型支持多模态时会直接读到这些图片。\n7. 长按任意消息可复制、选择文本、修改、删除、重试、回溯到此处或创建分支。\n8. 顶栏「历史」管理会话，可重命名、批量删除；长按「历史」进入小工具；顶栏「扫描」用设备自带的取词功能读取原文。\n\n几个小技巧\n1. 一条回复还没写完就想补一句，直接发送会排进队列，回复结束后自动发出；点队列条可以调整顺序、插队或移除。\n2. 在「设置 → 系统提示词」里写一次自己的要求（语气、专业程度、要不要列步骤），之后所有对话都按这个来。\n3. 老设备觉得卡，关闭「实时渲染」，并减少单轮搜索次数。\n4. 想让模型知道现在几点，直接问它，不用改提示词。\n5. 「设置 → 存储」能看清各类占用，并能一键清理缓存与残留文件。\n6. 升级到「关于 → 检查更新」，会按机型自动选包并测速下载。</string>
+    <string name="helptext_026">免责声明\n\n一、用途限定\n本应用为个人学习与技术研究而编写，非商业产品，不提供任何形式的收费服务或技术支持的承诺。请勿将本应用用于商业经营、违法活动，或任何可能损害他人合法权益、违反所在地法律法规与平台规则的用途。\n\n二、与内容相关的风险\n模型回答、联网搜索结果与图片均由第三方服务生成或提供，可能不准确、过时或不完整，不构成专业建议。涉及医疗、法律、金融、安全等事项，请以具备资质的专业意见为准。搜索内容与图片的版权归原作者所有，引用或传播前请自行取得授权。\n\n三、与设备相关的风险\n应用会读取设备自带的取词、文件选择等系统能力，并可在你授权后发起网络请求。因使用上述功能导致的设备异常、系统软件被限制或停用、保修失效、数据丢失，均由使用者自行承担。应用为兼容较老的系统版本，默认不校验 HTTPS 证书与主机名，请勿在不可信网络中使用。\n\n四、数据与密钥\n你填写的 API Key 由本人提供并保存于本机，由此产生的费用与账号风险由本人承担。对话与附件只保存在本机；附件与图片会随请求发送给你所选用的模型服务商，请勿附加隐私或敏感内容。卸载应用会一并删除本地数据，请自行备份。\n\n五、免责与终止\n在法律允许的最大范围内，作者不对使用或无法使用本应用所产生的任何直接或间接损失承担责任，包括但不限于数据损坏、财产损失、收益损失与第三方索赔。你可能获得的救济仅限于停止使用并卸载本应用。使用本应用即表示你已阅读、理解并接受以上全部内容；如不同意，请立即停止使用并卸载。作者有权随时修改本声明，修改后继续使用视为接受修改。</string>
     <string name="jsrunneractivity_001">渲染结果 · ▶ 加载中</string>
     <string name="jsrunneractivity_002">输出 · ▶ 正在执行</string>
     <string name="jsrunneractivity_003">输出 · 已清空</string>
@@ -1062,6 +1062,7 @@
     <string name="settingsactivity_077">开启后不再校验证书与主机名，任何中间人都能解密你与服务器之间的流量，包括 API Key 和全部对话内容。\n\n仅建议在访问自签证书的内网服务时临时开启。</string>
     <string name="settingsactivity_078">%1$s 余额</string>
     <string name="settingsactivity_079">%1$s · 深色</string>
+    <string name="system_prompt_default">你是一位可靠的 AI 助手，在这台设备（{brand} {model}，Android {android}，API {api}）的对话窗口里与用户交流。回答默认用简体中文，用户换了语言就跟着换。\n\n回答要求：\n1. 先给结论，再给依据；能用一两句说清就不展开，确实复杂时才分点。\n2. 不确定就直说哪里不确定，不要编造事实、数据、引用或链接。\n3. 不要重复用户的话，也不要复述题目；不写开场白和结束语。\n\n排版要求：\n1. 屏幕窄，正文尽量简短，段落之间留空行；小标题用 ###，只有并列的内容才分条。\n2. 表格不超过三列，列名尽量短；列表不要嵌套超过两层。\n3. 数学和化学公式用 LaTeX 写：行内用 $ 包住，独立成行用 $$ 包住。\n4. 代码放进带语言名的代码块，只给能直接运行的关键部分，不必解释每一行。\n\n工具使用：\n1. 需要最新信息、实时数据或自己没把握的事实时，先调用搜索工具再回答；能自己回答的就不搜。\n2. 用了搜索结果，就在末尾简短说明信息来自哪里；结果互相冲突时讲清分歧，不要强行合并。\n3. 不要声称自己执行了工具没有返回的操作。</string>
     <string name="settingsactivity_001">你是一个标题生成助手。根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、不要解释、不要换行。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>
@@ -1807,6 +1808,7 @@
     <string name="viewercontroller_010">源码</string>
     <string name="viewercontroller_011">这张图片没有源码</string>
     <string name="viewercontroller_012">公式源代码</string>
+    <string name="viewercontroller_013">正在准备内容</string>
         <string name="viewerexport_040">已保存  %1$s\n尺寸  %2$d×%3$d   格式  %4$s   体积  %5$d KB\n来源  %6$s\n位置  %7$s\n\n</string>
 <string name="viewerexport_001">预览尚未就绪，请等内容显示后再导出。</string>
     <string name="viewerexport_002">导出为图片 · 选择格式</string>
@@ -1987,7 +1989,7 @@
     <string name="activity_settings_010">内置默认</string>
     <string name="activity_settings_011">模型与提示词</string>
     <string name="activity_settings_012">6 项</string>
-    <string name="activity_settings_013">例如：你是一个专业的编程助手…</string>
+    <string name="activity_settings_013">例如：用简洁的中文回答，先给结论再展开</string>
     <string name="activity_settings_014">可用占位符（发送时替换成当前设备的真实值）\n设备：{android} 系统版本 · {api} API 级别 · {webview} WebView 版本 · {model} 机型 · {brand} 厂商 · {cpu_abi} CPU 架构 · {app_version} 应用版本 · {app_package} 包名 · {locale} 语言 · {ua} UA 字符串\n屏幕：{screen} 分辨率 · {density} 屏幕密度\n时间：{date} 日期 · {time} 时间 · {datetime} 日期+时间 · {weekday} 星期 · {timezone} 时区\n存储：{free_storage} 可用空间</string>
     <string name="activity_settings_015">⚠ 请勿在系统提示词中填入 {date}、{time} 等时间类占位符。这类占位符每次请求都会变化，会导致服务商缓存失效、费用上升。需要当前时间时，请在消息中直接询问。</string>
     <string name="activity_settings_016">预设</string>

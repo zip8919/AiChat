@@ -106,6 +106,14 @@ public class SettingsActivity extends ThemedActivity {
      * 换台机器就是错的；这里改成占位符，运行时按真实设备填充。
      */
     private static final int DEFAULT_JS_ENV_PROMPT_ID = R.string.js_env_prompt_default;
+    /**
+     * 默认系统提示词（全新安装、以及用户清空后生效）。
+     *
+     * <p>正文放在资源里，设备信息一律用占位符引用（{@code {model}} 等），换设备不会被写死；
+     * 用户保存过自己的提示词就只用用户那份。正文不用 {date} {time} 这类每次请求都会变的
+     * 占位符，避免打断服务端前缀缓存。
+     */
+    private static final int DEFAULT_SYSTEM_PROMPT_ID = R.string.system_prompt_default;
 
     private SharedPreferences prefs;
     private EditText systemPromptEdit, titlePromptEdit;
@@ -460,7 +468,7 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private void loadSettings() {
-        systemPromptEdit.setText(prefs.getString(KEY_SYSTEM_PROMPT, ""));
+        systemPromptEdit.setText(prefs.getString(KEY_SYSTEM_PROMPT, defaultSystemPrompt()));
         titlePromptEdit.setText(prefs.getString(KEY_TITLE_PROMPT, Strings.get(DEFAULT_TITLE_PROMPT_ID)));
         autoTitleSwitch.setChecked(prefs.getBoolean(KEY_AUTO_TITLE_ENABLED, true));
         quickScanSwitch.setChecked(prefs.getBoolean(KEY_QUICK_SCAN_ENABLED, false));
@@ -1024,6 +1032,11 @@ public class SettingsActivity extends ThemedActivity {
     public static String getSystemPrompt(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
         return SystemInfo.fillPlaceholders(prefs.getString(KEY_SYSTEM_PROMPT, ""), context);
+    }
+
+    /** 默认系统提示词。设置页的输入框与请求链路共用这一份。 */
+    static String defaultSystemPrompt() {
+        return Strings.get(DEFAULT_SYSTEM_PROMPT_ID);
     }
 
     public static boolean isAutoTitleEnabled(Context context) {

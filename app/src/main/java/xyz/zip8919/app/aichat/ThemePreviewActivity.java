@@ -82,7 +82,7 @@ public class ThemePreviewActivity extends ThemedActivity {
             info.setMaxLines(4);
         }
         wire();
-        render();
+        renderAfterFirstFrame();
     }
 
     private void bindViews() {
@@ -148,6 +148,22 @@ public class ThemePreviewActivity extends ThemedActivity {
             if (c != null) return c.intValue();
         }
         return ThemeTokens.defaultColor(token, darkMode);
+    }
+
+    /**
+     * 首次渲染推迟到首帧之后。
+     *
+     * <p>onCreate 里同步 render 会和页面转场抢同一帧：258dp 的小屏上转场要几百毫秒，
+     * 主线程被 setBackgroundColor / 换字号 / 灌 WebView 占住，用户点下去后看到的是
+     * 「按钮没反应」。先让转场跑完（按钮的按下态正常显示），再整块上色。
+     */
+    private void renderAfterFirstFrame() {
+        root.post(new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                render();
+            }
+        });
     }
 
     private void render() {

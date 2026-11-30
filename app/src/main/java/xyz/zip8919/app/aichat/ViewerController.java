@@ -87,6 +87,14 @@ final class ViewerController {
     private int docLoadSeq;
     private Button docPreviewBtn;
 
+    // ---- 加载提示 ----
+    // 四类查看器共用一个提示条：构建 HTML（后台线程跑 Markdown / 高亮）与 WebView
+    // 首次渲染之间有几秒空白，不看提示用户会以为没点上。每个 dialog 各持一份引用，
+    // 关闭时随 dialog 一起丢弃，不跨实例复用。
+    private TextView imageLoading, tableLoading, codeLoading, docLoading;
+    /** 首次加载完成后，旋转等重载不再重复弹提示。 */
+    private boolean imageShownOnce, tableShownOnce, codeShownOnce, docShownOnce;
+
     ViewerController(Activity activity) {
         this.activity = activity;
     }
@@ -145,6 +153,8 @@ final class ViewerController {
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         imageWebView = (WebView) view.findViewById(R.id.viewer_webview);
         imageCounter = (TextView) view.findViewById(R.id.viewer_counter);
+        imageLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        imageShownOnce = false;
         imagePrev = (Button) view.findViewById(R.id.viewer_prev);
         imageNext = (Button) view.findViewById(R.id.viewer_next);
         Button zoomOut = (Button) view.findViewById(R.id.viewer_zoom_out);
@@ -157,6 +167,7 @@ final class ViewerController {
         // 不复用 viewer_preview：那是文件查看器专用的「预览 / 源码」切换位，改文案
         // 会串到另一条链路。
         configureWebView(imageWebView, bgColor);
+        bindLoadingDismiss(imageWebView, imageLoading);
         final Button sourceBtn = (Button) view.findViewById(R.id.viewer_source);
         imageSourceBtn = sourceBtn;
         if (sourceBtn != null) {
@@ -229,6 +240,7 @@ final class ViewerController {
                     imageDialog = null;
                     imageList = null;
                     imageSourceBtn = null;
+                    imageLoading = null;
                 }
             }
         });
@@ -253,6 +265,9 @@ final class ViewerController {
         ImageInfo info = imageList.get(imageIndex);
         LogUtil.d(TAG, "loadCurrentImage: idx=%d/%d type=%s src=%s",
                 imageIndex, imageList.size(), info.type, LogUtil.preview(info.src, 120));
+        boolean firstLoad = !imageShownOnce;
+        imageShownOnce = true;
+        if (firstLoad) pulseLoading(imageLoading);
         imageCounter.setText((imageIndex + 1) + "/" + imageList.size());
         imagePrev.setEnabled(imageIndex > 0);
         imageNext.setEnabled(imageIndex < imageList.size() - 1);
@@ -416,6 +431,8 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         tableWebView = (WebView) view.findViewById(R.id.viewer_webview);
+        tableLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        tableShownOnce = false;
 
         // 隐藏图片专有控件
         view.findViewById(R.id.viewer_prev).setVisibility(View.GONE);
@@ -430,6 +447,7 @@ final class ViewerController {
         Button close = (Button) view.findViewById(R.id.viewer_close);
 
         configureWebView(tableWebView, bgColor);
+        bindLoadingDismiss(tableWebView, tableLoading);
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(tableWebView, "viewerZoom(0.8)"); }
@@ -471,7 +489,10 @@ final class ViewerController {
                     try { ownedTableWv.destroy(); } catch (Exception ignored) {}
                 }
                 if (tableWebView == ownedTableWv) tableWebView = null;
-                if (tableDialog == tDlg) tableDialog = null;
+                if (tableDialog == tDlg) {
+                    tableDialog = null;
+                    tableLoading = null;
+                }
             }
         });
         tableDialog = tDlg;
@@ -493,6 +514,9 @@ final class ViewerController {
         if (tableWebView == null) return;
 
         LogUtil.d(TAG, "loadTableContent: len=%d rot=%d", tableHtml.length(), tableRotation);
+        boolean firstLoad = !tableShownOnce;
+        tableShownOnce = true;
+        if (firstLoad) pulseLoading(tableLoading);
         String rotateCss = "";
         String rotateJs = "";
         if (tableRotation != 0) {
@@ -563,6 +587,8 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         codeWebView = (WebView) view.findViewById(R.id.viewer_webview);
+        codeLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        codeShownOnce = false;
 
         view.findViewById(R.id.viewer_prev).setVisibility(View.GONE);
         view.findViewById(R.id.viewer_next).setVisibility(View.GONE);
@@ -576,6 +602,7 @@ final class ViewerController {
         Button close = (Button) view.findViewById(R.id.viewer_close);
 
         configureWebView(codeWebView, bgColor);
+        bindLoadingDismiss(codeWebView, codeLoading);
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(codeWebView, "viewerZoom(0.8)"); }
@@ -620,6 +647,7 @@ final class ViewerController {
                     codeDialog = null;
                     codeText = null;
                     codeLang = null;
+                    codeLoading = null;
                 }
             }
         });
@@ -649,6 +677,9 @@ final class ViewerController {
 
         LogUtil.d(TAG, "loadCodePreview: lang=%s len=%d rot=%d",
                 codeLang, codeText.length(), codeRotation);
+        boolean firstLoad = !codeShownOnce;
+        codeShownOnce = true;
+        if (firstLoad) pulseLoading(codeLoading);
         String bgColor = ViewerBg.hex(ViewerController.this.bgColor);
 
         // 包裹层的真实盒子尺寸：旋转 90/270 时需要按交换后的轴给显式宽高
@@ -816,6 +847,8 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         docWebView = (WebView) view.findViewById(R.id.viewer_webview);
+        docLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        docShownOnce = false;
         docPreviewBtn = (Button) view.findViewById(R.id.viewer_preview);
         TextView title = (TextView) view.findViewById(R.id.viewer_title);
 
@@ -869,6 +902,7 @@ final class ViewerController {
         }
 
         configureWebView(docWebView, bgColor);
+        bindLoadingDismiss(docWebView, docLoading);
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(docWebView, "viewerZoom(0.8)"); }
@@ -911,6 +945,7 @@ final class ViewerController {
                     docCode = null;
                     docName = null;
                     docLang = null;
+                    docLoading = null;
                 }
             }
         });
@@ -934,6 +969,11 @@ final class ViewerController {
 
     private void loadDocument() {
         if (docWebView == null || docCode == null) return;
+
+        // 构建整页 HTML 在后台线程，可能要几百毫秒到数秒；先给提示，页面出来再收起。
+        boolean firstLoad = !docShownOnce;
+        docShownOnce = true;
+        if (firstLoad) pulseLoading(docLoading);
 
         int boxW = docWebView.getWidth();
         int boxH = docWebView.getHeight();
@@ -1009,6 +1049,52 @@ final class ViewerController {
     }
 
     // ==================== 公共 ====================
+
+    /**
+     * 显示「内容加载中」并用一次轻微放大把视线引过来：静态黑底文字在 258dp 的小屏上
+     * 很容易被当成页面没反应。提示条只做视觉反馈，不拦触摸。
+     *
+     * <p>不复用 {@link AcToast}：Toast 由系统排队、最长 3.5 秒自行消失，而构建何时结束
+     * 无法预知；API 19 上 Toast 还容易落到全屏 dialog 窗口后面。
+     */
+    private void pulseLoading(TextView tv) {
+        if (tv == null) return;
+        tv.animate().cancel();
+        tv.setAlpha(1f);
+        tv.setScaleX(0.92f);
+        tv.setScaleY(0.92f);
+        tv.setVisibility(View.VISIBLE);
+        tv.animate().scaleX(1f).scaleY(1f).setDuration(220).start();
+    }
+
+    /**
+     * 页面渲染完成后收起提示条。API 18 没有 {@code onPageCommitVisible}，
+     * 统一用每次加载都会回调的 {@code onPageFinished}。
+     */
+    private void bindLoadingDismiss(WebView wv, final TextView tv) {
+        if (wv == null) return;
+        wv.setWebViewClient(new WebViewClient() {
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return true;
+            }
+
+            public void onPageFinished(WebView view, String url) {
+                hideLoading(tv);
+            }
+        });
+    }
+
+    /** 淡出后置 GONE；同一预览里再次旋转 / 切换时若又需要提示，{@link #pulseLoading} 会恢复。 */
+    private void hideLoading(final TextView tv) {
+        if (tv == null || tv.getVisibility() != View.VISIBLE) return;
+        // 取消上一次未走完的淡出：否则先后两次加载的回调会把提示提前藏掉
+        tv.animate().cancel();
+        tv.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+            public void run() {
+                tv.setVisibility(View.GONE);
+            }
+        }).start();
+    }
 
     /** 预览 WebView 的统一配置：可缩放、禁用外部跳转、指定底色。 */
     private void configureWebView(WebView wv, int background) {

@@ -11,6 +11,39 @@
         android:layout_above="@+id/viewer_bottom_bar"
         android:layout_alignParentTop="true" />
 
+    <!-- 加载提示：盖在预览内容之上，表示「已经点开、正在准备内容」。
+         提示条本身不接收触摸（clickable/focusable 关闭），以免挡住缩放与滚动。 -->
+    <LinearLayout
+        android:id="@+id/viewer_loading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:layout_above="@+id/viewer_bottom_bar"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="14dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:clickable="false"
+        android:focusable="false"
+        android:background="#DC000000"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginRight="10dp"
+            android:indeterminate="true" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/viewercontroller_013"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
     <!-- 底部导航栏：prev / counter / next -->
     <LinearLayout
         android:id="@+id/viewer_bottom_bar"

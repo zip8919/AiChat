@@ -220,7 +220,9 @@ public class ThemeManagerActivity extends ThemedActivity {
                                     case 1: openEdit(t); break;
                                     case 2: promptCopy(t); break;
                                     case 3: doExport(t); break;
-                                    case 4: openPreview(t); break;
+                                    // 先关操作列表再进预览页：两个窗口叠着一起来，
+                                    // 小屏上转场只看得见列表收起，像是点了没反应
+                                    case 4: d.dismiss(); openPreview(t); break;
                                     case 5: confirmDeleteOne(t); break;
                                 }
                             }

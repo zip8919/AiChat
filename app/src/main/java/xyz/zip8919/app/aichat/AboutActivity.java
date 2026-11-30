@@ -114,8 +114,8 @@ public class AboutActivity extends ThemedActivity {
     }
 
     /**
-     * 只列组件名与项目地址，不在这里复述许可证名称——写错了比不写更糟，
-     * 具体条款以各项目仓库为准。
+     * 正文在资源里：先说明本应用的 GPL-3.0 授权，再列第三方组件与用途。
+     * 具体条款与版权声明以各项目仓库为准，依赖升级后只改资源，不改这里。
      */
     private void showLicenses() {
         String text = Strings.get(R.string.aboutactivity_006);
