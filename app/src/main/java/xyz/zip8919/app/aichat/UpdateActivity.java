@@ -467,7 +467,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         btnOpen.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (downloading) return;
-                openDownloaded();
+                openAsFile();
             }
         });
     }
@@ -732,18 +732,22 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
     }
 
     private void install() {
-        launchApk(true);
-    }
-
-    /** 用系统的默认打开方式打开已下载的安装包（不弹自定义的应用选择框）。 */
-    private void openDownloaded() {
-        launchApk(false);
+        prepareThenLaunch(false);
     }
 
     /**
-     * @param install true = 交给系统安装器安装；false = 按系统默认方式打开
+     * 按普通文件打开：类型用 {@code application/octet-stream}，不走安装包类型。
+     * 安装包类型只会匹配到安装器，文件管理器、压缩工具这类能读任意文件的应用
+     * 反而不在列表里；按普通文件给，才由系统的打开方式列表列出它们。
      */
-    private void launchApk(final boolean install) {
+    private void openAsFile() {
+        prepareThenLaunch(true);
+    }
+
+    /**
+     * @param asFile true = 按普通文件打开；false = 交给系统安装器安装
+     */
+    private void prepareThenLaunch(final boolean asFile) {
         if (apkFile == null || !apkFile.isFile()) {
             AcToast.show(this, Strings.get(R.string.updateactivity_068));
             return;
@@ -754,7 +758,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         // 才需要把 5MB APK 拷到公共 Download —— 那是 4.4 老机 + 慢卡上 0.5~1.5s 的同步 IO，
         // 原来在点击回调里直接跑，用户点「安装」界面先僵住，现在放后台。
         if (Build.VERSION.SDK_INT >= 24) {
-            launchInstaller(src, install);
+            launchInstaller(src, asFile);
             return;
         }
         installPending = true;
@@ -783,7 +787,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                                     Strings.get(R.string.updateactivity_069));
                             return;
                         }
-                        launchInstaller(result, install);
+                        launchInstaller(result, asFile);
                     }
                 });
             }
@@ -791,14 +795,12 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
     }
 
     /**
-     * 在 UI 线程调起系统处理安装包的应用。
+     * 在 UI 线程调起系统处理这个文件。
      *
-     * <p>两者都是 ACTION_VIEW + {@code application/vnd.android.package-archive}，差别只有一处：
-     * 「安装」直接交给系统按默认应用处理；「打开」先弹一次打开方式列表，让用户自己选
-     * （装了第三方包管理器、应用商店或文件管理器时才有得选）。列表用系统自带的，
-     * 不自己查应用列表——4.4 上查询结果与系统列表口径不一致时，用户会以为少了应用。
+     * <p>「安装」用安装包类型，直接交给系统默认应用；「打开」用普通文件类型 + 打开方式列表，
+     * 由用户选文件管理器、压缩工具或安装器。两个按钮共用同一套 URI 兼容与 4.4 拷贝准备。
      */
-    private void launchInstaller(File apkFile, boolean install) {
+    private void launchInstaller(File apkFile, boolean asFile) {
         try {
             // 4.4 的 PackageInstaller intent-filter 只声明 file scheme，不认 content://，
             // 用 content:// 会直接 ActivityNotFoundException。targetSdk 18 也不会触发
@@ -806,20 +808,22 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
             // N+ 反过来禁止跨应用暴露 file://，才用 FilePathProvider 的 content://。
             Uri uri;
             if (Build.VERSION.SDK_INT >= 24) {
-                uri = FileActions.uriOf(apkFile);          // APK 在 exports，provider 能解析
+                // 打开时用不带类型的 content://：provider 会按「普通文件」回报类型，
+                // 接收方问起这是什么文件时不会又变回安装包。
+                uri = asFile ? FilePathProvider.plainUriFor(apkFile) : FileActions.uriOf(apkFile);
             } else {
                 // 传进来的已经是 worldReadable() 的产物，这里不能再拷一次
                 uri = Uri.fromFile(apkFile);
             }
             Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.setDataAndType(uri, asFile
+                    ? "application/octet-stream"
+                    : "application/vnd.android.package-archive");
             if (Build.VERSION.SDK_INT >= 24) {
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (install) {
-                startActivity(i);
-            } else {
+            if (asFile) {
                 // 选择框本身也要带上读权限：API 19~21 的选择框不会把权限透传给被选中的应用，
                 // 4.4 这条链路用的是 file:// 不受影响，这里只对新系统生效。
                 Intent chooser = Intent.createChooser(i, Strings.get(R.string.updateactivity_108));
@@ -827,12 +831,14 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                     chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 }
                 startActivity(chooser);
+            } else {
+                startActivity(i);
             }
-            LogUtil.i(TAG, "%s: %s", install ? "install" : "open", apkFile.getName());
+            LogUtil.i(TAG, "%s: %s", asFile ? "open-as-file" : "install", apkFile.getName());
         } catch (ActivityNotFoundException e) {
-            AcToast.showLong(this, Strings.get(install
-                    ? R.string.updateactivity_070
-                    : R.string.updateactivity_107));
+            AcToast.showLong(this, Strings.get(asFile
+                    ? R.string.updateactivity_107
+                    : R.string.updateactivity_070));
         } catch (Throwable t) {
             LogUtil.w(TAG, "launch failed: " + t.getMessage());
             AcToast.show(this, Strings.get(R.string.updateactivity_071));

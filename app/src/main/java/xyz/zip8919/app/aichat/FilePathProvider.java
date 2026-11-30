@@ -30,6 +30,8 @@ public class FilePathProvider extends ContentProvider {
 
     static final String SEG_EXPORTS = "exports";
     static final String SEG_ATTACHMENTS = "attachments";
+    /** 查询参数：带上它表示「按普通文件对待」，getType 返回 application/octet-stream。 */
+    static final String QUERY_PLAIN = "plain";
 
     static Uri uriFor(File file) {
         String parent = file.getParentFile() == null ? "" : file.getParentFile().getName();
@@ -39,6 +41,17 @@ public class FilePathProvider extends ContentProvider {
         if (SEG_ATTACHMENTS.equals(parent)) seg = SEG_ATTACHMENTS;
         return Uri.parse("content://" + BuildConfig.APPLICATION_ID + AUTHORITY_SUFFIX
                 + "/" + seg + "/" + Uri.encode(file.getName()));
+    }
+
+    /**
+     * 按「普通文件」暴露同一个文件：接收方查类型时拿到 application/octet-stream，
+     * 不会因为后缀是 .apk 又被当成安装包。更新页的「打开」用它，
+     * 这样系统打开方式列表里才会出现文件管理器、压缩工具这类应用。
+     */
+    static Uri plainUriFor(File file) {
+        return uriFor(file).buildUpon()
+                .appendQueryParameter(QUERY_PLAIN, "1")
+                .build();
     }
 
     @Override
@@ -81,6 +94,8 @@ public class FilePathProvider extends ContentProvider {
     @Override
     public String getType(Uri uri) {
         try {
+            // 带 plain 参数的 URI 是更新页「打开」用的：按普通文件回报，别再变回安装包类型
+            if (uri.getQueryParameter(QUERY_PLAIN) != null) return "application/octet-stream";
             return FileActions.mimeOf(resolve(uri).getName());
         } catch (FileNotFoundException e) {
             return "application/octet-stream";

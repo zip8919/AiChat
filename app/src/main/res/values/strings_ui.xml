@@ -2205,7 +2205,7 @@
     <string name="settingsactivity_075">改动系统提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改系统提示词。</string>
     <string name="updateactivity_105">可填 %1$s，默认 %2$d。同时测速的数量越大越快，老设备建议不超过 8。关闭并行测速后不会用到这个值。</string>
     <string name="updateactivity_106">请输入 %1$s 范围内的整数</string>
-    <string name="updateactivity_107">没有可以打开这个安装包的应用，请在文件管理器里手动打开</string>
+    <string name="updateactivity_107">没有可以打开这个文件的应用，请到文件管理器里查看</string>
     <string name="updateactivity_108">选择打开方式</string>
     <string name="storageactivity_088">缓存与中间文件共 %1$s，其中 %2$s 可以清理。\n\n包括拍照与裁剪的中间图、网页缓存、导入残留与写入中转。清理时会跳过正在使用的文件。</string>
     <string name="storageactivity_090">可用 %1$s · 共 %2$s</string>
