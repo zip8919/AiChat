@@ -1,11 +1,8 @@
 package xyz.zip8919.app.aichat;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -27,7 +24,6 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.json.JSONArray;
 
 /**
  * 只读的会话内容区：把一段对话按聊天页那套排版渲染出来，供别的页面回看历史。
@@ -441,9 +437,10 @@ final class ConversationReader {
      * 后面整体是 {@code encodeURIComponent} 过的原文（表格 HTML 里有换行和引号，
      * 位置太靠后，只有解码在前、切分在后才不会把 {@code #} 当锚点截掉）：
      * <ul>
-     *   <li>{@code math:<LaTeX>} —— 块级公式的源码，弹框可选中可复制</li>
+     *   <li>{@code url:<地址>} —— 正文链接，交给系统浏览器，不在只读页里换页</li>
      *   <li>{@code table:<表格 HTML>} —— 原样交给表格查看器</li>
-     *   <li>{@code image:<序号>|<图片数组 JSON>} —— 交给图片查看器</li>
+     *   <li>{@code image:<序号>|<图片数组 JSON>} —— 交给图片查看器（公式位图也走这里，
+     *       查看器按 {@code math} 标记决定是否给「源码」入口）</li>
      *   <li>{@code save:<语言>|<代码正文>} —— 走与聊天页同一个「另存为」流程</li>
      * </ul>
      *
@@ -464,7 +461,10 @@ final class ConversationReader {
         String kind = payload.substring(0, cut);
         String data = payload.substring(cut + 1);
         try {
-            if ("table".equals(kind)) {
+            if ("url".equals(kind)) {
+                // 正文里的链接：与聊天页同一个出口，交给系统浏览器。
+                openExternally(data);
+            } else if ("table".equals(kind)) {
                 viewer().showTable(data);
             } else if ("image".equals(kind)) {
                 int bar = data.indexOf('|');
@@ -476,15 +476,10 @@ final class ConversationReader {
                 } catch (NumberFormatException e) {
                     return;
                 }
-                // 公式图不在图片查看器里翻页：它是预渲染位图，和相邻的正文图片
-                // 混在一串里前后跳，翻到的多半是「上一段文字里的图」，很怪。
-                if (isMathImage(json, idx)) {
-                    showMathText(mathAltFrom(json, idx));
-                    return;
-                }
+                // 公式位图与普通图片走同一条路：交给图片查看器放大，
+                // 查看器自己按 math 标记决定要不要显示「源码」入口。
+                // 这里不再单独弹源码框——那是两套界面，用户点两处会得到两种结果。
                 viewer().showImage(idx, json);
-            } else if ("math".equals(kind)) {
-                showMathText(data);
             } else if ("save".equals(kind)) {
                 // 代码块「保存」：语言在第一个 | 之前，正文是之后全部。
                 // 正文里可能出现 |（位运算、管道、markdown 表格），所以只切第一刀。
@@ -504,82 +499,6 @@ final class ConversationReader {
     private ViewerController viewer() {
         if (viewer == null) viewer = new ViewerController(activity);
         return viewer;
-    }
-
-    /**
-     * 公式放大：位图在窄屏上糊成一团，放大后更有用的是它的 LaTeX 原文——
-     * 能看清每一层上下标，也能长按抄走。
-     */
-    private void showMathText(String latex) {
-        if (latex == null || latex.trim().length() == 0) return;
-        if (isGone()) return;
-
-        LinearLayout panel = new LinearLayout(activity);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(activity, 16);
-        panel.setPadding(pad, pad, pad, pad);
-
-        ScrollView sc = new ScrollView(activity);
-        TextView tv = new TextView(activity);
-        tv.setText(latex);
-        tv.setTextSize(15);
-        // 公式源码是等宽的上下标堆叠，等宽字体比比例字体好认
-        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
-        tv.setTextIsSelectable(true);
-        tv.setTextColor(ThemeTokens.get(activity, ThemeTokens.AC_TEXT));
-        tv.setTag(R.id.ac_token_tag, ThemeTokens.AC_TEXT);
-        sc.addView(tv);
-        panel.addView(sc, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        final AlertDialog dlg = AcDialog.builder(activity)
-                .setTitle(Strings.get(R.string.conversationmanageractivity_062))
-                .setView(panel)
-                .setPositiveButton(Strings.get(R.string.conversationmanageractivity_063), null)
-                .setNegativeButton(Strings.get(R.string.conversationmanageractivity_064),
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) {
-                                copyText(tv.getText().toString());
-                            }
-                        })
-                .create();
-        dlg.show();
-    }
-
-    /** 复制到剪贴板。4.4 上剪贴板是系统服务，取不到就静默算了。 */
-    private void copyText(String text) {
-        try {
-            Object svc = activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (svc instanceof android.content.ClipboardManager) {
-                ((android.content.ClipboardManager) svc)
-                        .setPrimaryClip(ClipData.newPlainText("latex", text));
-                AcToast.show(activity, Strings.get(R.string.conversationmanageractivity_065));
-            }
-        } catch (Throwable t) {
-            LogUtil.w(TAG, "copy failed: %s", t.getMessage());
-        }
-    }
-
-    /** 只读页图片数组里第 idx 项是不是公式位图（{@code math:true} 由页面打上）。 */
-    private static boolean isMathImage(String json, int idx) {
-        try {
-            JSONArray arr = new JSONArray(json);
-            if (idx < 0 || idx >= arr.length()) return false;
-            return arr.getJSONObject(idx).optBoolean("math", false);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 取公式位图上的 LaTeX 原文；数组坏了就返回空串。 */
-    private static String mathAltFrom(String json, int idx) {
-        try {
-            JSONArray arr = new JSONArray(json);
-            if (idx < 0 || idx >= arr.length()) return "";
-            return arr.getJSONObject(idx).optString("alt", "");
-        } catch (Throwable t) {
-            return "";
-        }
     }
 
     /** 拆掉当前正文 WebView：先停止加载再摘父、destroy，一步都不能省。 */

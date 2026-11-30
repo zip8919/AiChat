@@ -2948,28 +2948,29 @@ final class RendererAssets {
             "if(pending)return;pending=true;" +
             "setTimeout(function(){pending=false;try{addCopy();}catch(e){}},120);}" +
             "document.addEventListener('click',function(e){" +
-            "var t=e.target,imgEl=null,tableEl=null,mathEl=null,isBtn=false;" +
+            "var t=e.target,imgEl=null,tableEl=null,linkEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
             "var tag=t.tagName.toUpperCase();" +
             "if(tag==='BUTTON')isBtn=true;" +
-            "if(!mathEl&&(''+t.className).indexOf('math-block')>=0)mathEl=t;" +
             "if(!imgEl&&(tag==='IMG'||tag==='SVG'))imgEl=t;" +
             "if(!tableEl&&tag==='TABLE')tableEl=t;" +
+            // 块级公式整行居中，图只占中间一小块，两侧留白也算这一块的一部分。
+            // 点在留白上找不到 img，会让人以为「这块点不动」，所以往上找时
+            // 碰到 .math-block 就把里面的位图当目标。
+            "if(!imgEl&&(''+t.className).indexOf('math-block')>=0){" +
+            "var mi=t.querySelector('img');if(mi)imgEl=mi;}" +
+            // 链接优先于图片：链接里包一张图时，用户点的是链接而不是图。
+            // 页内锚点（#xxx）不拦：那是本页目录跳转，拦了反而点了没反应。
+            "if(!imgEl&&!linkEl&&tag==='A'){" +
+            "var hr=t.getAttribute('href')||'';" +
+            "if(hr&&hr.charAt(0)!=='#')linkEl=t;}" +
             "t=t.parentElement;}" +
             "if(isBtn)return;" +
-            // 公式块：整块可点，展示 LaTeX 原文
-            "if(mathEl){" +
+            // 链接交给宿主判断能不能打开（与聊天页同一个出口），
+            // 不在只读页里换页：这里是看历史，点走一段就回不来了。
+            "if(linkEl){" +
             "e.preventDefault();e.stopPropagation();" +
-            "var im=mathEl.querySelector('img'),alt='';" +
-            "if(im)alt=im.getAttribute('alt')||'';else alt=(mathEl.textContent||'')" +
-            // 这里的正则只用 [\\t\\n ] 这组字面字符，不写 \\s / \\x：JS 侧语义一样，
-            // 但反斜杠在 Java 字符串里要写两遍，写漏一次就变成非法转义，编译期才报。
-            ".replace(/^[\\t\\n ]+|[\\t\\n ]+$/g,'');" +
-            // 行内公式卡片式布局下，公式位图外面还包着一层 <p class="math-block">，
-            // 这一层在内容下面还挂着渲染失败时的「源码 + 错误」行。若整块取
-            // textContent，用户点开看到的会是一段 LaTeX 后面追着报错信息。
-            // 有 img 就只认 alt，没有 img 才退回取文字。
-            "if(alt)toView('math:'+alt);return false;}" +
+            "toView('url:'+linkEl.getAttribute('href'));return false;}" +
             "if(tableEl&&!imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
             "var wrap=tableEl.parentElement;" +
@@ -2983,8 +2984,12 @@ final class RendererAssets {
             "var all=[],items=document.querySelectorAll('.msg img, .msg svg'),ci=-1;" +
             "for(var i=0;i<items.length;i++){" +
             "var itag=items[i].tagName.toUpperCase();" +
-            "var inMath=items[i].parentNode&&(''+items[i].parentNode.className)" +
-            ".indexOf('math-block')>=0;" +
+            // 与聊天页同一口径认公式位图：行内是 img.math-inline，块级外面套 .math-block。
+            // 这个标记决定查看器要不要给「源码」入口，两边不一致会出现
+            // 「同一张图在聊天页能看源码、在查看页看不到」。
+            "var pn=items[i].parentNode||null;" +
+            "var inMath=(''+items[i].className).indexOf('math-inline')>=0||" +
+            "(pn&&(''+pn.className).indexOf('math-block')>=0);" +
             "if(items[i]===imgEl)ci=all.length;" +
             "if(itag==='IMG'){" +
             "all.push({src:items[i].src,alt:items[i].alt||'',type:'raster',math:inMath});" +
