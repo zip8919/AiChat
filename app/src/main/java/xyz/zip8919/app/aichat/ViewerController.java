@@ -91,7 +91,11 @@ final class ViewerController {
     // 四类查看器共用一个提示条：构建 HTML（后台线程跑 Markdown / 高亮）与 WebView
     // 首次渲染之间有几秒空白，不看提示用户会以为没点上。每个 dialog 各持一份引用，
     // 关闭时随 dialog 一起丢弃，不跨实例复用。
-    private TextView imageLoading, tableLoading, codeLoading, docLoading;
+    //
+    // 类型是 View 而不是 TextView：布局里 viewer_loading 是「转圈 + 文字」的
+    // LinearLayout 容器。按 TextView 接收会在 findViewById 处抛 ClassCastException，
+    // 结果是图片预览弹「查看图片失败」、表格/代码/附件预览直接闪退。
+    private View imageLoading, tableLoading, codeLoading, docLoading;
     /** 首次加载完成后，旋转等重载不再重复弹提示。 */
     private boolean imageShownOnce, tableShownOnce, codeShownOnce, docShownOnce;
 
@@ -144,16 +148,15 @@ final class ViewerController {
         imageList = images;
         imageIndex = index;
         imageRotation = 0;
-        // 默认背景：SVG 多为透明底深色线条，用白底；位图用黑底。用户手动选过色后
-        // （ViewerBg 持久化）一律用那个色，旋转/重载/重开都不再回退到这里的默认。
+        // 默认背景：SVG 多为透明底深色线条，用白底；位图用黑底；公式位图用正文底色。
+        // 用户手动选过色后（ViewerBg 持久化）一律用那个色，旋转/重载/重开都不再回退。
         ImageInfo first = images.get(index);
-        bgColor = ViewerBg.effective(activity,
-                "svg".equals(first.type) ? 0xFFFFFFFF : 0xFF000000);
+        bgColor = ViewerBg.effective(activity, defaultViewerBg(first));
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         imageWebView = (WebView) view.findViewById(R.id.viewer_webview);
         imageCounter = (TextView) view.findViewById(R.id.viewer_counter);
-        imageLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        imageLoading = view.findViewById(R.id.viewer_loading);
         imageShownOnce = false;
         imagePrev = (Button) view.findViewById(R.id.viewer_prev);
         imageNext = (Button) view.findViewById(R.id.viewer_next);
@@ -259,12 +262,47 @@ final class ViewerController {
         });
     }
 
+    /**
+     * 图片查看器的默认底色。
+     *
+     * <p>公式位图是透明底、字色随主题（浅色主题接近黑，深色主题接近白），
+     * 原先按位图统一给黑底，浅色主题下就是黑字落在黑底上——点开只看得到一整块黑，
+     * 用户会以为图片没加载出来。这里给公式用正文底色，与聊天页里看到的一致。
+     */
+    private int defaultViewerBg(ImageInfo info) {
+        if (info != null && info.math) {
+            try {
+                AppearanceManager am = AppearanceManager.getInstance();
+                if (am != null) {
+                    boolean dark = am.isDark();
+                    // 强制不透明：导出 JPEG 要拿它铺底，半透明会出黑块
+                    return am.getEffectiveColor(ThemeTokens.AC_SURFACE, dark) | 0xFF000000;
+                }
+            } catch (Throwable ignored) {
+            }
+            return 0xFFFFFFFF;
+        }
+        return info != null && "svg".equals(info.type) ? 0xFFFFFFFF : 0xFF000000;
+    }
+
     private void loadCurrentImage() {
         if (imageList == null || imageCounter == null || imageWebView == null) return;
 
         ImageInfo info = imageList.get(imageIndex);
         LogUtil.d(TAG, "loadCurrentImage: idx=%d/%d type=%s src=%s",
                 imageIndex, imageList.size(), info.type, LogUtil.preview(info.src, 120));
+        // 未手动选过背景时逐张取默认色：从照片翻到公式（或反过来）不能沿用上一张的
+        // 黑底/白底，否则公式在浅色主题下又变成黑字黑底。
+        if (ViewerBg.get(activity) == ViewerBg.UNSET) {
+            int want = defaultViewerBg(info);
+            if (want != bgColor) {
+                bgColor = want;
+                if (imageDialog != null && imageDialog.getWindow() != null) {
+                    imageDialog.getWindow().setBackgroundDrawable(new ColorDrawable(want));
+                }
+                if (imageWebView != null) imageWebView.setBackgroundColor(want);
+            }
+        }
         boolean firstLoad = !imageShownOnce;
         imageShownOnce = true;
         if (firstLoad) pulseLoading(imageLoading);
@@ -431,7 +469,7 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         tableWebView = (WebView) view.findViewById(R.id.viewer_webview);
-        tableLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        tableLoading = view.findViewById(R.id.viewer_loading);
         tableShownOnce = false;
 
         // 隐藏图片专有控件
@@ -587,7 +625,7 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         codeWebView = (WebView) view.findViewById(R.id.viewer_webview);
-        codeLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        codeLoading = view.findViewById(R.id.viewer_loading);
         codeShownOnce = false;
 
         view.findViewById(R.id.viewer_prev).setVisibility(View.GONE);
@@ -847,7 +885,7 @@ final class ViewerController {
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         docWebView = (WebView) view.findViewById(R.id.viewer_webview);
-        docLoading = (TextView) view.findViewById(R.id.viewer_loading);
+        docLoading = view.findViewById(R.id.viewer_loading);
         docShownOnce = false;
         docPreviewBtn = (Button) view.findViewById(R.id.viewer_preview);
         TextView title = (TextView) view.findViewById(R.id.viewer_title);
@@ -1057,7 +1095,7 @@ final class ViewerController {
      * <p>不复用 {@link AcToast}：Toast 由系统排队、最长 3.5 秒自行消失，而构建何时结束
      * 无法预知；API 19 上 Toast 还容易落到全屏 dialog 窗口后面。
      */
-    private void pulseLoading(TextView tv) {
+    private void pulseLoading(View tv) {
         if (tv == null) return;
         tv.animate().cancel();
         tv.setAlpha(1f);
@@ -1071,7 +1109,7 @@ final class ViewerController {
      * 页面渲染完成后收起提示条。API 18 没有 {@code onPageCommitVisible}，
      * 统一用每次加载都会回调的 {@code onPageFinished}。
      */
-    private void bindLoadingDismiss(WebView wv, final TextView tv) {
+    private void bindLoadingDismiss(WebView wv, final View tv) {
         if (wv == null) return;
         wv.setWebViewClient(new WebViewClient() {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -1085,7 +1123,7 @@ final class ViewerController {
     }
 
     /** 淡出后置 GONE；同一预览里再次旋转 / 切换时若又需要提示，{@link #pulseLoading} 会恢复。 */
-    private void hideLoading(final TextView tv) {
+    private void hideLoading(final View tv) {
         if (tv == null || tv.getVisibility() != View.VISIBLE) return;
         // 取消上一次未走完的淡出：否则先后两次加载的回调会把提示提前藏掉
         tv.animate().cancel();
