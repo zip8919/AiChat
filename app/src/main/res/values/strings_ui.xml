@@ -483,7 +483,7 @@
     <string name="fullscreeninputactivity_005">取消</string>
     <string name="fullscreeninputactivity_006">%1$d 字 · ~%2$s tokens</string>
     <string name="fullscreeninputactivity_007">%1$d 字 · ~%2$s tokens</string>
-    <string name="helptext_025">使用说明\n\n第一次打开\n1. 到「设置 → 模型配置」选一个服务商，填入 API Key；也可以新增自己的 OpenAI 兼容服务。\n2. 填完点「测试」，显示连通再返回主界面。没有可用的模型时，发送会失败。\n3. 联网搜索需要另外填 Tavily 密钥，或在搜索设置里改用它家的 DeepSeek 服务。\n\n日常使用\n1. 在下方输入框写问题，点右侧纸飞机发送；生成过程中点方块可以停下。\n2. 输入框有内容时，右边会出现全屏输入按钮，长问题在大屏里写更顺手。\n3. 输入框左侧的 + 可以附加文本文件、图片（相册、拍照、图片链接），选图和拍照会先进裁剪页，只截需要的部分。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」，图片才会随问题一起发给模型；没勾选时图片只在本机查看。\n5. 点消息下方的附件卡片可以打开文件：代码带高亮，HTML、SVG、Markdown 可切到预览，JS 可以运行，图片直接进查看器。\n6. 联网搜索支持搜图，结果以缩略图排开，点开可看大图；模型支持多模态时会直接读到这些图片。\n7. 长按任意消息可复制、选择文本、修改、删除、重试、回溯到此处或创建分支。\n8. 顶栏「历史」管理会话，可重命名、批量删除；长按「历史」进入小工具；顶栏「扫描」用设备自带的取词功能读取原文。\n\n几个小技巧\n1. 一条回复还没写完就想补一句，直接发送会排进队列，回复结束后自动发出；点队列条可以调整顺序、插队或移除。\n2. 在「设置 → 系统提示词」里写一次自己的要求（语气、专业程度、要不要列步骤），之后所有对话都按这个来。\n3. 老设备觉得卡，关闭「实时渲染」，并减少单轮搜索次数。\n4. 想让模型知道现在几点，直接问它，不用改提示词。\n5. 「设置 → 存储」能看清各类占用，并能一键清理缓存与残留文件。\n6. 升级到「关于 → 检查更新」，会按机型自动选包并测速下载。</string>
+    <string name="helptext_025">使用说明\n\n第一次打开\n1. 到「设置 → 模型配置」选一个服务商，填入 API Key；也可以新增自己的 OpenAI 兼容服务。\n2. 填完点「测试」，显示连通再返回主界面。没有可用的模型时，发送会失败。\n3. 联网搜索需要另外填 Tavily 密钥，或在搜索设置里改用它家的 DeepSeek 服务。\n\n日常使用\n1. 在下方输入框写问题，点右侧纸飞机发送；生成过程中点方块可以停下。\n2. 输入框有内容时，右边会出现全屏输入按钮，长问题在大屏里写更顺手。\n3. 输入框左侧的 + 可以附加文本文件、图片（相册、拍照、图片链接），选图和拍照会先进裁剪页，只截需要的部分。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」，图片才会随问题一起发给模型；没勾选时图片只在本机查看。\n5. 点消息下方的附件卡片可以打开文件：代码带高亮，HTML、SVG、Markdown 可切到预览，JS 可以运行，图片直接进查看器。\n6. 联网搜索支持搜图，结果以缩略图排开，点开可看大图；模型支持多模态时会直接读到这些图片。\n7. 长按任意消息可复制、选择文本、修改、删除、重试、从这里重新开始或复制为新对话。\n8. 顶栏「历史」管理会话，可重命名、批量删除；长按「历史」进入小工具；顶栏「扫描」用设备自带的取词功能读取原文。\n\n几个小技巧\n1. 一条回复还没写完就想补一句，直接发送会排进队列，回复结束后自动发出；点队列条可以调整顺序、插队或移除。\n2. 在「设置 → 系统提示词」里写一次自己的要求（语气、专业程度、要不要列步骤），之后所有对话都按这个来。\n3. 老设备觉得卡，关闭「实时渲染」，并减少单轮搜索次数。\n4. 想让模型知道现在几点，直接问它，不用改提示词。\n5. 「设置 → 存储」能看清各类占用，并能一键清理缓存与残留文件。\n6. 升级到「关于 → 检查更新」，会按机型自动选包并测速下载。</string>
     <string name="helptext_026">免责声明\n\n一、用途限定\n本应用为个人学习与技术研究而编写，非商业产品，不提供任何形式的收费服务或技术支持的承诺。请勿将本应用用于商业经营、违法活动，或任何可能损害他人合法权益、违反所在地法律法规与平台规则的用途。\n\n二、与内容相关的风险\n模型回答、联网搜索结果与图片均由第三方服务生成或提供，可能不准确、过时或不完整，不构成专业建议。涉及医疗、法律、金融、安全等事项，请以具备资质的专业意见为准。搜索内容与图片的版权归原作者所有，引用或传播前请自行取得授权。\n\n三、与设备相关的风险\n应用会读取设备自带的取词、文件选择等系统能力，并可在你授权后发起网络请求。因使用上述功能导致的设备异常、系统软件被限制或停用、保修失效、数据丢失，均由使用者自行承担。应用为兼容较老的系统版本，默认不校验 HTTPS 证书与主机名，请勿在不可信网络中使用。\n\n四、数据与密钥\n你填写的 API Key 由本人提供并保存于本机，由此产生的费用与账号风险由本人承担。对话与附件只保存在本机；附件与图片会随请求发送给你所选用的模型服务商，请勿附加隐私或敏感内容。卸载应用会一并删除本地数据，请自行备份。\n\n五、免责与终止\n在法律允许的最大范围内，作者不对使用或无法使用本应用所产生的任何直接或间接损失承担责任，包括但不限于数据损坏、财产损失、收益损失与第三方索赔。你可能获得的救济仅限于停止使用并卸载本应用。使用本应用即表示你已阅读、理解并接受以上全部内容；如不同意，请立即停止使用并卸载。作者有权随时修改本声明，修改后继续使用视为接受修改。</string>
     <string name="jsrunneractivity_001">渲染结果 · ▶ 加载中</string>
     <string name="jsrunneractivity_002">输出 · ▶ 正在执行</string>
@@ -609,8 +609,8 @@
     <string name="mainactivity_105">修改</string>
     <string name="mainactivity_106">删除</string>
     <string name="mainactivity_107">重试</string>
-    <string name="mainactivity_108">回溯到此处</string>
-    <string name="mainactivity_109">创建分支</string>
+    <string name="mainactivity_108">从这里重新开始</string>
+    <string name="mainactivity_109">复制为新对话</string>
     <string name="mainactivity_110">操作消息</string>
     <string name="mainactivity_111">该消息已变化，操作已取消</string>
     <string name="mainactivity_112">取消</string>
@@ -653,14 +653,14 @@
     <string name="mainactivity_151">取消</string>
     <string name="mainactivity_152">未选择模型</string>
     <string name="mainactivity_153">未选择模型</string>
-    <string name="mainactivity_154">回溯</string>
+    <string name="mainactivity_154">从这里重新开始</string>
     <string name="mainactivity_155">已在最新位置</string>
     <string name="mainactivity_156">将删除本条之后共 %1$s 条消息（保留本条），确定？</string>
-    <string name="mainactivity_158">已回溯</string>
-    <string name="mainactivity_159">将前 %1$s 条消息复制到新对话分支，确定？</string>
+    <string name="mainactivity_158">已回到这里</string>
+    <string name="mainactivity_159">将前 %1$s 条消息复制到新对话，确定？</string>
     <string name="mainactivity_161">没有可复制的消息</string>
-    <string name="mainactivity_162">-分支</string>
-    <string name="mainactivity_163">已创建分支：%1$s</string>
+    <string name="mainactivity_162">-副本</string>
+    <string name="mainactivity_163">已复制为新对话：%1$s</string>
     <string name="mainactivity_164">确认</string>
     <string name="mainactivity_165">确定</string>
     <string name="mainactivity_166">取消</string>
@@ -692,8 +692,6 @@
     <string name="messagehtmlrenderer_022">\');event.stopPropagation();return false;\"&gt;重新回复&lt;/button&gt;</string>
     <string name="messagehtmlrenderer_023">请求未完成</string>
     <string name="messagehtmlrenderer_024">请求未完成</string>
-    <string name="messagehtmlrenderer_025">\" onclick=\"toggleThinking(event,this)\"&gt;── 展开思考（</string>
-    <string name="messagehtmlrenderer_026">\" onclick=\"toggleThinking(event,this)\"&gt;── 展开思考（</string>
     <string name="messagehtmlrenderer_027">&lt;div class=\"tool-card\"&gt;&lt;div class=\"tool-card-head\"&gt;工具结果&lt;/div&gt;</string>
     <string name="messagehtmlrenderer_028">&lt;div class=\"tool-error\"&gt;结果格式异常，无法显示（</string>
     <string name="messagehtmlrenderer_029">" 字符）&lt;/div&gt;&lt;/div&gt;"</string>
@@ -1831,7 +1829,7 @@
     <string name="viewerexport_019">原图直出（无背景）</string>
     <string name="viewerexport_020">已裁掉周围背景</string>
     <string name="viewerexport_021">当前可见区域</string>
-    <string name="viewerexport_028">长内容在新版系统上只导出当前可见区域。</string>
+    <string name="viewerexport_028">长内容在部分系统上只导出当前可见区域。</string>
     <string name="viewerexport_029">重命名</string>
     <string name="viewerexport_030">只填文件名即可，扩展名 %1$s 会自动保留。</string>
     <string name="viewerexport_032">确定</string>
@@ -2180,8 +2178,8 @@
     <string name="renderer_006">运行</string>
     <string name="renderer_007">预览</string>
     <string name="renderer_008">── 折叠思考 ──</string>
-    <string name="renderer_022">── 折叠思考（</string>
-    <string name="renderer_009">── 展开思考（</string>
+    <string name="renderer_022">── 折叠思考（{n} tokens）──</string>
+    <string name="renderer_009">── 展开思考（{n} tokens）──</string>
     <string name="renderer_010">（点击展开）</string>
     <string name="renderer_011">收起更早的 {n} 条</string>
     <string name="renderer_012">更早的 {n} 条工具记录 · 点开</string>
@@ -2193,7 +2191,7 @@
     <string name="renderer_018">HTTP 429：请求过于频繁（服务端未返回具体原因）</string>
     <string name="renderer_019">正在重试…</string>
     <string name="renderer_020">直接显示</string>
-    <string name="renderer_021">思考中…）──</string>
+    <string name="renderer_021">── 展开思考（思考中…）──</string>
     <string name="settingsactivity_071">货币：</string>
     <string name="settingsactivity_072">总余额：</string>
     <string name="settingsactivity_073">充值余额：</string>
@@ -2281,6 +2279,7 @@
     <string name="feedbackdetailactivity_029">作者 %1$s</string>
     <string name="mainactivity_181">直接显示完整回答</string>
     <string name="mainactivity_182">直接显示</string>
+    <string name="mainactivity_183">读到这里，就可以点「同意并继续」。</string>
     <string name="offline_banner_text">当前无网络连接，无法发送消息</string>
     <string name="offline_banner_action">去设置</string>
     <string name="offline_toast">网络已断开，请检查 WiFi 或热点连接</string>

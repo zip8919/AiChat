@@ -855,12 +855,14 @@ final class RendererAssets {
             "if(ef>tokN){tokN=ef;t.setAttribute('data-tok',''+ef);}}}" +
             // 展开着的块也带上数字：只写「折叠思考」的话，用户在生成期间
             // 展开看内容，反而看不到这段已经花了多少 token。
+            // 文案整条放在资源里，用 {n} 占位替换数字；不再把「（」与「）──」
+            // 各拆一段拼回去，否则改一条资源就会出现半截括号。
             "var wantTxt=open?(tokN>0" +
-            "?('@@L_FOLD_N@@'+window.fmtTok(tokN)+' tokens）──')" +
+            "?('@@L_FOLD_N@@'.replace('{n}',window.fmtTok(tokN)))" +
             ":'@@L_FOLD@@')" +
             ":(tokN>0" +
-            "?('@@L_EXPAND@@'+window.fmtTok(tokN)+' tokens）──')" +
-            ":'@@L_EXPAND@@@@L_THINKING@@');" +
+            "?('@@L_EXPAND@@'.replace('{n}',window.fmtTok(tokN)))" +
+            ":'@@L_THINKING@@');" +
             "var txtChanged=(t.textContent!==wantTxt);" +
             "if(txtChanged)t.textContent=wantTxt;" +
             "if(dispChanged||txtChanged){" +
@@ -1017,14 +1019,14 @@ final class RendererAssets {
             // 展开后折叠条写「折叠思考」；已经估出数字的块把数字带上，
             // 与收起时那条「展开思考（N tokens）」保持同一个口径。
             "if(open){var tf=parseInt(btn.getAttribute('data-tok'),10);" +
-            "btn.textContent=(tf>0)?('@@L_FOLD_N@@'+window.fmtTok(tf)+' tokens）──')" +
+            "btn.textContent=(tf>0)?('@@L_FOLD_N@@'.replace('{n}',window.fmtTok(tf)))" +
             ":'@@L_FOLD@@';}" +
             "else{" +
             // 数值取渲染时写进 data-tok 的源码估算值。data-tok=0 表示思考还在输出
             // （还没有可信的最终数字），这时显示「思考中…」而不是拿正文长度瞎估一个数。
             "var t=parseInt(btn.getAttribute('data-tok'),10);" +
-            "btn.textContent=(t>0)?('@@L_EXPAND@@'+window.fmtTok(t)+' tokens）──')" +
-            ":'@@L_EXPAND@@@@L_THINKING@@';}" +
+            "btn.textContent=(t>0)?('@@L_EXPAND@@'.replace('{n}',window.fmtTok(t)))" +
+            ":'@@L_THINKING@@';}" +
             "if(k)window.__thinkOpen[k]=open;" +
             // 记录戳上当前轮次：applyThinkingStates 靠它区分「本轮用户点的」
             // 与「上一轮遗留的」，避免同一轮内的重建把这条记录当残留删掉。

@@ -941,15 +941,12 @@ public class MessageHtmlRenderer {
                         // 用户手指按着的那个节点在下一帧已经不存在——表现就是
                         // 「思考内容闪一下/整段不显示」「点折叠按钮没反应」。
                         // 改成常量后，差分只会落在思考正文的末尾，块本身原地不动。
-                        // 注意：这里**不能**先把标签闭合再拼 onclick。
-                        // messagehtmlrenderer_025 自带结尾的引号 + onclick 属性：
-                        //   " onclick="toggleThinking(event,this)">── 展开思考（
-                        // 上一版在前面多写了一个 ">"，标签提前闭合，onclick 连同
-                        // 引号一起变成 div 的文本 —— 流式期间折叠条根本没有点击处理，
-                        // 用户点它毫无反应（日志里一条 click 都没有），
-                        // 思考一闭合、重建出带 onclick 的节点才又能点。
+                        // 标签文字用完整的一条资源，不再把「展开思考（」与
+                        // 「思考中…）──」两段拼起来：拼句时括号与结尾各在一处，
+                        // 改其中一条就会出现半截括号。
+                        // onclick 属性在这里显式写出；文字本身不含任何 DOM 片段。
                         .append("<div class=\"thinking-toggle\" data-tok=\"0\"")
-                        .append(Strings.get(R.string.messagehtmlrenderer_025))
+                        .append(" onclick=\"toggleThinking(event,this)\">")
                         .append(Strings.get(R.string.renderer_021))
                         .append("</div>")
                         // live 块不要内联 display:none：展开与否由页面按状态决定，
@@ -970,8 +967,10 @@ public class MessageHtmlRenderer {
                 html.append("<div class=\"thinking-wrap\" data-think-key=\"")
                     .append(thinkingKey(blocks - 1)).append("\" data-think-live=\"0\">")
                     .append("<div class=\"thinking-toggle\" data-tok=\"").append(thinkTok)
-                    .append(Strings.get(R.string.messagehtmlrenderer_026))
-                    .append(formatTokens(thinkTok)).append(" tokens）──</div>")
+                    .append("\" onclick=\"toggleThinking(event,this)\">")
+                    .append(Strings.get(R.string.renderer_009)
+                            .replace("{n}", formatTokens(thinkTok)))
+                    .append("</div>")
                     .append("<div class=\"thinking-block\" style=\"display:none\">")
                     .append(MarkdownPipeline.render(thinking, ctx))
                     .append("</div></div>");

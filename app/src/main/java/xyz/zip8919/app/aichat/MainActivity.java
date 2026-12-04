@@ -34,6 +34,7 @@ import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -611,11 +612,15 @@ public class MainActivity extends ThemedActivity {
     /**
      * 首次启动的使用说明与免责声明。不可取消：必须明确选择「同意」或「退出」，
      * 避免用户随手点外部区域关掉后，后续再也没机会看到这段声明。
+     *
+     * <p>正文很长，小屏上要翻好几屏。同意按钮在滚到正文末尾之前保持禁用，
+     * 正文末尾那一行就是「读到这里就可以点了」——按钮的禁用状态由用户自己能看见的
+     * 事实决定，而不是靠一句「请阅读」的叮嘱。内容一屏放得下时直接可用。
      */
     private void showFirstLaunchDialog() {
-        // 文案与「关于 → 使用说明」共用一份，避免两处漂移
-        String msg = HelpText.full();
-        AcDialog.builder(this)
+        // 文案与「关于 → 使用说明」共用一份，避免两处漂移；末行只属于首启
+        String msg = HelpText.full() + "\n\n" + Strings.get(R.string.mainactivity_183);
+        AlertDialog d = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.mainactivity_003))
                 .setMessage(msg)
                 .setCancelable(false)
@@ -632,7 +637,69 @@ public class MainActivity extends ThemedActivity {
                         finish();
                     }
                 })
-                .show();
+                .create();
+        // 用 create() + 自己的 onShow：AcDialog.onShow 会保留它自己的配色回调
+        AcDialog.onShow(d, new DialogInterface.OnShowListener() {
+            public void onShow(DialogInterface dialog) {
+                gateConsentUntilRead((AlertDialog) dialog);
+            }
+        });
+        d.show();
+    }
+
+    /**
+     * 正文滚到末尾前禁用「同意并继续」。
+     *
+     * <p>取的是 AlertDialog 自己的消息滚动容器，不另建布局：自建 View 拿不到
+     * 对话框主题的底色，深色外观下还要再补一套配色。
+     * 4.4 上是 ScrollView，新系统上是 NestedScrollView，按类名后缀找最近的祖先，
+     * 两种都能用；拿不到容器时直接放行，宁可漏挡也不能把用户锁在首启弹窗里。
+     */
+    private void gateConsentUntilRead(final AlertDialog d) {
+        final Button agree = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        final TextView message = (TextView) d.findViewById(android.R.id.message);
+        if (agree == null || message == null) return;
+        View scroller = null;
+        View node = message;
+        for (int i = 0; i < 4 && node != null; i++) {
+            android.view.ViewParent p = node.getParent();
+            if (!(p instanceof View)) break;
+            node = (View) p;
+            if (node.getClass().getName().endsWith("ScrollView")) {
+                scroller = node;
+                break;
+            }
+        }
+        if (scroller == null) return;
+        final View scroll = scroller;
+        agree.setEnabled(false);
+        final int[] tries = {0};
+        final Runnable check = new Runnable() {
+            public void run() {
+                if (agree.isEnabled()) return;
+                View child = ((android.view.ViewGroup) scroll).getChildCount() > 0
+                        ? ((android.view.ViewGroup) scroll).getChildAt(0) : null;
+                int contentH = child == null ? 0 : child.getHeight();
+                int viewH = scroll.getHeight();
+                // 还没量出高度：等下一帧再看，别把「0 高」当成「一屏放得下」
+                if (contentH <= 0 || viewH <= 0) {
+                    if (tries[0]++ < 20) scroll.postDelayed(this, 100);
+                    return;
+                }
+                int range = contentH - viewH;
+                // range<=0：内容一屏放得下，全部可见即可同意
+                if (range <= 0 || scroll.getScrollY() >= range - 4) {
+                    agree.setEnabled(true);
+                }
+            }
+        };
+        scroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            public void onScrollChanged() {
+                check.run();
+            }
+        });
+        // 布局完成前高度还是 0，先挂一帧再判；仍未量好时由 check 自己续帧
+        scroll.post(check);
     }
 
     @Override
