@@ -1,1 +1,75 @@
-IyDnlYzpnaLmlofmoYjorr7orqHliqnmiYvvvIhVWCBXcml0ZXLvvIkKClNraWxsIElE77yaYHV4LXdyaXRlcmAg772cIOeJiOacrO+8mjIuMwoK55WM6Z2i5paH5qGI6K6+6K6h5Yqp5omL6K6pIEFJIOS7pSBVWCBXcml0ZXIg55qE6Lqr5Lu95YaZ5ZKM5a6h55WM6Z2i5paH5qGI44CC5a6D5LiN5piv55u05o6l5pS55Y+l5a2Q77yM6ICM5piv5YWI5a6a562W55Wl77yM5YaN5Yaz5a6a5q+P5LiA5bGP6K+l5Ye6546w5ZOq5Lqb5L+h5oGv77yM5pyA5ZCO5omN5YaZ5ZKM5a6h44CC5a6D5Li76KaB6ZKI5a+5IEFJIOeUn+aIkOeahOeVjOmdou+8iHZpYmUgY29kaW5nIOeahOS6p+eJqe+8iemHjOW4uOingeeahOaWh+ahiOmXrumimOOAggoKIyMg5a6D5oCO5LmI5bel5L2cCgoxLiAqKuWumuetlueVpSoq77ya5LiA5Y+l6K+d5a6a5L2N44CB55So5oi35LiJ6Zeu77yI5oeC5LuA5LmI44CB5Zyo5LuA5LmI5oOF5aKD55So44CB5p2l5Yeg5qyh77yJ44CB6K+t5rCU6KGo44CB5a+56LGh5ZKM5Yqo5L2c6K+N6KGo44CCCjIuICoq6YCQ5bGP5o6S5L+h5oGvKirvvJrmr4/kuIDlsY/lj6rlgZrkuIDku7bkuovvvJvlgJnpgInkv6Hmga/liIbmiJDluLjpqbvjgIHmjInpnIDjgIHkuqTnu5nmjqfku7bjgIHkuI3lsZXnpLrlm5vmoaPjgIIKMy4gKirlhpkqKu+8muiDveeUqOaOp+S7tuivtOeahOS4jeeUqOWPpeWtkOivtO+8m+aMiemSruaYr+OAjOWKqOivje+8i+WvueixoeOAjeOAggo0LiAqKuWuoSoq77ya5oyJ5bGP5YGa5YeP5rOV44CB6YCQ5Y+l5Zub6Zeu44CB5p+lIEFJIOWRs+WSjOWuueWZqOOAgemZjOeUn+S6uumAmuivu+OAggoKIyMg5a6D5qOA5p+l5LuA5LmICgp8IOWIhuexuyB8IOmXrumimCB8IOS+i+WtkCB8CnwgLS0tIHwgLS0tIHwgLS0tIHwKfCDor7TlpJrkuoYgfCDml4Hnmb0gfCDjgIzov5nph4zmmK/ovpPlhaXmoYbvvIzkuI3nlKjnnIvor7TmmI7vvIznm7TmjqXovpPlhaXljbPlj6/jgI0gfAp8IOivtOWkmuS6hiB8IOiHquWkuCB8IOOAjOKcqCDlvLrlpKfnmoTmmbrog73orrDotKbvvIzovbvmnb7mjozmjqfmr4/kuIDnrJTlvIDplIDjgI0gfAp8IOivtOWkmuS6hiB8IOa8j+W6lSB8IOOAjOW3suabtOaWsOS4uue7v+iJsuS4u+mimO+8jOW5tuaWsOWinuWvvOWHuuWKn+iDveOAjSB8Cnwg6K+05aSa5LqGIHwg5oqK5oyJ6ZKu5YaZ5oiQ5Y+l5a2QIHwg44CM54K55Ye75bCx5Lya6YeN5paw5YiG57G777yM5LiN6KaB5bCx5pKk6ZSA44CNIHwKfCDor7TlpJrkuoYgfCDloavkvY3nva4gfCDmr4/kuKroj5zljZXpobnpg73phY3kuIDooYzmj4/ov7DvvIzmj4/ov7Dlj6rmmK/miorlkI3lrZflsZXlvIAgfAp8IOivtOWkmuS6hiB8IOWkjei/sOeVjOmdoiB8IOi+k+WFpeahhuWSjOaMiemSruaXgei+ueWGmeOAjOWhq+WGmee8luWPt++8jOWGjeeCueOAjuafpeivouOAj+OAjSB8Cnwg6K+05aSa5LqGIHwg5aSa5aSE6YeN5aSNIHwg5ZCM5LiA5Y+l5o+Q56S65Zyo6aaW6aG144CB6aG16ISa44CB6I+c5Y2V44CB6K+t6Z+z6YeM5ZCE6K+05LiA6YGNIHwKfCDor7TlpJrkuoYgfCDmsJvlm7TmlofmoYggfCDoj5zljZXmoIfpopjlhpnmiJDjgIzku47ov5nph4zvvIzlvIDlp4vorrDlvZXnlJ/mtLvjgI0gfAp8IOivtOWkmuS6hiB8IOeKtuaAgeaXgeeZveWSjOi/h+W6puWjsOaYjiB8IOe7k+aenOW3sue7j+eci+W+l+inge+8jOi/mOW8ueOAjOW3suW8gOWQr+OAjSB8Cnwg6K+06ZSZ5LqGIHwg56uL5Zy66ZSZ5L2NIHwg56m65oCB6YeM572X5YiX5Yqf6IO977yM5YOPIFBQVCDlnKjku4vnu43kuqflk4EgfAp8IOivtOmUmeS6hiB8IOijhemUmeWuueWZqCB8IOS4gOWkp+auteivneWhnui/myB0b29sdGlwIHwKfCDor7TplJnkuoYgfCDkuIDnianlpJrlkI0gfCDpppbpobXlj6vjgIzotKbljZXjgI3vvIzmjInpkq7lhpnjgIzmlrDlop7orrDlvZXjgI3vvIzliJfooajlj6vjgIzmtYHmsLTjgI0gfAp8IOivtOmUmeS6hiB8IEFJIOWRs+eahOihqOi/sCB8IOekuuS+i+WGmeaIkOOAjOaKiuS4iuS4quaciOmkkOmlrumCo+aJueaMkSAyMCDnrJTlh7rmnaXlr7nkuIDkuIvvvIzpobrluKbnnIvnnIvov5jog73kuI3og73lho3nnIHngrnjgI0gfAp8IOivtOWwkeS6hiB8IOiHquWIm+amguW/teS4jeino+mHiiB8IOOAjOacrOaciOWRvOWQuOWAvCA2MuOAjSB8Cnwg6K+05bCR5LqGIHwg5Y+q5YaZ5LqG6aG65Yip55qE5pe25YCZIHwg44CM5Ye66ZSZ5LqG77yM6K+36YeN6K+V44CNIHwKCiMjIOi+k+WFpQoK5Lul5LiL5Lu76YCJ5YW25LiA77yaCgotIOeVjOmdouS7o+egge+8iOmhueebruebruW9leaIluWNleS4quaWh+S7tu+8iQotIOeVjOmdouaIquWbvu+8iOmcgOimgeS9oOeUqOeahCBBSSDog73or7vlm77vvIkKLSDkuIDku73mlofmoYjmuIXljZUKCiMjIOi+k+WHugoKLSAqKum7mOiupCoq77ya5paH5qGI562W55Wl5Y2h77yI5a6a5L2N44CB55So5oi344CB6K+t5rCU6KGo44CB6K+N6KGo77yM5o6o5rWL55qE6YOo5YiG5Lya5qCH5piO77yJ77yb5oyJ5bGP55qE5YeP5rOV57uT5p6c77yb5LiA5byg5a6h5p+l6KGo77yI5L2N572u44CB5Y6f5paH44CB6Zeu6aKY44CB5pS55Li644CB55CG55Sx77yJ77yM5oyJ5Lil6YeN56iL5bqm5o6S5bqP77yb6ZyA6KaB5L2g56Gu6K6k55qE6Zeu6aKY44CCCi0gKirmmI7noa7opoHmsYLnm7TmjqXmlLnvvIzlubbkuJQgQUkg6IO95pS55Yiw5Luj56CB5pe2KirvvJrmjInlrqHmn6XooajpgJDmnaHkv67mlLnvvIzlho3pgJror7vkuIDpgY3jgIIKLSAqKueUn+aIkOaWsOeVjOmdouaXtioq77ya5LiN5Y2V54us5Ye65oql5ZGK77yM55u05o6l5oqK5paH5qGI5YaZ5a+577yM5Lqk5LuY5pe26ZmE5paH5qGI562W55Wl5Y2h44CCCgojIyDkvb/nlKjnpLrkvosKCmBgYHRleHQK5L2/55SoIHV4LXdyaXRlcu+8jOW4ruaIkeWuoeafpSBkZW1vLWFwcCDov5nkuKrpobnnm67ph4zmiYDmnInnlKjmiLfnnIvlvpfop4HnmoTmlofmoYjvvIzmjInkuKXph43nqIvluqbliJflh7rpl67popjlkozmlLnms5XvvIzlhYjkuI3opoHmlLnku6PnoIHjgIIKYGBgCgojIyDpnIDopoHnmoTlt6XlhbcKCuS4jemcgOimgemineWkluW3peWFt+aIluiEmuacrOOAguWuoeafpeaIquWbvuaXtu+8jOmcgOimgeaJgOeUqOeahCBBSSDmlK/mjIHor7vlm77jgIIKCiMjIOmZkOWItgoKLSDlj6rmlLnmlofmoYjlkozmlofmoYjmiYDlnKjnmoTmjqfku7bvvIzkuI3mlLnlip/og73jgIHluIPlsYDjgIHphY3oibLjgIIKLSDlt7Lnu4/noa7lrprnmoTkuqflk4HlkI3jgIHlip/og73lkI3jgIFzbG9nYW4g5LiN5Lya5pOF6Ieq5pS577yM5Y+q5o+Q5bu66K6u44CCCi0g5LiN5riF5qWa5p+Q5Liq6Ieq5Yib5qaC5b+155qE5ZCr5LmJ5pe25Lya5YWI6Zeu5L2g77yM5LiN5Lya54yc552A5YaZ6Kej6YeK44CCCi0g5rOV5b6L44CB6ZqQ56eB44CB5LuY6LS555u45YWz5paH5qGI5Y+q5YGa5riF5pmw5bqm5bu66K6u77yM6ZyA6KaB55u45YWz6LSf6LSj5Lq656Gu6K6k44CCCi0g6KeE5YiZ5ZKM5L6L5a2Q5Lul5Lit5paH55WM6Z2i5Li65Li744CCCi0g6KeE5YiZ5piv5LuO55yf5a6e55WM6Z2i55qE5a6h5p+l6YeM5oC757uT55qE77yM56S65L6L5YWo6YOo5piv6Jma5p6E55qE44CCMi4zIOeJiOWwmuacquWBmui/h+ezu+e7n+a1i+ivleOAggoKIyMg54mI5pys6K6w5b2VCgotIDIuM++8muWFqOmDqOekuuS+i+aUueWGmeaIkOWQjOS4gOS4quiZmuaehOeahOiusOi0puWwj+W3peWFt++8jOS4jeWQq+ecn+WunumhueebruaWh+ahiOWSjOWFtuS7luS6p+WTgeeahOWOn+aWh+OAggotIDIuMu+8muaWsOWiniBHb29kY2FzZSDlupPvvJvooaXlhYXlubbliJflhaXlj6PnmoTmnoTor43jgIHmlrDlip/og73or7TmmI7jgIFwbGFjZWhvbGRlciDor7TmmI7ovpPlhaXmlrnlvI/kuInmnaHop4TliJnjgIIKLSAyLjHvvJpCYWRjYXNlIOW6k+S7jiAxMyDmnaHmianliLAgMjYg5p2h77yb5paw5aKe44CM5oqK54q25oCB5YaZ5Zyo5oyJ6ZKu5LiK44CN44CM5YWl5Y+j54Wn552A5Yqf6IO95riF5Y2V5YiX44CN44CM56ym5Y+35b2T6K+N55So44CN5ZKM44CM5a+56K+d5byP5ZKMIEFJIOS6p+WTgeOAjeS4gOiKguOAggotIDIuMO+8mua1geeoi+aUueS4uuWbm+S4qumYtuaute+8jOaWsOWinuOAjOWumuetlueVpeOAjeWSjOOAjOmAkOWxj+aOkuS/oeaBr+OAje+8m+aWsOWinuOAjOaKiuaMiemSruWGmeaIkOWPpeWtkOOAje+8m+aWsOWiniBCYWRjYXNlIOW6k+OAggotIDEuMu+8muaWsOWinuOAjEFJIOWRs+eahOihqOi/sOOAjeS4gOiKgu+8iOa8lOWHuuadpeeahOWPo+ivreOAgee8luWHuuadpeeahOWFt+S9k+OAgeWOi+e8qeaIkOm7keivneOAgeS4gOWPpeWhnuS4pOS7tuS6i+OAgeWPpeW8j+Wll+aooeadv+OAgeWvueS7l+WSjOaOkuavlOOAgeWFrOaWh+iFlO+8ieOAggotIDEuMe+8muaWsOWinuOAjOWFiOaMieWxj+WBmuWHj+azleOAjeatpemqpOWSjOS6lOexu+WGl+S9memXrumimO+8m+aKpemUmeWSjOepuuaAgeeahOWGmeazleaUueS4uuacieWJjeaPkO+8jOS4jeWGjeeFp+agvOW8j+WHkeWtl+OAggotIDEuMO+8mummlueJiO+8jOWFq+exu+mXrumimOOAggo=
+# 界面文案设计助手（UX Writer）
+
+Skill ID：`ux-writer` ｜ 版本：2.3
+
+界面文案设计助手让 AI 以 UX Writer 的身份写和审界面文案。它不是直接改句子，而是先定策略，再决定每一屏该出现哪些信息，最后才写和审。它主要针对 AI 生成的界面（vibe coding 的产物）里常见的文案问题。
+
+## 它怎么工作
+
+1. **定策略**：一句话定位、用户三问（懂什么、在什么情境用、来几次）、语气表、对象和动作词表。
+2. **逐屏排信息**：每一屏只做一件事；候选信息分成常驻、按需、交给控件、不展示四档。
+3. **写**：能用控件说的不用句子说；按钮是「动词＋对象」。
+4. **审**：按屏做减法、逐句四问、查 AI 味和容器、陌生人通读。
+
+## 它检查什么
+
+| 分类 | 问题 | 例子 |
+| --- | --- | --- |
+| 说多了 | 旁白 | 「这里是输入框，不用看说明，直接输入即可」 |
+| 说多了 | 自夸 | 「✨ 强大的智能记账，轻松掌控每一笔开销」 |
+| 说多了 | 漏底 | 「已更新为绿色主题，并新增导出功能」 |
+| 说多了 | 把按钮写成句子 | 「点击就会重新分类，不要就撤销」 |
+| 说多了 | 填位置 | 每个菜单项都配一行描述，描述只是把名字展开 |
+| 说多了 | 复述界面 | 输入框和按钮旁边写「填写编号，再点『查询』」 |
+| 说多了 | 多处重复 | 同一句提示在首页、页脚、菜单、语音里各说一遍 |
+| 说多了 | 氛围文案 | 菜单标题写成「从这里，开始记录生活」 |
+| 说多了 | 状态旁白和过度声明 | 结果已经看得见，还弹「已开启」 |
+| 说错了 | 立场错位 | 空态里罗列功能，像 PPT 在介绍产品 |
+| 说错了 | 装错容器 | 一大段话塞进 tooltip |
+| 说错了 | 一物多名 | 首页叫「账单」，按钮写「新增记录」，列表叫「流水」 |
+| 说错了 | AI 味的表述 | 示例写成「把上个月餐饮那批挑 20 笔出来对一下，顺带看看还能不能再省点」 |
+| 说少了 | 自创概念不解释 | 「本月呼吸值 62」 |
+| 说少了 | 只写了顺利的时候 | 「出错了，请重试」 |
+
+## 输入
+
+以下任选其一：
+
+- 界面代码（项目目录或单个文件）
+- 界面截图（需要你用的 AI 能读图）
+- 一份文案清单
+
+## 输出
+
+- **默认**：文案策略卡（定位、用户、语气表、词表，推测的部分会标明）；按屏的减法结果；一张审查表（位置、原文、问题、改为、理由），按严重程度排序；需要你确认的问题。
+- **明确要求直接改，并且 AI 能改到代码时**：按审查表逐条修改，再通读一遍。
+- **生成新界面时**：不单独出报告，直接把文案写对，交付时附文案策略卡。
+
+## 使用示例
+
+```text
+使用 ux-writer，帮我审查 demo-app 这个项目里所有用户看得见的文案，按严重程度列出问题和改法，先不要改代码。
+```
+
+## 需要的工具
+
+不需要额外工具或脚本。审查截图时，需要所用的 AI 支持读图。
+
+## 限制
+
+- 只改文案和文案所在的控件，不改功能、布局、配色。
+- 已经确定的产品名、功能名、slogan 不会擅自改，只提建议。
+- 不清楚某个自创概念的含义时会先问你，不会猜着写解释。
+- 法律、隐私、付费相关文案只做清晰度建议，需要相关负责人确认。
+- 规则和例子以中文界面为主。
+- 规则是从真实界面的审查里总结的，示例全部是虚构的。2.3 版尚未做过系统测试。
+
+## 版本记录
+
+- 2.3：全部示例改写成同一个虚构的记账小工具，不含真实项目文案和其他产品的原文。
+- 2.2：新增 Goodcase 库；补充并列入口的构词、新功能说明、placeholder 说明输入方式三条规则。
+- 2.1：Badcase 库从 13 条扩到 26 条；新增「把状态写在按钮上」「入口照着功能清单列」「符号当词用」和「对话式和 AI 产品」一节。
+- 2.0：流程改为四个阶段，新增「定策略」和「逐屏排信息」；新增「把按钮写成句子」；新增 Badcase 库。
+- 1.2：新增「AI 味的表述」一节（演出来的口语、编出来的具体、压缩成黑话、一句塞两件事、句式套模板、对仗和排比、公文腔）。
+- 1.1：新增「先按屏做减法」步骤和五类冗余问题；报错和空态的写法改为有前提，不再照格式凑字。
+- 1.0：首版，八类问题。
