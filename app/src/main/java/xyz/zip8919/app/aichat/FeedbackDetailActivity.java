@@ -52,12 +52,57 @@ public class FeedbackDetailActivity extends ThemedActivity {
     /** 与聊天页同一个查看器：图片、文本的预览都复用它，不再维护第二套。 */
     private ViewerController viewer;
 
-    /** 正在打开的附件行：整行压暗 + 行尾转圈，见 {@link #markOpening}。 */
+    /** 正在打开的附件行：整行变淡 + 行尾转圈，见 {@link #markOpening}。 */
     private static final String OPENING_SPIN_TAG = "ac_opening_spin";
+    /** 行上的点击是否已被本页接管（转圈期间接住点击），恢复时要还回去。 */
+    private boolean resumeRowClick;
+    /** 被接管的行；与 {@link #resumeRowClick} 一起决定恢复时要不要放开点击。 */
+    private LinearLayout clickTakenRow;
+    /** 转圈最多挂多久：下载卡住时不能一直转，到点恢复，失败另有提示。 */
+    private static final int OPENING_TIMEOUT_MS = 8000;
+
+    /** 当前正在转圈的那一行；同一时刻只有一行。 */
     private android.widget.LinearLayout openingRow;
-    /** 兜底恢复：挂在被点亮的那一行上，行随页面销毁时一起失效。 */
-    private final Runnable clearOpening = new Runnable() {
+    /** 本页是否在最前面：定时兜底只在前台时收尾才有意义。 */
+    private boolean resumed;
+
+    /**
+     * 本页起的其它页面（主题预览、系统打开附件）退出时，撤掉打开中的转圈。
+     *
+     * <p>转圈要一直挂到「对方真的接手」为止，不靠定时去猜：对方退出（看过预览
+     * 回来、系统应用一进来就关掉）是唯一能确定的收尾信号。
+     */
+    private final android.app.Application.ActivityLifecycleCallbacks activityWatcher =
+            new android.app.Application.ActivityLifecycleCallbacks() {
+                public void onActivityCreated(android.app.Activity activity, Bundle saved) { }
+
+                public void onActivityStarted(android.app.Activity activity) { }
+
+                public void onActivityResumed(android.app.Activity activity) {
+                    if (activity != null && activity != FeedbackDetailActivity.this) {
+                        releaseOpeningOnReturn(activity);
+                    }
+                }
+
+                public void onActivityPaused(android.app.Activity activity) { }
+
+                public void onActivityStopped(android.app.Activity activity) {
+                    if (activity == FeedbackDetailActivity.this) resumed = false;
+                }
+
+                public void onActivitySaveInstanceState(android.app.Activity activity, Bundle out) { }
+
+                public void onActivityDestroyed(android.app.Activity activity) {
+                    if (activity == null || activity == FeedbackDetailActivity.this) return;
+                    // 系统应用一进去就关掉时不会有 ActivityResult，销毁这一个是最后的机会
+                    releaseOpeningOnReturn(activity);
+                }
+            };
+
+    /** 定时兜底：只有本页在前台、且这次一直没等到接手时才收。 */
+    private final Runnable openingTimeout = new Runnable() {
         public void run() {
+            if (!resumed) return;
             restoreOpeningRow();
         }
     };
@@ -94,6 +139,29 @@ public class FeedbackDetailActivity extends ThemedActivity {
             return;
         }
         load();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        getApplication().registerActivityLifecycleCallbacks(activityWatcher);
+        // 返回时本页与预览页常被同一段生命周期回调先后叫醒：本页回到前台还挂着转圈，
+        // 说明对方已经退出，收掉；预览页这边多半已经开好、只是还没 resume，由监听器收。
+        releaseOpeningOnReturn(this);
+    }
+
+    /**
+     * 本页看不见时把转圈收掉：回来看到的应该是一行原样的附件，不是一圈死的。
+     * {@code isChangingConfigurations} 说明是主题 / 换肤重建，稍后整页重绘，不动。
+     */
+    @Override
+    protected void onPause() {
+        if (!isChangingConfigurations()) {
+            resumed = false;
+            restoreOpeningRow();
+        }
+        super.onPause();
     }
 
     private void load() {
@@ -283,28 +351,37 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
             preview.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    AttachmentViewer.Item probe = asText != null ? asText : start;
-                    // 图片要下载后再解码，主题包还要解压校验，文字附件要等预览接口：
-                    // 这些都点下去后没有任何变化，先把这一行压暗、转个圈
-                    if (probe != null && AttachmentViewer.needsNetwork(probe)) markOpening(v);
-                    AttachmentViewer.Item target = asText != null ? asText : start;
-                    if (target == null) {
-                        // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
-                        // 其他类型交系统，不在这里猜
-                        if (!themeFile) {
-                            openUrl(url);
-                            return;
+                    // 点击一到就先记下「这次是否在转圈」：下载 / 解码在后台完成，回来时
+                    // 点按早已结束，迟到的「点击」不能再把行压暗一次
+                    final boolean wasOpening = openingRow != null;
+                    try {
+                        AttachmentViewer.Item probe = asText != null ? asText : start;
+                        // 图片要下载后再解码，主题包还要解压校验，文字附件要等预览接口：
+                        // 这些都点下去后没有任何变化，先把这一行压暗、转个圈
+                        if (probe != null && AttachmentViewer.needsNetwork(probe)) markOpening(v);
+                        AttachmentViewer.Item target = asText != null ? asText : start;
+                        if (target == null) {
+                            // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
+                            // 其他类型交系统，不在这里猜
+                            if (!themeFile) {
+                                openUrl(url);
+                                return;
+                            }
+                            target = new AttachmentViewer.Item(name, sizeText, url,
+                                    AttachmentViewer.Kind.THEME);
                         }
-                        target = new AttachmentViewer.Item(name, sizeText, url,
-                                AttachmentViewer.Kind.THEME);
+                        AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
+                                inlineTheme,
+                                new AttachmentViewer.Fallback() {
+                                    public void openWithSystem(String target) {
+                                        openUrl(target);
+                                    }
+                                });
+                    } finally {
+                        // 走到这里，这次点击要么已经交给了查看器，要么已经停下来报错：
+                        // 两种情况都不该再挂着转圈（打开系统应用的失败分支由 onPause 兜底）
+                        if (wasOpening) restoreOpeningRow();
                     }
-                    AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
-                            inlineTheme,
-                            new AttachmentViewer.Fallback() {
-                                public void openWithSystem(String target) {
-                                    openUrl(target);
-                                }
-                            });
                 }
             });
             download.setOnClickListener(new View.OnClickListener() {
@@ -441,10 +518,6 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
     @Override
     protected void onDestroy() {
-        // 打开中的定时恢复挂在窗口根视图上，页面退出前撤掉
-        if (openingRow != null && openingRow.getParent() instanceof View) {
-            ((View) openingRow.getParent()).removeCallbacks(clearOpening);
-        }
         restoreOpeningRow();
         // 查看器持有 WebView 与对话框，页面退出时一并销毁，避免泄漏
         if (viewer != null) {
@@ -468,20 +541,39 @@ public class FeedbackDetailActivity extends ThemedActivity {
     }
 
     /**
-     * 附件行的「正在打开」状态：整行压暗、末尾补一个转圈。
+     * 附件行的「正在打开」状态：整行变淡、行尾补一个转圈。
      *
      * <p>反馈附件在服务端，点开要先下载；主题包还得解压、校验、落临时文件。
      * 这段时间页面上原本没有任何变化，用户会以为「预览」这个入口坏了。
      * 只改这一行的透明度并在行尾追加一个转圈，不动文字与布局。
-     * 8 秒后无条件恢复：下载慢时转圈会在查看器弹出后再挂一会儿，但绝不会把这一行
-     * 永久压在暗态（失败分支、页面切走都靠它兜底）。
+     *
+     * <p>什么时候收（任何一条先到就收，收完不复发）：
+     * <ul>
+     *   <li>预览页或系统应用真正接手：点下去那一下被这一行接住，立即收；</li>
+     *   <li>对方退出（看过预览回来、系统应用一进来就关掉），由 {@link #activityWatcher} 收；</li>
+     *   <li>这次点击的处理走完，由点击里的 finally 收；</li>
+     *   <li>本页被盖住：看不见还挂着圈，回来只会看到一圈死的。</li>
+     * </ul>
+     * 定时只是下载卡住的兜底，到点也只在前台收一次。
+     *
+     * <p>转圈期间本行自己接住点击，免得连点两下重复下载、两个查看器叠在一起。
      */
     private void markOpening(View v) {
         if (v == null) return;
         ViewParent parent = v.getParent();
         if (!(parent instanceof LinearLayout)) return;
-        LinearLayout row = (LinearLayout) parent;
-        row.setAlpha(0.5f);
+        final LinearLayout row = (LinearLayout) parent;
+        restoreOpeningRow();
+        // 点一下就算「已经打开了」：预览页不在最前面时（主题包解析、后台解码）点击事件
+        // 照样会派发到本行；要让转圈一直挂到对方接手，必须在按下那一刻先接住点击
+        resumeRowClick = true;
+        clickTakenRow = row;
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View clicked) {
+                restoreOpeningRow();
+            }
+        });
         if (row.findViewWithTag(OPENING_SPIN_TAG) == null) {
             android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
             pb.setTag(OPENING_SPIN_TAG);
@@ -491,18 +583,38 @@ public class FeedbackDetailActivity extends ThemedActivity {
             row.addView(pb, lp);
         }
         openingRow = row;
-        row.removeCallbacks(clearOpening);
-        row.postDelayed(clearOpening, 8000);
+        row.removeCallbacks(openingTimeout);
+        row.postDelayed(openingTimeout, OPENING_TIMEOUT_MS);
     }
 
-    /** 恢复附件行：透明度与转圈。重复调用无副作用。 */
+    /** 恢复附件行：转圈、透明度与接管的点击。重复调用无副作用。 */
     private void restoreOpeningRow() {
         LinearLayout row = openingRow;
         openingRow = null;
         if (row == null) return;
+        row.removeCallbacks(openingTimeout);
         row.setAlpha(1f);
-        View spin = row.findViewWithTag(OPENING_SPIN_TAG);
-        if (spin != null && spin.getParent() == row) row.removeView(spin);
+        View spin = row.findViewWithTag(OPENING_SPIN_TAG);        if (spin != null && spin.getParent() == row) row.removeView(spin);
+        if (resumeRowClick && clickTakenRow == row) {
+            // 附件行原本不可点：接管的只是转圈期间那几下，之后还原成不响应
+            row.setOnClickListener(null);
+            row.setClickable(false);
+        }
+        resumeRowClick = false;
+        clickTakenRow = null;
+    }
+
+    /**
+     * 本页起的活动回来了（预览页看完退出、系统应用一进来就关掉）：转圈没有理由再挂。
+     *
+     * <p>只认本页起的活动，本页自己重绘不算；两边都是任务根时说明用户在往回退，
+     * 这时行会随页面销毁，同样留不住。
+     */
+    private void releaseOpeningOnReturn(android.app.Activity activity) {
+        if (openingRow == null || activity == null) return;
+        if (isFinishing()) return;
+        if (activity.isTaskRoot() && isTaskRoot()) return;
+        restoreOpeningRow();
     }
 
     private int dp(int value) {
