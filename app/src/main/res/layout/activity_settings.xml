@@ -5,7 +5,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_A" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_A" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_002" />
-                <TextView android:id="@+id/group_count_A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_003" />
                 <TextView android:id="@+id/group_arrow_A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▾" />
             </LinearLayout>
         </LinearLayout>
@@ -23,10 +22,12 @@
                 <TextView android:textSize="14sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/activity_settings_007" />
                 <Switch android:id="@+id/realtime_render_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
+            <TextView android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingLeft="0dp" android:paddingTop="2dp" android:paddingBottom="10dp" android:text="@string/activity_settings_077" />
             <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp" android:minHeight="48dp">
                 <TextView android:textSize="14sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/activity_settings_008" />
                 <Switch android:id="@+id/stream_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
+            <TextView android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingLeft="0dp" android:paddingTop="2dp" android:paddingBottom="10dp" android:text="@string/activity_settings_078" />
             <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="4dp" android:minHeight="48dp">
                 <TextView android:textSize="14sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/activity_settings_smooth" />
                 <Switch android:id="@+id/smooth_stream_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
@@ -41,7 +42,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_B" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_B" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_011" />
-                <TextView android:id="@+id/group_count_B" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_012" />
                 <TextView android:id="@+id/group_arrow_B" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▸" />
             </LinearLayout>
         </LinearLayout>
@@ -94,7 +94,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_C" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_C" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_028" />
-                <TextView android:id="@+id/group_count_C" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_029" />
                 <TextView android:id="@+id/group_arrow_C" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▸" />
             </LinearLayout>
         </LinearLayout>
@@ -131,7 +130,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_D" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_D" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_041" />
-                <TextView android:id="@+id/group_count_D" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_042" />
                 <TextView android:id="@+id/group_arrow_D" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▸" />
             </LinearLayout>
         </LinearLayout>
@@ -181,7 +179,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_E" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_E" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_054" />
-                <TextView android:id="@+id/group_count_E" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_055" />
                 <TextView android:id="@+id/group_arrow_E" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▸" />
             </LinearLayout>
         </LinearLayout>
@@ -229,7 +226,6 @@
         <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
             <LinearLayout android:id="@+id/group_header_F" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:id="@+id/group_title_F" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:text="@string/activity_settings_063" />
-                <TextView android:id="@+id/group_count_F" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/text_secondary" android:text="@string/activity_settings_064" />
                 <TextView android:id="@+id/group_arrow_F" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:textSize="13sp" android:textColor="@color/text_secondary" android:text="▾" />
             </LinearLayout>
         </LinearLayout>

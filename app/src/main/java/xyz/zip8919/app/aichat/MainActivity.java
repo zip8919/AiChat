@@ -355,6 +355,12 @@ public class MainActivity extends ThemedActivity {
     private String systemPrompt;
     /** 输入框上方的会话用量状态栏，见 {@link #updateUsageBar()}。 */
     private TextView usageBar;
+    /** 用量条是否展开明细（命中与速度）。默认收起，点一下切换。 */
+    private boolean usageExpanded;
+    /** 生成中固定显示的「停止」，不依赖发送键的四种状态。 */
+    private TextView stopButton;
+    /** 没有可用模型时，顶栏下拉下方那一行「去配置」。 */
+    private TextView emptyModelHint;
     /** 上次手动选择的模型，Activity 重建后用它恢复，而不是回落到默认模型。 */
     private static final String KEY_SELECTED_MODEL = "selected_model";
     /** 选中模型所属提供商，配合 {@link #KEY_SELECTED_MODEL} 消歧同名模型。 */
@@ -610,16 +616,16 @@ public class MainActivity extends ThemedActivity {
     }
 
     /**
-     * 首次启动的使用说明与免责声明。不可取消：必须明确选择「同意」或「退出」，
-     * 避免用户随手点外部区域关掉后，后续再也没机会看到这段声明。
+     * 首次启动：先一屏说清这是什么、数据存在哪、要自备 API Key，
+     * 完整的使用说明与免责声明放在同屏正文的末尾，点「同意并继续」前必须读完。
      *
-     * <p>正文很长，小屏上要翻好几屏。同意按钮在滚到正文末尾之前保持禁用，
-     * 正文末尾那一行就是「读到这里就可以点了」——按钮的禁用状态由用户自己能看见的
-     * 事实决定，而不是靠一句「请阅读」的叮嘱。内容一屏放得下时直接可用。
+     * <p>弹窗不可取消：必须明确选择「同意」或「退出」，避免用户随手点外部区域
+     * 关掉后，后续再也没机会看到这段声明。
      */
     private void showFirstLaunchDialog() {
-        // 文案与「关于 → 使用说明」共用一份，避免两处漂移；末行只属于首启
-        String msg = HelpText.full() + "\n\n" + Strings.get(R.string.mainactivity_183);
+        // 第一段是短正文，后面接完整说明与免责声明；「同意并继续」仍要滚到末尾才可用
+        String msg = Strings.get(R.string.mainactivity_186) + "\n\n"
+                + HelpText.full() + "\n\n" + Strings.get(R.string.mainactivity_183);
         AlertDialog d = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.mainactivity_003))
                 .setMessage(msg)
@@ -781,6 +787,32 @@ public class MainActivity extends ThemedActivity {
         modelSpinner = (Spinner) findViewById(R.id.model_spinner);
         thinkingSpinner = (Spinner) findViewById(R.id.thinking_spinner);
         usageBar = (TextView) findViewById(R.id.usage_bar);
+        if (usageBar != null) {
+            usageBar.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    usageExpanded = !usageExpanded;
+                    updateUsageBar();
+                }
+            });
+        }
+        emptyModelHint = (TextView) findViewById(R.id.empty_model_hint);
+        if (emptyModelHint != null) {
+            emptyModelHint.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    LogUtil.d(TAG, "click: empty_model_hint -> ModelConfigActivity");
+                    startActivity(new Intent(MainActivity.this, ModelConfigActivity.class));
+                }
+            });
+        }
+        stopButton = (TextView) findViewById(R.id.stop_button);
+        if (stopButton != null) {
+            stopButton.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    LogUtil.d(TAG, "click: stop_button");
+                    interruptRequest();
+                }
+            });
+        }
         applyOrientationLayout(getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE);
     }
@@ -1104,6 +1136,21 @@ public class MainActivity extends ThemedActivity {
         if (clearInputButton != null) {
             clearInputButton.setVisibility(hasAnything ? View.VISIBLE : View.GONE);
         }
+        // 生成中在消息区底部固定一个「停止」：输入框里有字时发送键会变回纸飞机，
+        // 那时停止只能长按，界面上没有任何提示。这个入口与发送键状态无关。
+        if (stopButton != null) {
+            stopButton.setVisibility(isRequestInProgress.get() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * 顶栏模型下拉里没有可用模型时，在下方补一行「去配置」。
+     * 下拉本身为空只会显示一个空白框，首次使用的人不知道要去哪。
+     */
+    private void refreshEmptyHint() {
+        if (emptyModelHint == null) return;
+        boolean empty = availableModels == null || availableModels.isEmpty();
+        emptyModelHint.setVisibility(empty ? View.VISIBLE : View.GONE);
     }
 
     /**
@@ -2105,6 +2152,7 @@ public class MainActivity extends ThemedActivity {
             }
             public void onNothingSelected(AdapterView<?> parent) {}
         });
+        refreshEmptyHint();
     }
 
     private void selectModel(int pos) {
@@ -4051,27 +4099,25 @@ public class MainActivity extends ThemedActivity {
             usageBar.setVisibility(View.GONE);
             return;
         }
-        StringBuilder sb = new StringBuilder(Strings.get(R.string.mainactivity_076));
-        sb.append(MessageHtmlRenderer.formatTokens(
-                (int) Math.min(total, Integer.MAX_VALUE))).append(" tokens");
-        // 明细单独一行：11sp 下「本会话 1.1k tokens · 命中 800（72%） · 33.4 tok/s」
-        // 约 280dp，而 258dp 屏的可用宽只有 230dp，单行必被 ellipsize 截成省略号。
-        // 第一行放总量（对账的主数字），第二行放命中与速度（明细），两行都不省。
+        String totalText = MessageHtmlRenderer.formatTokens(
+                (int) Math.min(total, Integer.MAX_VALUE));
+        // 明细单独一份：11sp 下「本对话 1.1k tokens · 命中 800（72%） · 33.4 tok/s」
+        // 约 280dp，而 258dp 屏的可用宽只有 230dp，两行一起常驻会把输入区上方挤满。
+        // 收起态只留总量这一行，点一下才展开命中与速度。
         StringBuilder detail = new StringBuilder();
-        if (cached > 0) {
-            detail.append(Strings.get(R.string.mainactivity_077)).append(MessageHtmlRenderer.formatTokens(
-                    (int) Math.min(cached, Integer.MAX_VALUE)));
-            if (prompt > 0) {
-                detail.append("（").append(Math.round(cached * 100f / prompt)).append("%）");
-            }
+        if (cached > 0 && prompt > 0) {
+            detail.append(Strings.get(R.string.mainactivity_077,
+                    MessageHtmlRenderer.formatTokens((int) Math.min(cached, Integer.MAX_VALUE)),
+                    Math.round(cached * 100f / prompt)));
         }
         if (completion > 0 && genMs >= 1000) {
             if (detail.length() > 0) detail.append(" · ");
             detail.append(String.format(Locale.US, "%.1f tok/s",
                     completion * 1000.0 / genMs));
         }
-        if (detail.length() > 0) {
-            sb.append("\n").append(detail);
+        StringBuilder sb = new StringBuilder(Strings.get(R.string.mainactivity_076, totalText));
+        if (usageExpanded && detail.length() > 0) {
+            sb.append(" · ").append(detail);
         }
         usageBar.setText(sb.toString());
         usageBar.setVisibility(View.VISIBLE);
@@ -5639,7 +5685,9 @@ public class MainActivity extends ThemedActivity {
         LogUtil.d(TAG, "showMessageMenu: pos=%d role=%s len=%s", pos, msg.role,
                 msg.content == null ? "null" : msg.content.length());
 
-        AcDialog.builder(this)
+        // 「从这里重新开始」与「复制为新对话」字面上都在说「从这条消息分出去」，
+        // 列表项塞不下说明，所以把两者的区别放在弹窗标题下面一行，其余项不加。
+        AlertDialog.Builder builder = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.mainactivity_110))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface dialog, int which) {
@@ -5662,8 +5710,9 @@ public class MainActivity extends ThemedActivity {
                         }
                     }
                 })
-                .setNegativeButton(Strings.get(R.string.mainactivity_112), null)
-                .show();
+                .setNegativeButton(Strings.get(R.string.mainactivity_112), null);
+        builder.setMessage(Strings.get(R.string.mainactivity_185));
+        builder.show();
     }
 
     private String getMessageText(Message msg) {

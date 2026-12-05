@@ -58,7 +58,7 @@
     <string name="appearanceactivity_032">说明</string>
     <string name="appearanceactivity_033">关闭</string>
     <string name="appearanceactivity_034">临时生效，重启后恢复</string>
-    <string name="appearanceactivity_035">● 有未保存的改动</string>
+    <string name="appearanceactivity_035">有未保存的改动</string>
     <string name="appearanceactivity_036">内置默认外观</string>
     <string name="appearanceactivity_037">主题文件缺失，已切换为内置默认</string>
     <string name="appearanceactivity_038">文件缺失</string>
@@ -219,12 +219,12 @@
     <string name="conversationmanageractivity_004">确定要清空所有历史对话吗？\n\n此操作不可恢复！</string>
     <string name="conversationmanageractivity_005">清空</string>
     <string name="conversationmanageractivity_006">取消</string>
-    <string name="conversationmanageractivity_007">暂无历史记录</string>
+    <string name="conversationmanageractivity_007">这里还没有对话，发一条就会记下来</string>
     <string name="conversationmanageractivity_008">按时间</string>
     <string name="conversationmanageractivity_009">按体积</string>
     <string name="conversationmanageractivity_010">已选 %1$d / %2$d</string>
-    <string name="conversationmanageractivity_011">点按查看占用，长按查看更多操作</string>
-    <string name="conversationmanageractivity_012">点「批量管理」可批量删除</string>
+    <string name="conversationmanageractivity_011">点开会看占用，长按可重命名或删除</string>
+    <string name="conversationmanageractivity_012">点「多选」后可一次删除多条</string>
     <string name="conversationmanageractivity_013">请先选择要删除的对话</string>
     <string name="conversationmanageractivity_014">删除对话</string>
     <string name="conversationmanageractivity_015">确定要删除选中的 %1$s 个对话吗？
@@ -249,7 +249,7 @@
     <string name="conversationmanageractivity_035">重命名对话</string>
     <string name="conversationmanageractivity_036">确定</string>
     <string name="conversationmanageractivity_037">已重命名</string>
-    <string name="conversationmanageractivity_038">名称不能为空</string>
+    <string name="conversationmanageractivity_038">请先填一个名称</string>
     <string name="conversationmanageractivity_039">取消</string>
     <string name="conversationmanageractivity_040">删除对话</string>
     <string name="conversationmanageractivity_041">确定要删除\"%1$s\"吗？</string>
@@ -398,17 +398,17 @@
     <string name="fileactions_006">文件已不存在，请返回后刷新</string>
     <string name="fileactions_007">分享 %1$s</string>
     <string name="fileactions_008">分享失败，请重试</string>
-    <string name="fileactions_009">读取失败，请稍后重试</string>
+    <string name="fileactions_009">读不到这个文件，可能已被移动或删除，重新选一个再试</string>
     <string name="fileactions_010">该文件不是文本文件，无法编辑</string>
     <string name="fileactions_011">该文件不是文本文件，无法编辑</string>
     <string name="fileactions_012">该文件不是文本文件，无法编辑</string>
     <string name="fileactions_013">该文件编码不受支持，编辑后可能乱码，已取消</string>
-    <string name="fileactions_014">读取失败，请稍后重试</string>
+    <string name="fileactions_014">读不到这个文件，可能已被移动或删除，重新选一个再试</string>
     <string name="fileactions_015">编辑 %1$s</string>
     <string name="fileactions_016">保存</string>
     <string name="fileactions_017">保存失败</string>
     <string name="fileactions_018">取消</string>
-    <string name="fileactions_019">读取失败，请稍后重试</string>
+    <string name="fileactions_019">读不到这个文件，可能已被移动或删除，重新选一个再试</string>
     <string name="fileactions_020">复制全部</string>
     <string name="fileactions_021">已复制到剪贴板</string>
     <string name="fileactions_022">关闭</string>
@@ -422,12 +422,12 @@
 <string name="fontmanageractivity_001">管理字体</string>
     <string name="fontmanageractivity_002">添加后需在外观中启用才会出现在字体列表。删除正在使用的字体时，需先选择替代字体。</string>
     <string name="fontmanageractivity_003">添加字体</string>
-    <string name="fontmanageractivity_004">批量管理</string>
+    <string name="fontmanageractivity_004">多选</string>
     <string name="fontmanageractivity_005">启用</string>
     <string name="fontmanageractivity_006">停用</string>
     <string name="fontmanageractivity_007">删除</string>
     <string name="fontmanageractivity_008">退出多选</string>
-    <string name="fontmanageractivity_009">批量管理</string>
+    <string name="fontmanageractivity_009">多选</string>
     <string name="fontmanageractivity_010">加载失败</string>
     <string name="fontmanageractivity_011">已启用</string>
     <string name="fontmanageractivity_012">已停用</string>
@@ -441,7 +441,7 @@
     <string name="fontmanageractivity_020">取消</string>
     <string name="fontmanageractivity_021">重命名</string>
     <string name="fontmanageractivity_022">保存</string>
-    <string name="fontmanageractivity_023">名称不能为空</string>
+    <string name="fontmanageractivity_023">请先填一个名称</string>
     <string name="fontmanageractivity_024">取消</string>
     <string name="fontmanageractivity_025">字体加载失败，已使用系统默认字体</string>
     <string name="fontmanageractivity_026">中文 ABC 123  ·  %1$dsp</string>
@@ -462,7 +462,7 @@
     <string name="fontmanageractivity_044">删除选中的 %1$d 个字体？此操作不可撤销。</string>
     <string name="fontmanageractivity_048">批量删除</string>
     <string name="fontmanageractivity_049">删除</string>
-    <string name="fontmanageractivity_050">批量管理</string>
+    <string name="fontmanageractivity_050">多选</string>
     <string name="fontmanageractivity_051">已删除 %1$s 个字体</string>
     <string name="fontmanageractivity_053">取消</string>
     <string name="fontmanageractivity_054">无法打开文件选择器，请重试</string>
@@ -483,8 +483,8 @@
     <string name="fullscreeninputactivity_005">取消</string>
     <string name="fullscreeninputactivity_006">%1$d 字 · ~%2$s tokens</string>
     <string name="fullscreeninputactivity_007">%1$d 字 · ~%2$s tokens</string>
-    <string name="helptext_025">使用说明\n\n第一次打开\n1. 到「设置 → 模型配置」选一个服务商，填入 API Key；也可以新增自己的 OpenAI 兼容服务。\n2. 填完点「测试」，显示连通再返回主界面。没有可用的模型时，发送会失败。\n3. 联网搜索需要另外填 Tavily 密钥，或在搜索设置里改用它家的 DeepSeek 服务。\n\n日常使用\n1. 在下方输入框写问题，点右侧纸飞机发送；生成过程中点方块可以停下。\n2. 输入框有内容时，右边会出现全屏输入按钮，长问题在大屏里写更顺手。\n3. 输入框左侧的 + 可以附加文本文件、图片（相册、拍照、图片链接），选图和拍照会先进裁剪页，只截需要的部分。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」，图片才会随问题一起发给模型；没勾选时图片只在本机查看。\n5. 点消息下方的附件卡片可以打开文件：代码带高亮，HTML、SVG、Markdown 可切到预览，JS 可以运行，图片直接进查看器。\n6. 联网搜索支持搜图，结果以缩略图排开，点开可看大图；模型支持多模态时会直接读到这些图片。\n7. 长按任意消息可复制、选择文本、修改、删除、重试、从这里重新开始或复制为新对话。\n8. 顶栏「历史」管理会话，可重命名、批量删除；长按「历史」进入小工具；顶栏「扫描」用设备自带的取词功能读取原文。\n\n几个小技巧\n1. 一条回复还没写完就想补一句，直接发送会排进队列，回复结束后自动发出；点队列条可以调整顺序、插队或移除。\n2. 在「设置 → 系统提示词」里写一次自己的要求（语气、专业程度、要不要列步骤），之后所有对话都按这个来。\n3. 老设备觉得卡，关闭「实时渲染」，并减少单轮搜索次数。\n4. 想让模型知道现在几点，直接问它，不用改提示词。\n5. 「设置 → 存储」能看清各类占用，并能一键清理缓存与残留文件。\n6. 升级到「关于 → 检查更新」，会按机型自动选包并测速下载。</string>
-    <string name="helptext_026">免责声明\n\n一、用途限定\n本应用为个人学习与技术研究而编写，非商业产品，不提供任何形式的收费服务或技术支持的承诺。请勿将本应用用于商业经营、违法活动，或任何可能损害他人合法权益、违反所在地法律法规与平台规则的用途。\n\n二、与内容相关的风险\n模型回答、联网搜索结果与图片均由第三方服务生成或提供，可能不准确、过时或不完整，不构成专业建议。涉及医疗、法律、金融、安全等事项，请以具备资质的专业意见为准。搜索内容与图片的版权归原作者所有，引用或传播前请自行取得授权。\n\n三、与设备相关的风险\n应用会读取设备自带的取词、文件选择等系统能力，并可在你授权后发起网络请求。因使用上述功能导致的设备异常、系统软件被限制或停用、保修失效、数据丢失，均由使用者自行承担。应用为兼容较老的系统版本，默认不校验 HTTPS 证书与主机名，请勿在不可信网络中使用。\n\n四、数据与密钥\n你填写的 API Key 由本人提供并保存于本机，由此产生的费用与账号风险由本人承担。对话与附件只保存在本机；附件与图片会随请求发送给你所选用的模型服务商，请勿附加隐私或敏感内容。卸载应用会一并删除本地数据，请自行备份。\n\n五、免责与终止\n在法律允许的最大范围内，作者不对使用或无法使用本应用所产生的任何直接或间接损失承担责任，包括但不限于数据损坏、财产损失、收益损失与第三方索赔。你可能获得的救济仅限于停止使用并卸载本应用。使用本应用即表示你已阅读、理解并接受以上全部内容；如不同意，请立即停止使用并卸载。作者有权随时修改本声明，修改后继续使用视为接受修改。</string>
+    <string name="helptext_025">使用说明\n\n第一次打开\n1. 到「设置 → 模型配置」选一个服务商，填入 API Key；也可以新增自己的 OpenAI 兼容服务。\n2. 填完点「测试」，显示连通再返回主界面。没有可用的模型时，发送会失败。\n3. 联网搜索需要另外填 Tavily 密钥，或在搜索设置里改用它家的 DeepSeek 服务。\n\n日常使用\n1. 在下方输入框写问题，点右侧纸飞机发送；回复生成中可以随时停，点方块或消息区下方的「停止」都行。\n2. 输入框有内容时，右边会出现全屏输入按钮，长问题在大屏里写更顺手。\n3. 输入框左侧的 + 可以附加文本文件、图片（相册、拍照、图片链接），选图和拍照会先进裁剪页，只截需要的部分。\n4. 在「模型配置」里勾选「支持图片输入（多模态）」，图片才会随问题一起发给模型；没勾选时图片只在本机查看。\n5. 点消息下方的附件卡片可以打开文件：代码带高亮，HTML、SVG、Markdown 可切到预览，JS 可以运行，图片直接进查看器。\n6. 联网搜索支持搜图，结果以缩略图排开，点开可看大图；模型支持多模态时会直接读到这些图片。\n7. 长按任意消息可复制、选择文本、修改、删除、重试；「从这里重新开始」删掉这条之后的消息，「复制为新对话」把前面的消息另存一份。\n8. 顶栏「历史」管理对话，可重命名、多选删除；长按「历史」进入小工具；顶栏「扫描」用设备自带的取词功能读取原文。\n\n几个小技巧\n1. 一条回复还没写完就想补一句，直接发送会排进队列，回复结束后自动发出；点队列条可以调整顺序、插队或移除。\n2. 在「设置 → 系统提示词」里写一次自己的要求（语气、专业程度、要不要列步骤），之后所有对话都按这个来。\n3. 设备觉得卡时，关闭「实时渲染」，并减少单轮搜索次数。\n4. 想让模型知道现在几点，直接问它，不用改提示词。\n5. 「设置 → 存储」能看清各类占用，并能一键清理缓存与残留文件。\n6. 升级到「关于 → 检查更新」，会按机型自动选包并测速下载。</string>
+    <string name="helptext_026">免责声明\n\n一、用途限定\n本应用为个人学习与技术研究而编写，非商业产品，不提供任何形式的收费服务或技术支持的承诺。请勿将本应用用于商业经营、违法活动，或任何可能损害他人合法权益、违反所在地法律法规与平台规则的用途。\n\n二、与内容相关的风险\n模型回答、联网搜索结果与图片均由第三方服务生成或提供，可能不准确、过时或不完整，不构成专业建议。涉及医疗、法律、金融、安全等事项，请以具备资质的专业意见为准。搜索内容与图片的版权归原作者所有，引用或传播前请自行取得授权。\n\n三、与设备相关的风险\n应用会读取设备自带的取词、文件选择等系统能力，并可在你授权后发起网络请求。因使用上述功能导致的设备异常、系统软件被限制或停用、保修失效、数据丢失，均由使用者自行承担。应用默认校验 HTTPS 证书与主机名。手动开启「信任所有 HTTPS 证书」后不再校验，此时请勿在不可信网络中使用。\n\n四、数据与密钥\n你填写的 API Key 由本人提供并保存于本机，由此产生的费用与账号风险由本人承担。对话与附件只保存在本机；附件与图片会随请求发送给你所选用的模型服务商，请勿附加隐私或敏感内容。卸载应用会一并删除本地数据，请自行备份。\n\n五、免责与终止\n在法律允许的最大范围内，作者不对使用或无法使用本应用所产生的任何直接或间接损失承担责任，包括但不限于数据损坏、财产损失、收益损失与第三方索赔。你可能获得的救济仅限于停止使用并卸载本应用。使用本应用即表示你已阅读、理解并接受以上全部内容；如不同意，请立即停止使用并卸载。作者有权随时修改本声明，修改后继续使用视为接受修改。</string>
     <string name="jsrunneractivity_001">渲染结果 · ▶ 加载中</string>
     <string name="jsrunneractivity_002">输出 · ▶ 正在执行</string>
     <string name="jsrunneractivity_003">输出 · 已清空</string>
@@ -565,8 +565,8 @@
     <string name="mainactivity_054">回复生成中，请先停止</string>
     <string name="mainactivity_055">之后已有新消息，请重新回复</string>
     <string name="mainactivity_056">这条回复没有可续写的内容，请重新发送</string>
-    <string name="mainactivity_057">未选择模型</string>
-    <string name="mainactivity_058">未选择模型</string>
+    <string name="mainactivity_057">还没有可用的模型。到「设置 → 模型配置」添加一个</string>
+    <string name="mainactivity_058">这个模型的服务商已不存在，重新选一个模型</string>
     <string name="mainactivity_059">（已停止）</string>
     <string name="mainactivity_062">正在保存对话…</string>
     <string name="mainactivity_063">正在加载消息…</string>
@@ -577,10 +577,10 @@
     <string name="mainactivity_071">请手动打开文本摘抄应用扫描</string>
     <string name="mainactivity_072">无法启动扫描：%1$s</string>
     <string name="mainactivity_073">存储不可用，本次对话可能无法保存</string>
-    <string name="mainactivity_074">未选择模型</string>
-    <string name="mainactivity_075">未选择模型</string>
-    <string name="mainactivity_076">"本对话 "</string>
-    <string name="mainactivity_077">"命中 "</string>
+    <string name="mainactivity_074">还没有可用的模型。到「设置 → 模型配置」添加一个</string>
+    <string name="mainactivity_075">这个模型的服务商已不存在，重新选一个模型</string>
+    <string name="mainactivity_076">本对话 %1$s tokens</string>
+    <string name="mainactivity_077" formatted="false">命中 %1$s（%2$d%%）</string>
     <string name="mainactivity_078">正在准备 %1$s 条消息</string>
     <string name="mainactivity_080">代码已复制</string>
     <string name="mainactivity_081">代码已复制</string>
@@ -598,7 +598,7 @@
     <string name="mainactivity_093">查看图片失败</string>
     <string name="mainactivity_094">导入失败：%1$s</string>
     <string name="mainactivity_095">导入失败：存储不可写</string>
-    <string name="mainactivity_096">已导入主题「%1$s」，可在 设置 › 外观 › 管理自定义主题 中启用</string>
+    <string name="mainactivity_096">已导入主题「%1$s」。到 外观 → 管理自定义主题 启用</string>
     <string name="mainactivity_098">已导入「%1$s」（有 %2$d 条校验提示）</string>
     
     
@@ -612,7 +612,7 @@
     <string name="mainactivity_108">从这里重新开始</string>
     <string name="mainactivity_109">复制为新对话</string>
     <string name="mainactivity_110">操作消息</string>
-    <string name="mainactivity_111">该消息已变化，操作已取消</string>
+    <string name="mainactivity_111">这条消息已经被改动，请重新长按操作</string>
     <string name="mainactivity_112">取消</string>
     <string name="mainactivity_113">内容为空</string>
     <string name="mainactivity_114">未找到该图片的本地文件，无法查看</string>
@@ -644,15 +644,15 @@
     <string name="mainactivity_140">无法找到对应的用户消息</string>
     <string name="mainactivity_141">将删除本条及之后共 %1$s 条消息并重新生成回复，确定？</string>
     <string name="mainactivity_143">将删除本条及之后共 %1$s 条消息并重新发送，确定？</string>
-    <string name="mainactivity_145">未选择模型</string>
-    <string name="mainactivity_146">未选择模型</string>
+    <string name="mainactivity_145">还没有可用的模型。到「设置 → 模型配置」添加一个</string>
+    <string name="mainactivity_146">这个模型的服务商已不存在，重新选一个模型</string>
     <string name="mainactivity_147">此处无法继续生成，请整条重试</string>
     <string name="mainactivity_148">确认</string>
     <string name="mainactivity_149">当前回复正在进行，是否打断该请求并重试？</string>
     <string name="mainactivity_150">确定</string>
     <string name="mainactivity_151">取消</string>
-    <string name="mainactivity_152">未选择模型</string>
-    <string name="mainactivity_153">未选择模型</string>
+    <string name="mainactivity_152">还没有可用的模型。到「设置 → 模型配置」添加一个</string>
+    <string name="mainactivity_153">这个模型的服务商已不存在，重新选一个模型</string>
     <string name="mainactivity_154">从这里重新开始</string>
     <string name="mainactivity_155">已在最新位置</string>
     <string name="mainactivity_156">将删除本条之后共 %1$s 条消息（保留本条），确定？</string>
@@ -786,7 +786,7 @@
     <string name="modelconfigactivity_050">" · 无思考"</string>
     <string name="modelconfigactivity_051">默认</string>
     <string name="modelconfigactivity_052">视觉</string>
-    <string name="modelconfigactivity_053">还没有模型。\n点上面的「新建」添加一个。</string>
+    <string name="modelconfigactivity_053">还没有模型。先在「提供商」里新建一个提供商，再加模型。</string>
     <string name="modelconfigactivity_054">没有符合条件的模型，试试换个筛选条件。</string>
     <string name="modelconfigactivity_055">多选</string>
     <string name="modelconfigactivity_056">已选 %1$s 个</string>
@@ -941,7 +941,7 @@
     <string name="presetmanageractivity_016">保存</string>
     <string name="presetmanageractivity_017">取消</string>
     <string name="presetmanageractivity_018">删除</string>
-    <string name="presetmanageractivity_019">名称不能为空</string>
+    <string name="presetmanageractivity_019">请先填一个名称</string>
     <string name="presetmanageractivity_020">提示词内容不能为空</string>
     <string name="presetmanageractivity_021">名称已存在：%1$s</string>
     <string name="presetmanageractivity_022">删除预设</string>
@@ -1052,7 +1052,7 @@
     <string name="scalepolicy_004">偏大</string>
     <string name="scalepolicy_005">大</string>
     <string name="scanactivity_001">请手动打开文本摘抄应用扫描</string>
-    <string name="scanactivity_002">检测到扫描键：%1$d</string>
+    <string name="scanactivity_002">正在打开扫描…</string>
     <string name="scanactivity_003">没有找到摘抄记录，请先在文本摘抄中扫描并保存</string>
     <string name="scanactivity_004">摘抄 #%1$s</string>
     <string name="scanactivity_005">选择摘抄记录</string>
@@ -1102,7 +1102,7 @@
     <string name="settingsactivity_061">将保存当前系统提示词（%1$s 字）</string>
     <string name="settingsactivity_063">保存</string>
     <string name="settingsactivity_064">取消</string>
-    <string name="settingsactivity_065">名称不能为空</string>
+    <string name="settingsactivity_065">请先填一个名称</string>
     <string name="settingsactivity_066">名称已存在：%1$s</string>
     <string name="settingsactivity_067">最多 %1$s 个预设</string>
     <string name="settingsactivity_069">保存失败</string>
@@ -1163,7 +1163,7 @@
     <string name="savedpicker_001">点按添加到当前对话，长按可查看内容或预览。图片会先进裁剪页。</string>
     <string name="savedpicker_002">还没有已保存的文件。\n导出的代码块、图片会出现在这里，之后可直接当附件添加，长按可查看。</string>
     <string name="savedpicker_003">选择已保存文件</string>
-    <string name="savedpicker_004">从已保存文件添加</string>
+    <string name="savedpicker_004">选已保存文件</string>
     <string name="savedpicker_005">文件已不存在，可能已被删除或改名</string>
     <string name="storageactivity_001">对话记录</string>
     <string name="storageactivity_002">图片附件</string>
@@ -1287,7 +1287,7 @@
     <string name="storageattachmentsactivity_043">删除</string>
     <string name="storageattachmentsactivity_044">取消</string>
     <string name="storageattachmentsactivity_045">删除中…</string>
-    <string name="storageattachmentsactivity_046">对话索引读取失败，已取消删除，请稍后重试</string>
+    <string name="storageattachmentsactivity_046">对话索引读不到，这次没有删除任何文件，返回后重新进入再试</string>
     <string name="storageattachmentsactivity_047">已删除 %1$d 张，释放 %2$s%3$s%4$s</string>
     
     <string name="storageattachmentsactivity_049">，%1$d 张被占用</string>
@@ -1318,7 +1318,7 @@
     <string name="storagefilesactivity_020">删除 %1$s？\n\n%2$s，此操作不可恢复。</string>
     
     <string name="storagefilesactivity_022">删除</string>
-    <string name="storagefilesactivity_023">删除失败，请稍后重试</string>
+    <string name="storagefilesactivity_023">删除失败，文件可能正在使用，稍后再试</string>
     <string name="storagefilesactivity_024">取消</string>
     <string name="storagemanager_001">内部存储：</string>
     <string name="storagemanager_002">外部存储：</string>
@@ -1426,7 +1426,7 @@
     <string name="themeeditactivity_007">新建主题</string>
     <string name="themeeditactivity_008">编辑主题 · %1$s</string>
     <string name="themeeditactivity_009">颜色已写入主题，保存后生效</string>
-    <string name="themeeditactivity_010">名称不能为空</string>
+    <string name="themeeditactivity_010">请先填一个名称</string>
     <string name="themeeditactivity_011">保存失败：存储不可写</string>
     <string name="themeeditactivity_012">已保存主题「%1$s」</string>
     <string name="themeeditactivity_013">另存为</string>
@@ -1467,17 +1467,17 @@
     <string name="themeeditactivity_052">保存并返回</string>
     <string name="themeeditactivity_053">继续编辑</string>
     <string name="themeeditactivity_054">确定</string>
-    <string name="themeeditactivity_055">名称不能为空</string>
+    <string name="themeeditactivity_055">请先填一个名称</string>
     <string name="themeeditactivity_056">取消</string>
     <string name="thememanageractivity_001">管理自定义主题</string>
     <string name="thememanageractivity_002">内置主题不可删除。自定义主题可导入、新建、复制、导出、预览与编辑。</string>
     <string name="thememanageractivity_003">导入</string>
     <string name="thememanageractivity_004">新建</string>
-    <string name="thememanageractivity_005">批量管理</string>
+    <string name="thememanageractivity_005">多选</string>
     <string name="thememanageractivity_006">导出</string>
     <string name="thememanageractivity_007">删除</string>
     <string name="thememanageractivity_008">退出多选</string>
-    <string name="thememanageractivity_009">批量管理</string>
+    <string name="thememanageractivity_009">多选</string>
     <string name="thememanageractivity_010">该主题文件缺失或版本不兼容</string>
     <string name="thememanageractivity_011">内置主题不参与批量操作</string>
     <string name="thememanageractivity_012">内置主题 · 不可删除</string>
@@ -1519,7 +1519,7 @@
     <string name="thememanageractivity_052">\n\n包含当前使用的主题，将自动切回「不使用自定义主题」。</string>
     <string name="thememanageractivity_053">批量删除</string>
     <string name="thememanageractivity_054">删除</string>
-    <string name="thememanageractivity_055">批量管理</string>
+    <string name="thememanageractivity_055">多选</string>
     <string name="thememanageractivity_056">已删除 %1$s 个主题</string>
     <string name="thememanageractivity_058">取消</string>
     <string name="thememanageractivity_059">无法打开文件选择器，请重试</string>
@@ -1534,7 +1534,7 @@
     <string name="thememanageractivity_068">已导入，有提示：\n%1$s</string>
     <string name="thememanageractivity_069">已导入。在外观中启用后生效。</string>
     <string name="thememanageractivity_070">确定</string>
-    <string name="thememanageractivity_071">名称不能为空</string>
+    <string name="thememanageractivity_071">请先填一个名称</string>
     <string name="thememanageractivity_072">取消</string>
     <string name="themepreviewactivity_001">Spinner 选中态</string>
     <string name="themepreviewactivity_002">主题预览 · 显示 %1$d%%</string>
@@ -1674,8 +1674,8 @@
     <string name="updateactivity_005">并行测速并发数</string>
     <string name="updateactivity_006">"范围 "</string>
     <string name="updateactivity_007">"，默认 "</string>
-    <string name="updateactivity_008">。并发越高越快，但同时挂起的 TLS 连接越多；</string>
-    <string name="updateactivity_009">老设备（内存 66MB 级）建议不超过 8。关闭并行测速后此值不生效。</string>
+    <string name="updateactivity_008">。数量越大越快，同时下载的文件也越多；</string>
+    <string name="updateactivity_009">内存小的设备建议填 4–8。关闭并行测速后此值不生效。</string>
     <string name="updateactivity_010">保存</string>
     <string name="updateactivity_015">并发数已设为 %1$s（下次测速生效）</string>
     <string name="updateactivity_017">取消</string>
@@ -1701,12 +1701,12 @@
     <string name="updateactivity_040">并行 %1$d 路</string>
     
     <string name="updateactivity_042">串行</string>
-    <string name="updateactivity_043">正在测速 0/%1$d…（%2$s，边测边排）</string>
+    <string name="updateactivity_043">正在测速 0/%1$d…（%2$s）</string>
     
     <string name="updateactivity_045">请先检查更新成功，再测速</string>
     <string name="updateactivity_046">单源</string>
     <string name="updateactivity_047">正在测速 %1$s…</string>
-    <string name="updateactivity_048">正在测速 %1$d/%2$d…（%3$s，边测边排）</string>
+    <string name="updateactivity_048">正在测速 %1$d/%2$d…（%3$s）</string>
     
     <string name="updateactivity_050">%1$s 测速：%2$s</string>
     <string name="updateactivity_051">不可用（未通过文件校验）</string>
@@ -1715,7 +1715,7 @@
     <string name="updateactivity_054">已选最快：%1$s  %2$d ms%3$s</string>
     <string name="updateactivity_055">全部镜像不可用，可试直连或自定义后重测</string>
     <string name="updateactivity_056">取消下载</string>
-    <string name="updateactivity_057">下载中…  经 %1$s（已清理 %2$d 个旧包）</string>
+    <string name="updateactivity_057">下载中…  经 %1$s（已清理 %2$d 个旧安装包）</string>
     
     
     <string name="updateactivity_060">下载中 %1$d%%   %2$s / %3$s</string>
@@ -1817,7 +1817,7 @@
     <string name="viewerexport_007">正在截图…</string>
     <string name="viewerexport_008">截图失败：内容尚未渲染完成，或预览已关闭，请重试。</string>
     <string name="viewerexport_009">正在编码并保存…</string>
-    <string name="viewerexport_010">截图失败：内容尚未渲染完成，请稍后重试。</string>
+    <string name="viewerexport_010">截图失败：内容还没显示完，等一会儿再截。</string>
     <string name="viewerexport_011">图片编码失败，请换个格式重试。</string>
     <string name="viewerexport_012">保存失败：exports 目录不可写。\n请检查存储权限，或到「小工具」确认根目录。</string>
     <string name="viewerexport_013">图片过大，内存不足，请缩小预览后重试。</string>
@@ -1829,7 +1829,7 @@
     <string name="viewerexport_019">原图直出（无背景）</string>
     <string name="viewerexport_020">已裁掉周围背景</string>
     <string name="viewerexport_021">当前可见区域</string>
-    <string name="viewerexport_028">长内容在部分系统上只导出当前可见区域。</string>
+    <string name="viewerexport_028">内容太长时，只导出屏幕上显示的部分。</string>
     <string name="viewerexport_029">重命名</string>
     <string name="viewerexport_030">只填文件名即可，扩展名 %1$s 会自动保留。</string>
     <string name="viewerexport_032">确定</string>
@@ -1864,12 +1864,12 @@
     <string name="activity_appearance_016">管理字体</string>
     <string name="activity_appearance_017">管理自定义主题</string>
     <string name="activity_appearance_018">全部跟随主题</string>
-    <string name="activity_appearance_019">ⓘ 临时保存与永久保存</string>
+    <string name="activity_appearance_019">仅本次生效与永久保存</string>
     <string name="activity_appearance_020">重置</string>
-    <string name="activity_appearance_021">临时保存</string>
+    <string name="activity_appearance_021">仅本次生效</string>
     <string name="activity_appearance_022">永久保存</string>
     <string name="activity_conversation_manager_001">历史</string>
-    <string name="activity_conversation_manager_002">工具</string>
+    <string name="activity_conversation_manager_002">小工具</string>
     <string name="activity_conversation_manager_003">新建</string>
     <string name="activity_conversation_manager_004">清空</string>
     <string name="activity_conversation_manager_005">按体积</string>
@@ -1903,7 +1903,7 @@
     <string name="activity_manager_001">管理</string>
     <string name="activity_manager_002">添加</string>
     <string name="activity_manager_003">新建</string>
-    <string name="activity_manager_004">批量管理</string>
+    <string name="activity_manager_004">多选</string>
     <string name="activity_manager_005">已选 0</string>
     <string name="activity_manager_006">操作一</string>
     <string name="activity_manager_007">操作二</string>
@@ -1975,18 +1975,16 @@
     <string name="activity_scan_001">加载</string>
     <string name="activity_settings_001">设置</string>
     <string name="activity_settings_002">常用</string>
-    <string name="activity_settings_003">6 项</string>
     <string name="activity_settings_004">自动生成对话标题</string>
     <string name="activity_settings_005">联网搜索</string>
-    <string name="activity_settings_006">允许 AI 搜索并读取网页  ⓘ</string>
+    <string name="activity_settings_006">允许 AI 搜索并读取网页</string>
     <string name="activity_settings_007">实时渲染</string>
     <string name="activity_settings_008">流式输出</string>
     <string name="activity_settings_009">外观</string>
     <string name="activity_settings_smooth">逐字渐显</string>
-    <string name="activity_settings_smooth_desc">回答逐字出现，可点气泡上的「直接显示」跳过  ⓘ</string>
+    <string name="activity_settings_smooth_desc">回答逐字出现，可点气泡上的「直接显示」跳过</string>
     <string name="activity_settings_010">内置默认</string>
     <string name="activity_settings_011">模型与提示词</string>
-    <string name="activity_settings_012">6 项</string>
     <string name="activity_settings_013">例如：用简洁的中文回答，先给结论再展开</string>
     <string name="activity_settings_014">可用占位符（发送时替换成当前设备的真实值）\n设备：{android} 系统版本 · {api} API 级别 · {webview} WebView 版本 · {model} 机型 · {brand} 厂商 · {cpu_abi} CPU 架构 · {app_version} 应用版本 · {app_package} 包名 · {locale} 语言 · {ua} UA 字符串\n屏幕：{screen} 分辨率 · {density} 屏幕密度\n时间：{date} 日期 · {time} 时间 · {datetime} 日期+时间 · {weekday} 星期 · {timezone} 时区\n存储：{free_storage} 可用空间</string>
     <string name="activity_settings_015">⚠ 请勿在系统提示词中填入 {date}、{time} 等时间类占位符。这类占位符每次请求都会变化，会导致服务商缓存失效、费用上升。需要当前时间时，请在消息中直接询问。</string>
@@ -2003,42 +2001,38 @@
     <string name="activity_settings_026">主题生成提示词</string>
     <string name="activity_settings_027">内置默认</string>
     <string name="activity_settings_028">联网与工具</string>
-    <string name="activity_settings_029">6 项</string>
     <string name="activity_settings_030">搜索服务</string>
-    <string name="activity_settings_031">Tavily 有免费额度；DeepSeek 按量计费  ⓘ</string>
-    <string name="activity_settings_032">仅保存在本机，不会上传  ⓘ</string>
+    <string name="activity_settings_031">Tavily 有免费额度；DeepSeek 按量计费</string>
+    <string name="activity_settings_032">仅保存在本机，不会上传</string>
     <string name="activity_settings_033">每轮工具调用上限</string>
-    <string name="activity_settings_034">每轮最多执行几次搜索  ⓘ</string>
+    <string name="activity_settings_034">每轮最多执行几次搜索</string>
     <string name="activity_settings_035">允许 AI 发起网络请求</string>
-    <string name="activity_settings_036">模型可直接访问公网地址  ⓘ</string>
+    <string name="activity_settings_036">模型可直接访问公网地址</string>
     <string name="activity_settings_037">允许访问内网地址</string>
-    <string name="activity_settings_038">允许访问路由器、NAS 等局域网设备  ⓘ</string>
+    <string name="activity_settings_038">允许访问路由器、NAS 等局域网设备</string>
     <string name="activity_settings_039">信任所有 HTTPS 证书</string>
-    <string name="activity_settings_040">关闭后流量可能被中途查看  ⓘ</string>
+    <string name="activity_settings_040">开启后不再校验证书与主机名，流量可能被中途查看</string>
     <string name="activity_settings_041">上限与配额</string>
-    <string name="activity_settings_042">10 项</string>
-    <string name="activity_settings_043">调小更省钱，调大可能超服务商上限  ⓘ</string>
-    <string name="activity_settings_044">附件正文送模上限（字符，0=不截断）</string>
-    <string name="activity_settings_045">附件合计上限（万字符，100-100000）</string>
-    <string name="activity_settings_046">单次附件数（1-20）</string>
-    <string name="activity_settings_047">图片单张上限（MB，1-100）</string>
-    <string name="activity_settings_048">工具结果截断（KB，4-1024）</string>
-    <string name="activity_settings_049">HTTP 工具超时（秒，5-120）</string>
-    <string name="activity_settings_050">单次搜索条数（1-20）</string>
-    <string name="activity_settings_051">单条搜索摘要长度（字符，200-8000）</string>
-    <string name="activity_settings_052">图片送模最大边（px，512-4096）</string>
-    <string name="activity_settings_053">单轮视觉图片张数（1-10）</string>
+    <string name="activity_settings_043">调小更省钱，调大可能超服务商上限</string>
+    <string name="activity_settings_044">附件正文最多发送多少字（0=不限）</string>
+    <string name="activity_settings_045">附件合计上限（万字符）</string>
+    <string name="activity_settings_046">单次附件数（1-20 个）</string>
+    <string name="activity_settings_047">单张图片上限（MB，1-100）</string>
+    <string name="activity_settings_048">工具结果最多保留（KB，4-1024）</string>
+    <string name="activity_settings_049">网页请求超时（秒，5-120）</string>
+    <string name="activity_settings_050">单次搜索条数（1-20 条）</string>
+    <string name="activity_settings_051">单条摘要长度（字，200-8000）</string>
+    <string name="activity_settings_052">图片发送前最长边（像素，512-4096）</string>
+    <string name="activity_settings_053">单轮最多发几张图片（1-10）</string>
     <string name="activity_settings_054">调试与性能</string>
-    <string name="activity_settings_055">8 项</string>
     <string name="activity_settings_056">启用调试日志</string>
-    <string name="activity_settings_057">429 自动重试</string>
-    <string name="activity_settings_058">遇限流自动等待重试  ⓘ</string>
-    <string name="activity_settings_059">最多重试次数（1-20）</string>
-    <string name="activity_settings_060">首次等待（秒，1-30）</string>
-    <string name="activity_settings_061">单次最长等待（秒，1-120）</string>
-    <string name="activity_settings_062">指数退避（2s → 4s → 8s）</string>
+    <string name="activity_settings_057">请求太频繁时自动等待重试</string>
+    <string name="activity_settings_058">遇限流自动等待重试</string>
+    <string name="activity_settings_059">最多重试几次（1-20）</string>
+    <string name="activity_settings_060">第一次等多久（秒，1-30）</string>
+    <string name="activity_settings_061">单次最长等多久（秒，1-120）</string>
+    <string name="activity_settings_062">每次等待时间翻倍</string>
     <string name="activity_settings_063">数据与关于</string>
-    <string name="activity_settings_064">4 项</string>
     <string name="activity_settings_065">存储空间</string>
     <string name="activity_settings_066">使用统计 →</string>
     <string name="activity_settings_067">查询余额</string>
@@ -2157,7 +2151,7 @@
     <string name="activity_appearance_tag_002" formatted="false">只调整文字大小，按钮和布局尺寸不变。可设为 50%~250%，默认 100%，按需要调整即可。主题不会改变这项设置。</string>
     <string name="activity_appearance_tag_003">界面文字的 5 档微调，独立于「显示大小」。显示大小是整体倍率，字体大小是在此基础上再叠加的档位；两者都只作用于原生界面文字，消息页文字只跟随显示大小。</string>
     <string name="activity_appearance_tag_004">覆盖优先级：你手动改过的项 大于 自定义主题 大于 内置默认。选中主题只重置「跟随主题」的项，已手动改过的项会保留。每项旁的「跟随主题」可单项清除覆盖。</string>
-    <string name="activity_appearance_tag_005">临时保存只在本次运行生效，应用被杀或重启后自动回到上次永久保存的外观；永久保存会写入配置文件，重启后仍然保留。两者都不删除已导入的字体与主题文件；重置只回到内置默认，仍需点永久保存才写盘。</string>
+    <string name="activity_appearance_tag_005">「仅本次生效」只改这一次运行中的外观，应用被杀或重启后回到上次保存的样子；「永久保存」会写入配置文件，重启后仍然保留。两者都不删除已导入的字体与主题文件；重置只回到内置默认，仍需点「永久保存」才写盘。</string>
     <string name="activity_settings_tag_001">允许 AI 调用搜索/抓取工具，使用 DeepSeek Search API（需配置 DeepSeek API Key）</string>
     <string name="activity_settings_tag_smooth">回答先逐字淡入，阅读节奏更平稳。接近收尾时气泡上方会出现「直接显示」，点一下就立刻显示全文；按发送键下方的停止键也会停在这里，不再继续渐显。</string>
     <string name="activity_settings_tag_002">Tavily：经自建网关调用，默认选项；DeepSeek：使用 DeepSeek 提供商的 API Key，按次计费。</string>
@@ -2177,10 +2171,10 @@
     <string name="renderer_005">已导入</string>
     <string name="renderer_006">运行</string>
     <string name="renderer_007">预览</string>
-    <string name="renderer_008">── 折叠思考 ──</string>
-    <string name="renderer_022">── 折叠思考（{n} tokens）──</string>
-    <string name="renderer_009">── 展开思考（{n} tokens）──</string>
-    <string name="renderer_010">（点击展开）</string>
+    <string name="renderer_008">收起思考过程</string>
+    <string name="renderer_022">收起思考过程 · {n} tokens</string>
+    <string name="renderer_009">展开思考过程 · {n} tokens</string>
+    <string name="renderer_010">展开</string>
     <string name="renderer_011">收起更早的 {n} 条</string>
     <string name="renderer_012">更早的 {n} 条工具记录 · 点开</string>
     <string name="renderer_013">上滑加载更早的 {n} 条消息</string>
@@ -2191,7 +2185,7 @@
     <string name="renderer_018">HTTP 429：请求过于频繁（服务端未返回具体原因）</string>
     <string name="renderer_019">正在重试…</string>
     <string name="renderer_020">直接显示</string>
-    <string name="renderer_021">── 展开思考（思考中…）──</string>
+    <string name="renderer_021">展开思考过程 · 思考中…</string>
     <string name="settingsactivity_071">货币：</string>
     <string name="settingsactivity_072">总余额：</string>
     <string name="settingsactivity_073">充值余额：</string>
@@ -2244,8 +2238,8 @@
     <string name="noticeactivity_011">正在加载公告</string>
     <string name="noticeactivity_012">重试</string>
     <string name="aboutactivity_025">历史公告</string>
-    <string name="aboutactivity_026">导出关闭思考诊断日志</string>
-    <string name="aboutactivity_027">还没有诊断记录，先选「关闭」发一条消息，再回来导出</string>
+    <string name="aboutactivity_026">导出排查日志</string>
+    <string name="aboutactivity_027">还没有排查记录，在设置里打开「记录最近 3 次请求」后发一条消息，再回来导出</string>
     <string name="aboutactivity_028">已导出：%1$s</string>
     <string name="aboutactivity_029">导出失败，存储空间不可写</string>
     <string name="aboutactivity_030">分享诊断日志</string>
@@ -2262,7 +2256,7 @@
     <string name="modelconfigactivity_162">图片输入：不支持</string>
     <string name="modelconfigactivity_163">关闭</string>
     <string name="modelconfigactivity_164">\n\n探测明细：\n</string>
-    <string name="feedbackcomposeactivity_033">撤销没成功，请稍后重试</string>
+    <string name="feedbackcomposeactivity_033">撤销没成功，检查网络后重试</string>
     <string name="feedbackcomposeactivity_034">撤销提交</string>
     <string name="feedbackcomposeactivity_035">正在撤销…</string>
     <string name="feedbackcomposeactivity_036">邮件还没发出，撤销后可以带着内容重新编辑。</string>
@@ -2280,6 +2274,14 @@
     <string name="mainactivity_181">直接显示完整回答</string>
     <string name="mainactivity_182">直接显示</string>
     <string name="mainactivity_183">读到这里，就可以点「同意并继续」。</string>
+    <string name="mainactivity_184">还没有可用的模型 · 点这里去配置</string>
+    <!-- 首次启动：标题下面先说清楚三件事，完整说明与免责声明接在后面 -->
+    <string name="mainactivity_185">「从这里重新开始」删掉这条之后的消息；「复制为新对话」把这些消息另存一份，原对话不动。</string>
+    <!-- 设置里三处说明行的开关：原来说明藏在 ⓘ 里，点不出提示的用户只能自己猜 -->
+    <string name="activity_settings_077">边生成边排版，设备较弱时可能卡顿</string>
+    <string name="activity_settings_078">回答一段段地出现；关闭后要等全部生成完才显示</string>
+    <string name="activity_settings_079">关闭后要等这一轮全部生成完才看到回答</string>
+    <string name="mainactivity_186">这是你自己配的 AI 对话工具：在「设置 → 模型配置」里填入服务商的 API Key，就能开始提问、翻译、拍题。对话与附件只保存在本机；不开联网搜索时，只有你问的内容会发给所选模型。</string>
     <string name="offline_banner_text">当前无网络连接，无法发送消息</string>
     <string name="offline_banner_action">去设置</string>
     <string name="offline_toast">网络已断开，请检查 WiFi 或热点连接</string>
@@ -2313,7 +2315,7 @@
     <string name="chatstreamrunner_027">连接被服务端重置</string>
     <string name="chatstreamrunner_028">无法解析服务器地址，检查提供商地址是否正确</string>
     <string name="chatstreamrunner_029">网络异常，检查网络后重试</string>
-    <string name="chatstreamrunner_030">这个模型收到关闭后仍会先想一段，已把思考部分收进思考块。换个模型或选一档思考可得到更直接的作答。</string>
+    <string name="chatstreamrunner_030">这个模型不能完全关闭思考，思考过程已折叠起来</string>
     <!-- 反馈附件：应用内文件选择 -->
     <string name="feedbackcomposeactivity_040">应用内添加</string>
     <string name="feedbackcomposeactivity_041">应用内文件内容会随反馈上传，配置里的密钥自动打码。</string>

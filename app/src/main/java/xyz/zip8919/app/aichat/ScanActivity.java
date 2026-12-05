@@ -204,7 +204,8 @@ public class ScanActivity extends ThemedActivity {
         for (int code : SCAN_KEY_CODES) {
             if (keyCode == code) {
                 LogUtil.d(TAG, "scan key detected: %d", keyCode);
-                AcToast.show(this, Strings.get(R.string.scanactivity_002, keyCode));
+                // 只回一句「正在打开扫描」：按键码是给排查用的，弹给用户看不懂
+                AcToast.show(this, Strings.get(R.string.scanactivity_002));
                 expectingScanResult = true;
                 try {
                     Intent intent = new Intent();

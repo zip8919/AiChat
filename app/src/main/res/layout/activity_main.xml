@@ -23,6 +23,8 @@
              minHeight 48dp 保住触控高度与头部行高（model_row 也是 48dp）。 -->
         <Spinner android:id="@+id/model_spinner" android:background="@android:color/white" android:padding="8dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:paddingTop="2dp" android:paddingBottom="2dp" />
     </LinearLayout>
+    <!-- 没有可用模型时顶栏下拉是空白框，这一行给出下一步：点一下直接进模型配置 -->
+    <TextView android:id="@+id/empty_model_hint" android:textSize="12sp" android:textColor="@android:color/white" android:background="@color/primary_dark" android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/mainactivity_184" />
     <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:background="@color/primary_dark" android:padding="4dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:id="@+id/thinking_row">
         <TextView android:textSize="12sp" android:textColor="@android:color/white" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/activity_main_001" />
         <Spinner android:id="@+id/thinking_spinner" android:background="@android:color/white" android:padding="4dp" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginLeft="8dp" android:layout_weight="1" android:paddingTop="4dp" android:paddingBottom="4dp" />
@@ -52,7 +54,11 @@
     <HorizontalScrollView android:id="@+id/attachment_scroll" android:scrollbars="none" android:background="@color/background" android:paddingLeft="8dp" android:paddingRight="8dp" android:paddingTop="4dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
         <LinearLayout android:id="@+id/attachment_bar" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" />
     </HorizontalScrollView>
+    <!-- 本对话用量：默认只留一行总量，点一下展开命中与生成速度。
+         窄屏上两行常驻会挤掉输入区上方的空隙，明细又没有每次都要看的必要，
+         所以收起态只写「本对话 N tokens」，需要时再点开。 -->
     <TextView android:id="@+id/usage_bar" android:textSize="11sp" android:textColor="#777777" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:maxLines="2" android:ellipsize="end" android:lineSpacingExtra="1dp" android:background="@color/background" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <TextView android:id="@+id/stop_button" android:textSize="12sp" android:textColor="#c62828" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="10dp" android:paddingBottom="6dp" android:background="@color/background" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/mainactivity_124" android:gravity="center" />
     <LinearLayout android:orientation="vertical" android:background="@color/white" android:layout_width="match_parent" android:layout_height="wrap_content">
         <LinearLayout android:id="@+id/input_action_bar" android:orientation="horizontal" android:gravity="center_vertical" android:background="@color/white" android:paddingLeft="8dp" android:paddingRight="8dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="34dp">
             <TextView android:id="@+id/clear_input_button" android:textSize="20sp" android:textColor="#90a4ae" android:gravity="center" android:includeFontPadding="false" android:background="?android:attr/selectableItemBackground" android:layout_width="44dp" android:layout_height="34dp" android:contentDescription="@string/activity_main_006" android:text="×" />
