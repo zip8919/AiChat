@@ -1065,12 +1065,12 @@
     <string name="promptmode_001">升级前的提示词</string>
     <string name="promptmode_002">改用自定义</string>
     <string name="promptmode_003">恢复默认</string>
-    <string name="promptmode_004">恢复内置默认</string>
-    <string name="promptmode_005">输入框里的 %1$s 字会丢失。恢复后使用应用内置的提示词，随版本更新。</string>
-    <string name="promptmode_007">内置默认不可改，点「改用自定义」可以自己写</string>
-    <string name="promptmode_008">已恢复内置默认，点「保存」后生效</string>
+    <string name="promptmode_004">恢复内置默认？</string>
+    <string name="promptmode_005">输入框里的 %1$s 字会丢失。</string>
+    <string name="promptmode_007">内置默认不能改</string>
+    <string name="promptmode_008">已恢复内置默认，保存后生效</string>
     <string name="promptmode_009">自定义</string>
-    <string name="promptmode_010">内置默认随应用版本更新，不用手动改。想自己写就点「改用自定义」。</string>
+    <string name="promptmode_010">内置默认，随应用版本更新</string>
     <string name="settingsactivity_001">你是一个标题生成助手。根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、不要解释、不要换行。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>
@@ -2173,7 +2173,7 @@
     <string name="activity_settings_tag_008">改小可以省钱省内存，改大容易撞端点限制。附件正文上限填 0 表示不截断。</string>
     <string name="activity_settings_tag_009">仅对「请求过于频繁」(HTTP 429) 生效；服务端返回 Retry-After 时以它为准。</string>
     <string name="conversation_load_parsing">正在解析 %1$d 条消息</string>
-    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核版本为 {webview}。请优先使用 ES5 写法；如果该内核支持 ES6，可以直接使用对应语法。只输出一个 ```js 代码块，变量用 var 声明，代码可直接运行并输出结果。</string>
+    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核版本为 {webview}。输出一个 ```js 代码块。</string>
     <string name="renderer_001">复制</string>
     <string name="renderer_002">已复制</string>
     <string name="renderer_003">保存</string>

@@ -87,7 +87,7 @@ final class ThemePromptStore {
         b.append("【一、这是什么软件、界面由什么构成】").append('\n');
         b.append("一个运行在 Android 4.4（API 18/19）上的 AI 对话客户端，屏幕很窄（258dp 宽）。").append('\n');
         b.append("· 原生界面：顶部有模型选择、思考等级、扫描按钮；下面是消息区；底部是输入框。按钮、卡片、顶部栏、输入框的颜色由 16 个 token 控制，CSS 不影响它们。").append('\n');
-        b.append("· 消息区：不是原生控件，而是一个 WebView，把 AI 回复的 Markdown 渲染成 HTML。内核是 Chromium 30，不支持 CSS 变量 var()、flex、gap、object-fit；请用传统写法（float / inline-block / border / border-radius / background）。").append('\n');
+        b.append("· 消息区：不是原生控件，而是一个 WebView，把 AI 回复的 Markdown 渲染成 HTML。内核是 Chromium 30，不支持 CSS 变量 var()、flex、gap、object-fit。").append('\n');
         b.append("· 主题分 light（浅色）与 dark（深色）两套，用户可随时切换。").append('\n');
         b.append("").append('\n');
         b.append("【二、主题能改什么（不只是颜色）】").append('\n');
@@ -130,9 +130,8 @@ final class ThemePromptStore {
         b.append("2. light 与 dark 两套都要写完整；每套的 css 必须非空，且至少包含一条改形状/样式的规则（如 border-radius 或 border），不能只给颜色。").append('\n');
         b.append("3. css 是单行字符串：CSS 内部一律不要用双引号（需要引号时用单引号），不要写真实换行，多条规则直接连写。JSON 里的双引号只用于字段名和字符串值。").append('\n');
         b.append("4. JSON 里不要写注释（// 或 /* */），不要尾逗号，不要用单引号包字段名。").append('\n');
-        b.append("5. 不要用 position:fixed、@import、url(http...)、javascript:；不要给 body/pre/table/img 设固定像素 width、overflow-x、word-wrap、white-space:nowrap（会撑破 258dp 窄屏）。").append('\n');
-        b.append("6. 只使用第三节列出的选择器。请输出完整闭合的 JSON，不要截断。").append('\n');
-        b.append("7. 整个 JSON 必须格式化输出：每对字段单独一行，用 2 个空格缩进，token 一个一行。"
+        b.append("5. 只使用第三节列出的选择器。请输出完整闭合的 JSON，不要截断。").append('\n');
+        b.append("6. 整个 JSON 必须格式化输出：每对字段单独一行，用 2 个空格缩进，token 一个一行。"
                 + "只有 css 的字符串值内部保持单行（那是 CSS，不是 JSON 结构）。不要输出压成一行的 JSON。").append('\n');
         b.append("").append('\n');
         b.append("【七、完整示例（示范「棕色方形搜索卡片 + 代码卡片特定样式」，仅供格式参考，不要照抄配色）】").append('\n');

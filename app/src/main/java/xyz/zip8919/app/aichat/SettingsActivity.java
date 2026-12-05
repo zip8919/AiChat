@@ -8,9 +8,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.method.ArrowKeyMovementMethod;
+import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.AdapterView;
@@ -155,6 +158,9 @@ public class SettingsActivity extends ThemedActivity {
     private boolean presetUserPicked;
     /** 点开下拉时停在哪一项，回调里据此判断是否真的换了选择。 */
     private int presetPosAtTouch = -1;
+    /** 提示词框里这次按下后是否拖动过：拖动是翻，松手不该再弹提示。 */
+    private boolean promptFieldDragged;
+    private float promptDragStartY;
     /**
      * 页面内的提示词来源状态。真实值在点「保存」时才写进 SharedPreferences，
      * 与页面上其它设置一致；保存前切换预设、恢复默认都只改这里。
@@ -193,16 +199,37 @@ public class SettingsActivity extends ThemedActivity {
     private void initViews() {
         scrollView = (FormScrollView) findViewById(R.id.settings_scroll);
         systemPromptEdit = (EditText) findViewById(R.id.system_prompt_edit);
-        // 内置默认态要能滚动看全文、但不能输入：暂时摘掉 KeyListener，
-        // 切到自定义时再装回去，比 setFocusable(false) 好——后者连滚动一起禁掉。
+        // 内置默认态要能滚动看全文、但不能输入：摘掉 KeyListener，切到自定义时再装回去。
+        // 注意摘掉 KeyListener 会把滚动方法一并清空，必须另外补一个（见 applyPromptMode），
+        // 否则超出 6 行的内容在框里既滚不动、也翻不到。
         systemPromptKeyListener = systemPromptEdit.getKeyListener();
+        // 只读态内容比框高时，把手指拖动交给输入框自己消化：这个表单是普通 ScrollView，
+        // 旧系统没有嵌套滚动，不拦的话外层会把整个手势抢走，框内一个字都翻不过去。
+        systemPromptEdit.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    promptDragStartY = event.getY();
+                    promptFieldDragged = false;
+                    boolean scrollable = !customPromptDraft
+                            && (v.canScrollVertically(1) || v.canScrollVertically(-1));
+                    v.getParent().requestDisallowInterceptTouchEvent(scrollable);
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    int slop = ViewConfiguration.get(SettingsActivity.this).getScaledTouchSlop();
+                    if (Math.abs(event.getY() - promptDragStartY) > slop) promptFieldDragged = true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return false; // 不消费事件：点击仍交给 OnClickListener
+            }
+        });
         promptModeButton = (Button) findViewById(R.id.prompt_mode_button);
         systemPromptFullscreen = (Button) findViewById(R.id.system_prompt_fullscreen);
         // 一个按钮承担两态：内置默认时「改用自定义」，自定义时「恢复默认」。
         // 分开放两个按钮在 258dp 的标题行上排不下，且两态互斥，不会同时出现。
         promptModeButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (PromptMode.isCustom(SettingsActivity.this)) {
+                if (customPromptDraft) {
                     confirmRestoreDefault();
                 } else {
                     switchToCustom();
@@ -533,18 +560,23 @@ public class SettingsActivity extends ThemedActivity {
                                 ? defaultSystemPromptTemplate() : saved);
             }
             systemPromptEdit.setKeyListener(systemPromptKeyListener);
+            systemPromptEdit.setMovementMethod(ArrowKeyMovementMethod.getInstance());
             systemPromptEdit.setCursorVisible(true);
             promptModeButton.setText(Strings.get(R.string.promptmode_003));
             systemPromptFullscreen.setVisibility(View.VISIBLE);
         } else {
             systemPromptEdit.setText(defaultSystemPrompt(this));
             systemPromptEdit.setKeyListener(null);
+            // 摘掉 KeyListener 会连滚动方法一起清空，只读的长文本就再也翻不到；
+            // 补回滚动方法，框内才能上下拖。
+            systemPromptEdit.setMovementMethod(ScrollingMovementMethod.getInstance());
             systemPromptEdit.setCursorVisible(false);
             promptModeButton.setText(Strings.get(R.string.promptmode_002));
             systemPromptFullscreen.setVisibility(View.GONE);
             // 只读态点输入框不会获得焦点，用点击事件说明为什么改不了
             systemPromptEdit.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
+                    if (promptFieldDragged) return; // 刚才是拖动翻页，不是点击
                     AcToast.show(SettingsActivity.this, Strings.get(R.string.promptmode_007));
                 }
             });
