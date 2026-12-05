@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过 GitHub REST API 提交（本地 git 连不上 github.com，全程走 HTTPS API）。
+"""本地 git 不通时用本脚本走 HTTPS API；常规发版优先用 tools/release.sh，功能更完整。
 
 本地 HEAD 就是上一个已发布的提交，用它做 base_tree；改动按文件逐个上传 blob，
 组一棵新树，再建提交、移动分支指针。

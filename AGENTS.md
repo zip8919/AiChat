@@ -4,7 +4,7 @@
 
 **动手前先读 [§12 兼容性红线](#12-兼容性红线)。** 这里大多数「现代写法」在 API 19 上会直接崩溃或白屏。
 
-**提交与发版只用 `tools/release.sh`，构建只用 `./gradlew clean assembleDebug`。** 不用 `contents` 接口的多文件提交，不用沙箱默认的 Gradle 配置，不手工拼接口。绕开这一步，后面每一项都会在本机或仓库里留下一处对不上的东西，排查成本远高于照流程走（见 [§11.9](#119-环境与提交的固定做法)）。
+**提交与发版只用 `tools/release.sh`，构建只用 `./gradlew clean assembleDebug`。** 不用 `contents` 接口的多文件提交，不用沙箱默认的 Gradle 配置，不手工拼接口。绕开这一步，后面每一项都会在本机或仓库里留下一处对不上的东西，排查成本远高于照流程走（见 [§11.8](#118-环境准备与提交的-api-坑)）。
 
 ## 1. 项目概览
 
@@ -17,7 +17,7 @@ AiChat 是运行在 Android 词典笔上的 AI 对话客户端：传统原生 An
 | minSdk / targetSdk / compileSdk | 18 / 18 / 34 |
 | 源码语言 | Java 8；无 Kotlin、无 AndroidX、无第三方 UI 库 |
 | 构建 | AGP 8.2.2 + Gradle 8.2 + JDK 17 |
-| 规模 | 154 个 Java 文件 / 约 6.2 万行；32 个 Activity；48 个布局 |
+| 规模 | 160 个 Java 文件 / 约 6.7 万行；32 个 Activity；49 个布局 |
 
 `targetSdk 18` 是刻意选择：保留安装时授权，不引入运行时权限流程。改这个值会同时牵动权限、APK 安装器、文件 URI 三条链路。
 
@@ -29,9 +29,12 @@ AiChat/
 │   ├── build.gradle                  # 版本号、签名、ABI 分包、依赖
 │   ├── keystore/mc.jks               # 发布签名库（debug 包同样使用）
 │   └── src/main/
-│       ├── AndroidManifest.xml       # 25 个 Activity + 2 个 Provider
-│       ├── java/xyz/zip8919/app/aichat/   # 121 个类，单包平铺
-│       └── res/                      # 37 个布局 + 图标 + values
+│       ├── AndroidManifest.xml       # 32 个 Activity + 2 个 Provider
+│       ├── java/xyz/zip8919/app/aichat/   # 160 个类，单包平铺
+│       └── res/                      # 49 个布局 + 图标 + 资源
+│           ├── layout/               # 31 activity_* / 13 item_* / 2 dialog_* / 2 spinner_* / 1 view_*
+│           ├── values/               # colors / ids / strings / strings_ui / styles
+│           └── xml/network_security_config.xml
 ├── .github/
 │   ├── workflows/release.yml         # 推送 v* 标签触发构建与发布
 │   └── RELEASE_NOTES.md              # CI 直接读它当 Release 正文
@@ -39,8 +42,12 @@ AiChat/
 │   └── rendering-test-suite.md       # 渲染能力的手测语料
 ├── tools/
 │   ├── build_debug.sh                # 无 Gradle 时的手工出包
+│   ├── release.sh                    # 改版本 → 构建 → 提交 → 打 tag → 等 CI → 校验
 │   ├── dexcheck.py                   # dex 里 R 常量与资源表比对
-│   └── regression_check.py           # 界面文案回归检查
+│   ├── regression_check.py           # 界面文案回归检查
+│   ├── check_page_js.py              # 渲染页脚本的静态检查
+│   ├── ghcommit.py                   # 走 API 的单文件提交小工具
+│   └── thinkingcheck/                # 思考档位与配置迁移的离线校验
 ├── build.sh / build.bat / build.ps1  # 三平台构建封装
 ├── gradlew / gradlew.bat / gradle/
 ├── README.md / AGENTS.md / LICENSE
@@ -428,8 +435,13 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 2. `versionCode` +1、`versionName` 修订号 +1（`-v` 可指定，`--no-bump` 表示已手改）。
 3. 写入 `.github/RELEASE_NOTES.md`，CI 用 `body_path` 把它当 Release 正文（写什么见下方「发布注记」）。整篇只保留本版说明，旧版条目留在各自的 Release 页面。
 4. 本地构建 debug，读包内 `versionCode` / `versionName`，与仓库不一致就停。
-5. 逐个文件读远端 blob `sha` 后 PUT 到 `master`，每个文件提交后立即回读比对；随后在最后一个提交上建 `vX.Y.Z` 标签（同名标签先删再建）。
+5. 逐个文件读远端 blob `sha` 后 PUT 到 `master`，每个文件提交后立即回读比对；随后在最后一个提交上建 `vX.Y.Z` 标签。
 6. 每 15 秒查一次 Actions 运行状态，`completed` 后取结论；再校验 Release 里 5 个 APK 与 `speedtest.txt` 齐全、正文是本版。
+
+标签的两条硬约束：
+
+- 同名标签已存在时先 `DELETE /git/refs/tags/<tag>` 再 `POST /git/refs`；直接 `PATCH` 改指向不触发 CI。
+- 刚推标签后的第一次查询可能返回空列表。等「有运行且 `status=completed`」才算结束，超过 6 分钟没结果就停下报状态，只看 `conclusion` 判断成败。
 
 手工提交时的约束（脚本已内置，改脚本时不要破坏）：
 
@@ -462,41 +474,29 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - 升级覆盖安装不丢会话与设置。
 ```
 
-### 11.9 环境与提交的固定做法
+### 11.8 环境准备与提交的 API 坑
 
-在沙箱或新机器上干活时，下面几条是按「先试一次、失败一次」总结出来的。**照着做，不要自己另找绕法**；每一条都写明了不照做会浪费什么。
-
-**拉代码**
-
-- 网络不稳是常态。读文件优先 `GET /contents/<path>?ref=<分支>`；要找全量文件列表用一次 `git/trees?recursive=1`，不要逐个猜路径。
-- `git fetch` / `git push` 可能直接返回 `502`。重试两次仍失败就改用 Git Data API，不要在 git 上反复试。
-- `curl` 一定要带 `-m 60` 和 `-w '%{http_code}'`，并把响应写进文件再解析。不加超时的话，请求卡住时脚本会一直等；不打印状态码的话，空响应会变成 JSON 解析报错，看不出是接口问题还是内容问题。
-- 接口返回 `5xx` 或超时，按 2、4、8、16、30 秒退避，累计 2 分钟仍失败就停下报状态。不要连发同一请求，也不会因为重试而变快。
+在沙箱或新机器上干活时，下面几条都是踩过的坑。**照着做，不要自己另找绕法**；网络选路与 Git 优先见 §11.11，发版流程与标签见 §11.7。
 
 **构建环境**
 
-- 沙箱默认没有 Android SDK。用 Google 官方 commandlinetools，装 `platform-tools`、`platforms;android-34`、`build-tools;34.0.0`，装之前先 `--licenses` 接受协议。只装这三个，不要装模拟器和系统镜像。
-- `--licenses` 与 `sdkmanager <包名>` **不读同一个地址**：前者走 Google 源，下载失败时会打出「All SDK package licenses accepted」，其实一个许可文件都没写，随后 Gradle 报许可证未接受。装包时用 `SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/` 走镜像，许可在装包时一并写进 `licenses/`。
+- 沙箱默认没有 Android SDK。用 Google 官方 commandlinetools，装 `platform-tools`、`platforms;android-34`、`build-tools;34.0.0`，只装这三个，不要装模拟器和系统镜像。
+- `--licenses` 与 `sdkmanager <包名>` **不读同一个地址**：前者走 Google 源，下载失败时也会打出「All SDK package licenses accepted」，其实一个许可文件都没写，随后 Gradle 报许可证未接受。
+- 装包时用 `SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/` 走镜像，许可在装包时一并写进 `licenses/`。
 - JDK 要 17（AGP 8.2 不接受 20）。沙箱默认的 JDK 20 起 Gradle 直接报版本不支持，改用清华 Adoptium 镜像取 17。
 - 沙箱自带的 `~/.gradle/init.gradle` **已损坏**（`mavelCentral()` 拼写错误，Gradle 一启动就报 `Unexpected input: '{'`）。那是共享文件，不要去改它；用独立的 `GRADLE_USER_HOME` 建一个干净的 Gradle 主目录。
-- 脱离那份 init 后，插件仓库会解析失败（`Plugin com.android.application ... not found`）。原因是它原本配了国内镜像。用 `-I <自己的 init 脚本>` 把 `pluginManagement` 和依赖仓库都指到阿里云镜像，再跑 Gradle。
+- 脱离那份 init 后，插件仓库会解析失败（`Plugin com.android.application ... not found`）。用 `-I <自己的 init 脚本>` 在 `settingsEvaluated` 里 `clear()` 后重设 `pluginManagement` 与依赖仓库，再跑 Gradle。
 - `--init-script /dev/null` 不可用（Gradle 认为它不是文件），而且全局 init 仍会加载，换空文件解决不了问题。
 - 第一次构建要下载 Gradle 发行包和依赖，几分钟内没出 `BUILD SUCCESSFUL` 就去 `--info` 看是在下载还是卡住，不要反复重启构建。
 
-**提交**
+**提交（走 API 时）**
 
 - **更新已有文件必须同时带该文件的 blob `sha` 和 Base64 编码后的 `content`。** 拿提交 sha 会得到 `409 does not match`；漏了 `sha` 会得到 `422 sha wasn't supplied`；传明文会得到 `content is not valid Base64`。
 - **`contents` 接口的 `files` 字段不存在。** 一次提交多个文件时，多出来的文件会被静默忽略，接口照常返回 `200`。要么逐个文件提交，要么用 Git Data API（`blobs` → `tree` + `base_tree` → `commit` → `PATCH refs/heads/master`）。
+- 降到 API 后：读文件用 `GET /contents/<path>?ref=<分支>`，要全量文件列表用一次 `git/trees?recursive=1`，不要逐个猜路径。
 - 提交脚本只能读**刚改过的那个工作副本**。同时存在多份拷贝时，先确认路径，再用「文件里是否包含本次要写入的关键字」做断言；否则会把上一版内容再推一遍，看起来成功，实际什么都没变。
 - 每次提交后回读远端内容与本地比对。这一步花几秒，省掉的是「CI 跑完发现发的还是旧包」。
 - 接口返回 `200` 不代表内容进去了。判断依据是回读结果，不是状态码。
-
-**打标签与等 CI**
-
-- 标签只能指向最终那个提交。`RELEASE_NOTES.md`、版本号、代码改动必须落在同一个提交里，否则 Release 正文和包内容会对不上。
-- 同名标签已存在时，`PATCH` 重建不会触发 CI。先 `DELETE /git/refs/tags/<tag>`，再 `POST /git/refs`。
-- 刚推标签后第一次查询可能返回空列表。等「有运行且 `status=completed`」才算结束，15 秒查一次，超过 6 分钟没结果就停下报状态。
-- 只看 `conclusion` 判断成败；`success` 之后再校验 Release 里的 5 个包与 `speedtest.txt`。
 
 **这些做法已经收进脚本**
 
@@ -506,9 +506,9 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | 构建 | `./gradlew clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名 |
 | 发版 | `RELEASE_TOKEN=xxx ./tools/release.sh -m "..." -n "..."` | 版本号自增、Release 正文、tag 重建、等 CI、校验发布物 |
 
-脚本覆盖不到的只剩环境准备（SDK 与 Gradle 主目录）和网络重试，这两项按上面各节照做即可。
+脚本覆盖不到的只剩环境准备与网络重试，前者按本节、后者按 §11.11 照做。
 
-### 11.8 文档维护
+### 11.9 文档维护
 
 | 文档 | 面向谁 | 写什么 | 不写什么 |
 |---|---|---|---|
@@ -522,9 +522,9 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - 主文档只写**当前有效状态**，不写"以前是 X 现在是 Y"的演进过程。
 - 新增或修改阈值时，同步 `Limits` 的注释与本文 §12 的对应条目。
 - 类职责变化时更新 §6；新增"想改 X"的入口时更新 §10。
-- 新增界面文案时的存放位置、命名与写法见 §11.9。
+- 新增界面文案时的存放位置、命名与写法见 §11.10。
 
-### 11.9 界面文案
+### 11.10 界面文案
 
 **用户能看到、能听到的文字，一律写在资源文件里，代码与布局里不留中文字面量。** 包括 Toast、对话框标题与按钮、列表项、错误提示、空状态、占位符提示、无障碍描述。
 
@@ -570,7 +570,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - **单位、HTML 片段不能当借口延续拼句**。`"已用 " + size`、`标题 + " · 深色"`、`"搜索" + query + "（" + n + " 条）"` 都是在拼一句话，必须合成 `已用 %1$s`、`%1$s · 深色`、`搜索：%1$s（%2$d 条）`。例外指的是「这段内容本身不是话」，不是「这句话里有单位」。
 - 当前实际保留的拼接只有 100 余处中文字面量，`tools/regression_check.py` 第 6 项会把它们全列出来，新增的会被这个数字发现。
 
-不能资源化的三类，**保持字面量并在注释里写明原因**：
+不能资源化的四类，**保持字面量并在注释里写明原因**：
 
 | 类型 | 例 |
 |---|---|
@@ -584,6 +584,40 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 判定与解析用的字面量比显示文案更危险：改的是「文案」，坏的是功能，而且不报错。已经踩过两次 —— `AttachmentText.TAG_NAME_END` 是历史附件格式的解析标记，被当成界面文案迁进资源后值变成别的字符串，1.8.2 及以前的老会话附件全部迁移失败；`VisionJudge` 的答案字面量同样不适合放资源，将来加多语言时翻译一次判定就废。这类值一律留在代码里并写明原因。
 
 消息区渲染脚本（`RendererAssets.JS`）里的按钮文字用 `@@L_XXX@@` 占位，由 `RendererAssets.localize()` 在生成页面时替换成 `renderer_0xx` 资源；新增脚本文案时照此加占位符 + 资源 + 映射，不要直接写中文。
+
+### 11.11 协作与网络规则
+
+**取代码、推提交优先走 Git，Git 不通才降级 API。** 沙箱里怎么取节点、怎么写 `/etc/hosts`、`github.com` 与 `api.github.com` 为何要分开解析，这些细节由项目规则下发，本节只定仓库侧的口径。
+
+**三条原则：**
+
+- 取代码与提交一律先走 Git；Git 同一操作重试 2 次仍失败才降级 API，不因一次超时就换路。
+- 降级顺序固定为 `blobs` → `trees`（带 `base_tree`）→ `commits` → `PATCH refs/heads/master`；字段与状态码坑见 §11.8。
+- 不把节点 IP 写进文档、脚本、提交信息；节点会变，写死的值过期后照抄只会更慢。
+
+**取代码规则：**
+
+- 克隆用 `git clone --depth=1 --branch master https://github.com/zip8919/AiChat.git`。
+- 查标签用 `git ls-remote --tags https://github.com/zip8919/AiChat.git`。
+- 要全量文件清单用 `git ls-tree -r --name-only HEAD`，不逐个试探路径。
+- 远端已前进时先 `git fetch` 再决定合并或变基，不带旧基线提交。
+
+**提交规则：**
+
+- 提交用 `git add` 加 `git commit -F <说明文件>`，说明写清改动、验证结论、版本号。
+- 推送用 `git push https://x-access-token:<PAT>@github.com/zip8919/AiChat.git HEAD:refs/heads/master`，PAT 由项目规则下发，不落盘。
+- 非快进时先 `git fetch` 再 `git rebase`，禁止对 `master` 用 `--force`。
+- 本地历史带 merge 节点时先 `git reset --mixed <远端提交>` 收成单一提交，再推送。
+- 提交后回读核对：`git ls-remote` 比提交 sha，或另起 `clone --depth=1` 比关键文件内容。
+
+**降级与异常：**
+
+- 批量建 blob 时写本地缓存，重跑按内容哈希复用，不重复创建已成功的对象。
+- 返回 `401` 或 `403` 立即停下报凭据问题，不重试。
+- 返回 `5xx` 或超时按 2、4、8、16、30 秒退避，累计 2 分钟无进展就停。
+- 链路不稳时单请求超时降到 12 秒并并发多路，不用 90 秒长等。
+- 一条命令连续失败 3 次即停，换路径或换工具，不原样重复。
+- 多步骤操作写成脚本文件执行，不在命令行拼接长参数。
 
 ## 12. 兼容性红线
 
