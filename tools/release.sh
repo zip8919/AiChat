@@ -161,7 +161,10 @@ if [ $DO_BUILD -eq 1 ]; then
   APK=$(ls "$ROOT"/app/build/outputs/apk/debug/app-universal-debug.apk 2>/dev/null | head -1)
   [ -n "$APK" ] || { echo "没有产物"; exit 1; }
   AAPT=$(ls -d "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2
-  PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | head -1)
+  # 先把 aapt2 的完整输出落文件再取首行：管道接 head 时 aapt2 会因 SIGPIPE 中断，
+  # 在 pipefail 下整脚本无声退出，现场只剩「4/9」这一行日志
+  "$AAPT" dump badging "$APK" > "$WORK/badging.txt" 2>/dev/null || true
+  PKG=$(head -1 "$WORK/badging.txt")
   echo "   $PKG"
   # aapt2 badging 首行形如 ... versionCode='190' versionName='1.27.1' platformBuild...
   # 用单引号正则匹配，避免 === 形式被当成字面量比对
