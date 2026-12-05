@@ -412,14 +412,26 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 
 ### 11.7 发布
 
-1. 改 `app/build.gradle`：`versionCode` 单调 +1，`versionName` 按语义化递增。
-2. 更新 `.github/RELEASE_NOTES.md`：CI 用 `body_path` 把它当 Release 正文（写什么见下方「发布注记」）。
-   - 整篇只保留本版说明，旧版条目不续写；历史版本已发出去的 Release 正文各自留在原页面，不靠这个文件承载。
-3. 提交并推送到 `master`。
-   - 推送前先读远端 `master` 的最新提交，确认本地已包含远端全部改动。沙箱里 `git push` / `git fetch` 常因网络中断失败，此时用 GitHub Git Data API：`blobs` → `tree`（`base_tree` 取远端最新 tree）→ `commit` → 更新 ref。**跳过读远端这一步，会把别人刚推上去的提交覆盖掉。**
-4. 在 `master` 当前提交上打标签 `vX.Y.Z`，推送标签。打标签不需要额外的真机确认步骤：本地验证通过即可发版（见 §11.5）。
-5. 等 GitHub Actions 的 `Release APK` 跑完，**以最终状态为准**，不中途假定成功。
-6. 确认 Release 里有 5 个 APK + `speedtest.txt`。不从 GitHub 回下载正式包，不校验包内容。
+用 `tools/release.sh` 完成发版，不要手工拼接口调用：
+
+```
+RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n### 修复\n- ..."
+```
+
+脚本按固定顺序做六件事，任一步失败即停，不会带着半成品发版：
+
+1. 读远端 `master` 最新提交，作为提交基线。
+2. `versionCode` +1、`versionName` 修订号 +1（`-v` 可指定，`--no-bump` 表示已手改）。
+3. 写入 `.github/RELEASE_NOTES.md`，CI 用 `body_path` 把它当 Release 正文（写什么见下方「发布注记」）。整篇只保留本版说明，旧版条目留在各自的 Release 页面。
+4. 本地构建 debug，读包内 `versionCode` / `versionName`，与仓库不一致就停。
+5. 逐个文件读远端 blob `sha` 后 PUT 到 `master`，每个文件提交后立即回读比对；随后在最后一个提交上建 `vX.Y.Z` 标签（同名标签先删再建）。
+6. 每 15 秒查一次 Actions 运行状态，`completed` 后取结论；再校验 Release 里 5 个 APK 与 `speedtest.txt` 齐全、正文是本版。
+
+手工提交时的约束（脚本已内置，改脚本时不要破坏）：
+
+- **多个文件必须逐个提交，每个都带该文件的 blob `sha` 和 Base64 内容。** `contents` 接口不认额外的多文件字段，会返回 200 但只写入主文件，改动静默丢失。
+- **一次提交多个文件时用 Git Data API**：`blobs` → `tree`（`base_tree` 取远端最新树的 sha）→ `commit` → 更新 ref。跳过读远端这一步，会把别人刚推上去的提交覆盖掉。
+- **`409 does not match` 是拿了提交 sha 而不是文件 blob sha**；`422 sha wasn't supplied` 是漏了 `sha`。
 
 版本号规则：新功能递增次版本（1.15.x → 1.16.0），修复递增修订号（1.15.1 → 1.15.2）。`versionCode` 与版本号无关，只保证单调递增。
 
