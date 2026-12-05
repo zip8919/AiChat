@@ -148,7 +148,8 @@ COMMIT_MSG="$MSG
 
 版本 $NEW_NAME（versionCode $NEW_CODE）
 基线 $BASE_SHA"
-if grep -q "基线" "$MSG"; then COMMIT_MSG="$MSG"; fi
+# 说明里自带基线时不再追加（grep 要从 stdin 读，直接把 -m 当文件名会报错）
+if printf '%s' "$MSG" | grep -q "基线"; then COMMIT_MSG="$MSG"; fi
 
 BUILD_FILES=("${EXTRA_FILES[@]}")
 if [ $DO_BUILD -eq 1 ]; then
@@ -162,8 +163,14 @@ if [ $DO_BUILD -eq 1 ]; then
   AAPT=$(ls -d "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2
   PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | head -1)
   echo "   $PKG"
-  echo "$PKG" | grep -q "versionCode='$NEW_CODE'" && echo "$PKG" | grep -q "versionName='$NEW_NAME'" \
-    || { echo "包内版本与仓库不一致，停下"; exit 1; }
+  # aapt2 badging 首行形如 ... versionCode='190' versionName='1.27.1' platformBuild...
+  # 用单引号正则匹配，避免 === 形式被当成字面量比对
+  AAPT_CODE=$(echo "$PKG" | grep -oE "versionCode='[0-9]+'" | head -1 | tr -dc '0-9')
+  AAPT_NAME=$(echo "$PKG" | grep -oE "versionName='[^']+'" | head -1 | sed -E "s/versionName='([^']*)'/\1/")
+  if [ "$AAPT_CODE" != "$NEW_CODE" ] || [ "$AAPT_NAME" != "$NEW_NAME" ]; then
+    echo "   包内版本 $AAPT_NAME($AAPT_CODE) 与仓库 $NEW_NAME($NEW_CODE) 不一致，停下"; exit 1
+  fi
+  echo "   包内版本与仓库一致"
 else
   echo "== 4/9 跳过构建 =="
   [ ${#BUILD_FILES[@]} -gt 0 ] || { echo "没有指定要提交的文件，用 -f 指定（可多次）"; exit 1; }
