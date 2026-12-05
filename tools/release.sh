@@ -14,6 +14,7 @@
 #   --notes-file     从文件读发布说明，同上
 #   -f / --files     额外要提交的文件，可多次；默认只提交改过版本号的那两个文件
 #   --no-bump        版本号已在 build.gradle 里改好，不再自增
+#   --no-build       只提交代码，不构建、不改版本号、不打 tag（日常改动用这个）
 #   --skip-ci        只提交和打 tag，不等 CI（一般不用）
 #
 # 做的事（顺序固定，每一步失败就停，不会带着半成品发版）：
@@ -45,6 +46,7 @@ MESSAGE_TEXT=""
 EXTRA_FILES=()
 BUMP=1
 WAIT_CI=1
+DO_BUILD=1
 EXPLICIT_VERSION=""
 
 while [ $# -gt 0 ]; do
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
     -f|--files) EXTRA_FILES+=("$2"); shift 2 ;;
     -v) EXPLICIT_VERSION="$2"; shift 2 ;;
     --no-bump) BUMP=0; shift ;;
+    --no-build) DO_BUILD=0; WAIT_CI=0; shift ;;
     --skip-ci) WAIT_CI=0; shift ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "未知参数：$1"; exit 2 ;;
@@ -108,7 +111,10 @@ GRADLE="$ROOT/app/build.gradle"
 [ -f "$GRADLE" ] || { echo "找不到 app/build.gradle"; exit 1; }
 OLD_CODE=$(grep -oE 'versionCode[[:space:]]+[0-9]+' "$GRADLE" | head -1 | awk '{print $2}')
 OLD_NAME=$(grep -oE 'versionName[[:space:]]+"[^"]+"' "$GRADLE" | head -1 | sed -E 's/.*"(.*)"/\1/')
-if [ $BUMP -eq 1 ]; then
+if [ $DO_BUILD -eq 0 ]; then
+  NEW_CODE=$OLD_CODE; NEW_NAME=$OLD_NAME
+  echo "   只提交，不改版本号：$OLD_NAME($OLD_CODE)"
+elif [ $BUMP -eq 1 ]; then
   NEW_CODE=$((OLD_CODE+1))
   if [ -n "$EXPLICIT_VERSION" ]; then
     NEW_NAME="$EXPLICIT_VERSION"
@@ -144,19 +150,24 @@ COMMIT_MSG="$MSG
 基线 $BASE_SHA"
 if grep -q "基线" "$MSG"; then COMMIT_MSG="$MSG"; fi
 
-echo "== 4/9 构建 debug 并校验包内版本 =="
-BUILD_FILES=("app/build.gradle" ".github/RELEASE_NOTES.md")
-for f in "${EXTRA_FILES[@]}"; do BUILD_FILES+=("$f"); done
-( cd "$ROOT" && ./gradlew assembleDebug -q \
-    -PkeystorePassword="${KEYSTORE_PASSWORD:-}" -PkeyAlias="${KEY_ALIAS:-mc}" ) \
-  || { echo "构建失败"; exit 1; }
-APK=$(ls "$ROOT"/app/build/outputs/apk/debug/app-universal-debug.apk 2>/dev/null | head -1)
-[ -n "$APK" ] || { echo "没有产物"; exit 1; }
-AAPT=$(ls -d "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2
-PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | head -1)
-echo "   $PKG"
-echo "$PKG" | grep -q "versionCode='$NEW_CODE'" && echo "$PKG" | grep -q "versionName='$NEW_NAME'" \
-  || { echo "包内版本与仓库不一致，停下"; exit 1; }
+BUILD_FILES=("${EXTRA_FILES[@]}")
+if [ $DO_BUILD -eq 1 ]; then
+  echo "== 4/9 构建 debug 并校验包内版本 =="
+  BUILD_FILES=("app/build.gradle" "${BUILD_FILES[@]}" ".github/RELEASE_NOTES.md")
+  ( cd "$ROOT" && ./gradlew assembleDebug -q \
+      -PkeystorePassword="${KEYSTORE_PASSWORD:-}" -PkeyAlias="${KEY_ALIAS:-mc}" ) \
+    || { echo "构建失败"; exit 1; }
+  APK=$(ls "$ROOT"/app/build/outputs/apk/debug/app-universal-debug.apk 2>/dev/null | head -1)
+  [ -n "$APK" ] || { echo "没有产物"; exit 1; }
+  AAPT=$(ls -d "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2
+  PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | head -1)
+  echo "   $PKG"
+  echo "$PKG" | grep -q "versionCode='$NEW_CODE'" && echo "$PKG" | grep -q "versionName='$NEW_NAME'" \
+    || { echo "包内版本与仓库不一致，停下"; exit 1; }
+else
+  echo "== 4/9 跳过构建 =="
+  [ ${#BUILD_FILES[@]} -gt 0 ] || { echo "没有指定要提交的文件，用 -f 指定（可多次）"; exit 1; }
+fi
 
 echo "== 5/9 逐个文件提交 =="
 LAST_COMMIT=""
@@ -184,6 +195,12 @@ if local!=remote:
 print("   一致")
 PY
 done
+
+if [ $DO_BUILD -eq 0 ]; then
+  echo "== 已提交，未打 tag =="
+  echo "   提交 ${LAST_COMMIT:0:10}；发版请去掉 --no-build 再跑一次"
+  exit 0
+fi
 
 echo "== 7/9 打 tag v$NEW_NAME =="
 CODE=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $RELEASE_TOKEN" "$API/git/ref/tags/v$NEW_NAME")
