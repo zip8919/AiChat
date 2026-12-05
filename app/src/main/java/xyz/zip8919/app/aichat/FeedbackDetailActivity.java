@@ -10,7 +10,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -52,19 +51,24 @@ public class FeedbackDetailActivity extends ThemedActivity {
     /** 与聊天页同一个查看器：图片、文本的预览都复用它，不再维护第二套。 */
     private ViewerController viewer;
 
-    /** 正在打开的附件行：整行变淡 + 行尾转圈，见 {@link #markOpening}。 */
+    /** 行尾转圈的标记；同一行只挂一个。 */
     private static final String OPENING_SPIN_TAG = "ac_opening_spin";
-    /** 行上的点击是否已被本页接管（转圈期间接住点击），恢复时要还回去。 */
-    private boolean resumeRowClick;
-    /** 被接管的行；与 {@link #resumeRowClick} 一起决定恢复时要不要放开点击。 */
-    private LinearLayout clickTakenRow;
-    /** 转圈最多挂多久：下载卡住时不能一直转，到点恢复，失败另有提示。 */
+    /** 转圈最多挂多久：打开卡住时不能一直转，到点恢复，失败另有提示。 */
     private static final int OPENING_TIMEOUT_MS = 8000;
-    /** 下载看门狗比兜底早一步、且同样只在最前一张时生效（{@link #restoreOpeningRow} 会撤掉）。 */
+    /** 下载看门狗比兜底早一步：请求真卡住时先收，失败提示随后到。 */
     private static final int OPENING_WATCHDOG_MS = 6000;
 
-    /** 当前正在转圈的那一行；同一时刻只有一行。 */
-    private android.widget.LinearLayout openingRow;
+    /**
+     * 当前正在转圈的那一行。
+     *
+     * <p>一次只服务一个操作：点了别的行，旧圈先收、新行立刻挂上。留着两行同时转，
+     * 两个查看器会叠在一起，先后顺序也说不清。
+     */
+    private LinearLayout openingRow;
+    /** 这一行的三个计时器。换行或收圈按引用撤掉，不会把别人的定时留在队列里。 */
+    private Runnable openingTimeout;
+    private Runnable openingWatchdog;
+    private Runnable openingSettle;
     /** 本页是否在最前面：定时兜底只在前台时收尾才有意义。 */
     private boolean resumed;
 
@@ -101,32 +105,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
                 }
             };
 
-    /** 定时兜底：前台等到这么久还没等到接手，就当这次没结果，收掉。 */
-    private final Runnable openingTimeout = new Runnable() {
-        public void run() {
-            if (!resumed) return;
-            restoreOpeningRow();
-        }
-    };
-
     /** 下载自身的看门狗：请求还没回来时转圈一直挂，真卡住了才由它收，见 {@link #markOpening}。 */
-    private Runnable openingWatchdog;
-    /** 内容到手、查看器正要出画：再让出一帧就收，免得行先闪一下空白。 */
-    private Runnable openingSettle;
-
-    {
-        openingWatchdog = new Runnable() {
-            public void run() {
-                // 请求这么久还没回来：先别让圈一直转，失败提示随后会到
-                restoreOpeningRow();
-            }
-        };
-        openingSettle = new Runnable() {
-            public void run() {
-                restoreOpeningRow();
-            }
-        };
-    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -370,50 +349,47 @@ public class FeedbackDetailActivity extends ThemedActivity {
             download.setVisibility((inApp || asText != null) ? View.VISIBLE : View.GONE);
             row.addView(download);
 
+            final LinearLayout thisRow = row;
             preview.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    // 点击一到就先记下「这次是否在转圈」：下载 / 解码在后台完成，回来时
-                    // 点按早已结束，迟到的「点击」不能再把行压暗一次
-                    final boolean wasOpening = openingRow != null;
-                    try {
-                        AttachmentViewer.Item probe = asText != null ? asText : start;
-                        // 图片要下载后再解码，主题包还要解压校验，文字附件要等预览接口：
-                        // 这些都点下去后没有任何变化，先把这一行压暗、转个圈
-                        if (probe != null && AttachmentViewer.needsNetwork(probe)) markOpening(v);
-                        AttachmentViewer.Item target = asText != null ? asText : start;
-                        if (target == null) {
-                            // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
-                            // 其他类型交系统，不在这里猜
-                            if (!themeFile) {
-                                openUrl(url);
-                                return;
-                            }
-                            target = new AttachmentViewer.Item(name, sizeText, url,
-                                    AttachmentViewer.Kind.THEME);
+                    // 这一行正在转圈：同一次打开还没回来，连点不再发一次，
+                    // 否则两个查看器会先后叠上来
+                    if (openingRow == thisRow) return;
+                    AttachmentViewer.Item target = asText != null ? asText : start;
+                    // 图片要下载后再解码，主题包要解压校验，文字附件要等预览接口：
+                    // 点下去到画面出现之间没有任何变化，先把这一行转起来
+                    markOpening(thisRow);
+                    if (target == null) {
+                        // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
+                        // 其他类型交系统，不在这里猜
+                        if (!themeFile) {
+                            if (!openUrl(url)) restoreOpeningRow(thisRow);
+                            return;
                         }
-                        AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
-                                inlineTheme,
-                                new AttachmentViewer.Fallback() {
-                                    public void openWithSystem(String target) {
-                                        openUrl(target);
-                                    }
-                                },
-                                new AttachmentViewer.Handoff() {
-                                    public void onDataReady() {
-                                        armOpeningSettle();
-                                    }
-                                });
-                    } finally {
-                        // 走到这里，这次点击要么已经停下来报错，要么只是把下载排上了队：
-                        // 两种情况都不该再挂着转圈（下载真正在跑的由 onDataReady 接手，
-                        // 打开系统应用的失败分支由 onPause 兜底）
-                        if (wasOpening) restoreOpeningRow();
+                        target = new AttachmentViewer.Item(name, sizeText, url,
+                                AttachmentViewer.Kind.THEME);
                     }
+                    AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
+                            inlineTheme,
+                            new AttachmentViewer.Fallback() {
+                                public void openWithSystem(String target) {
+                                    // 交给系统后本页会被盖住，onPause 收圈；
+                                    // 没有应用能接时当场收起，别让圈空转
+                                    if (!openUrl(target)) restoreOpeningRow(thisRow);
+                                }
+                            },
+                            new AttachmentViewer.Handoff() {
+                                public void onDataReady() {
+                                    armOpeningSettle(thisRow);
+                                }
+                            });
                 }
             });
             download.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    openUrl(url);
+                    // 下载同样要等：交给系统后由 onPause 收圈，接不住就当场收
+                    markOpening(thisRow);
+                    if (!openUrl(url)) restoreOpeningRow(thisRow);
                 }
             });
             attachmentsBox.addView(row);
@@ -554,10 +530,17 @@ public class FeedbackDetailActivity extends ThemedActivity {
         super.onDestroy();
     }
 
-    private void openUrl(String url) {
-        if (url == null || url.length() == 0) return;
+    /**
+     * 交给系统应用打开。
+     *
+     * @return 是否真的交了出去。没交出去（地址为空、没有应用能接）时调用方要收掉转圈，
+     *         否则这一行会转到兜底那 8 秒，看起来像「点了没反应还一直在转」。
+     */
+    private boolean openUrl(String url) {
+        if (url == null || url.length() == 0) return false;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return true;
         } catch (ActivityNotFoundException e) {
             LogUtil.w(TAG, "openUrl failed: %s", e.getMessage());
             AcToast.show(this, Strings.get(R.string.feedbackdetailactivity_013));
@@ -565,80 +548,98 @@ public class FeedbackDetailActivity extends ThemedActivity {
             LogUtil.w(TAG, "openUrl error: %s", e.getMessage());
             AcToast.show(this, Strings.get(R.string.feedbackdetailactivity_013));
         }
+        return false;
     }
 
     /**
-     * 附件行的「正在打开」状态：整行变淡、行尾补一个转圈。
+     * 附件行的「正在打开」状态：行尾补一个转圈。
      *
      * <p>反馈附件在服务端，点开要先下载；主题包还得解压、校验、落临时文件。
      * 这段时间页面上原本没有任何变化，用户会以为「预览」这个入口坏了。
-     * 只改这一行的透明度并在行尾追加一个转圈，不动文字与布局。
+     * 只在行尾追加一个转圈，不动文字与布局。
      *
-     * <p>什么时候收（任何一条先到就收，收完不复发）：
+     * <p>什么时候收（任何一条先到就收，收完不复发，且只收发起时的那一行）：
      * <ul>
-     *   <li>内容到手、查看器要出画，由 {@link AttachmentViewer.Handoff#onDataReady()} 通知，</li>
+     *   <li>内容到手、查看器要出画，由 {@link AttachmentViewer.Handoff#onDataReady()} 通知；</li>
      *   <li>对方退出（看过预览回来、系统应用一进来就关掉），由 {@link #activityWatcher} 收；</li>
-     *   <li>这次点击的处理走完，由点击里的 finally 收；</li>
-     *   <li>本页被盖住：看不见还挂着圈，回来只会看到一圈死的；</li>
-     *   <li>点了同一行上别的按钮（下载）：按下那一刻先撤，否则看起来像没反应。</li>
+     *   <li>本页被盖住；</li>
+     *   <li>打开与下载都等不到接手，由看门狗或兜底收。</li>
      * </ul>
-     * 定时只是兜底：下载另有自己的看门狗，两者都在前台才生效。
      *
-     * <p>转圈期间本行自己接住点击，免得连点两下重复下载、两个查看器叠在一起。
+     * <p>点了别的行时旧圈先收、新行立刻挂上，不能只收不挂：那会变成「点哪一行都没反应」。
+     * 同一行再点只把计时器推后，圈不重建——先收再挂会闪一下，看起来像前一次失败。
      */
-    private void markOpening(View v) {
-        if (v == null) return;
-        ViewParent parent = v.getParent();
-        if (!(parent instanceof LinearLayout)) return;
-        final LinearLayout row = (LinearLayout) parent;
-        restoreOpeningRow();
-        // 点一下就算「已经打开了」：预览页不在最前面时（主题包解析、后台解码）点击事件
-        // 照样会派发到本行；要让转圈一直挂到对方接手，必须在按下那一刻先接住点击
-        resumeRowClick = true;
-        clickTakenRow = row;
-        row.setClickable(true);
-        // 兜底：这一下不是「打开」而是「打开我旁边的按钮」时，先把转圈撤掉再交出去，
-        // 否则用户看到的还是原来那个圈，只有点过其它按钮之后才消失
-        row.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View clicked) {
+    private void markOpening(LinearLayout row) {
+        if (row == null) return;
+        if (openingRow == row) {
+            // 这一行已经在转：只续命
+            cancelOpeningTimers();
+        } else {
+            restoreOpeningRow();
+            if (row.findViewWithTag(OPENING_SPIN_TAG) == null) {
+                android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+                pb.setTag(OPENING_SPIN_TAG);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+                lp.leftMargin = dp(6);
+                lp.gravity = android.view.Gravity.CENTER_VERTICAL;
+                row.addView(pb, lp);
+            }
+            openingRow = row;
+        }
+        armOpeningTimers(row);
+    }
+
+    /** 按这一行重建两个计时器：兜底只管前台，看门狗管打开卡在网络上。 */
+    private void armOpeningTimers(final LinearLayout row) {
+        cancelOpeningTimers();
+        openingTimeout = new Runnable() {
+            public void run() {
+                if (row != openingRow) return;
+                if (!resumed) return;
                 restoreOpeningRow();
             }
-        });
-        if (row.findViewWithTag(OPENING_SPIN_TAG) == null) {
-            android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
-            pb.setTag(OPENING_SPIN_TAG);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
-            lp.leftMargin = dp(6);
-            lp.gravity = android.view.Gravity.CENTER_VERTICAL;
-            row.addView(pb, lp);
-        }
-        openingRow = row;
-        row.removeCallbacks(openingTimeout);
-        row.removeCallbacks(openingSettle);
+        };
+        openingWatchdog = new Runnable() {
+            public void run() {
+                if (row != openingRow) return;
+                restoreOpeningRow();
+            }
+        };
         row.postDelayed(openingTimeout, OPENING_TIMEOUT_MS);
-        // 下载自己的看门狗：比兜底更早到点，下载卡在网络上时也不至于让圈挂到兜底那一刻
-        row.removeCallbacks(openingWatchdog);
         row.postDelayed(openingWatchdog, OPENING_WATCHDOG_MS);
     }
 
-    /** 恢复附件行：转圈、透明度与接管的点击。重复调用无副作用。 */
+    /** 撤掉当前行的三个计时器。换行与收圈都走这里，避免旧定时落到新行上。 */
+    private void cancelOpeningTimers() {
+        LinearLayout row = openingRow;
+        if (row != null) {
+            if (openingTimeout != null) row.removeCallbacks(openingTimeout);
+            if (openingWatchdog != null) row.removeCallbacks(openingWatchdog);
+            if (openingSettle != null) row.removeCallbacks(openingSettle);
+        }
+        openingTimeout = null;
+        openingWatchdog = null;
+        openingSettle = null;
+    }
+
+    /** 收掉当前行的转圈。重复调用无副作用。 */
     private void restoreOpeningRow() {
         LinearLayout row = openingRow;
+        cancelOpeningTimers();
         openingRow = null;
         if (row == null) return;
-        row.removeCallbacks(openingTimeout);
-        row.removeCallbacks(openingSettle);
-        row.removeCallbacks(openingWatchdog);
-        row.setAlpha(1f);
         View spin = row.findViewWithTag(OPENING_SPIN_TAG);
         if (spin != null && spin.getParent() == row) row.removeView(spin);
-        if (resumeRowClick && clickTakenRow == row) {
-            // 附件行原本不可点：接管的只是转圈期间那几下，之后还原成不响应
-            row.setOnClickListener(null);
-            row.setClickable(false);
-        }
-        resumeRowClick = false;
-        clickTakenRow = null;
+    }
+
+    /**
+     * 只收指定行的圈。
+     *
+     * <p>打开是一条异步链，回来时用户可能已经点了别的行。迟到的这一路如果直接收，
+     * 收掉的是别人刚挂上的圈——「点哪里都转不出来」就是这么来的。
+     */
+    private void restoreOpeningRow(LinearLayout row) {
+        if (row != null && row == openingRow) restoreOpeningRow();
     }
 
     /**
@@ -647,11 +648,16 @@ public class FeedbackDetailActivity extends ThemedActivity {
      * <p>{@link AttachmentViewer.Handoff#onDataReady()} 是在弹查看器之前叫的，
      * 当帧撤圈会让行先闪一下空白；让出一帧，弹窗已经盖上来，撤圈落在弹窗后面。
      */
-    private void armOpeningSettle() {
-        final LinearLayout row = openingRow;
-        if (row == null) return;
-        row.removeCallbacks(openingWatchdog);
-        row.removeCallbacks(openingSettle);
+    private void armOpeningSettle(final LinearLayout row) {
+        if (row == null || row != openingRow) return;
+        if (openingWatchdog != null) row.removeCallbacks(openingWatchdog);
+        if (openingSettle != null) row.removeCallbacks(openingSettle);
+        openingSettle = new Runnable() {
+            public void run() {
+                if (row != openingRow) return;
+                restoreOpeningRow();
+            }
+        };
         row.post(openingSettle);
     }
 
