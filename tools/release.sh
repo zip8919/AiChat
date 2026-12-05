@@ -258,7 +258,7 @@ echo "   运行 $RUN_ID：$CONCL"
 
 echo "== 9/9 校验 Release =="
 api GET "/releases/tags/v$NEW_NAME" > /dev/null
-python3 - "$NEW_NAME" <<'PY'
+WORK="$WORK" python3 - "$NEW_NAME" <<'PY'
 import json,sys
 name=sys.argv[1]
 d=json.load(open(__import__('os').environ['WORK']+'/resp.json'))
