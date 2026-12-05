@@ -504,11 +504,12 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 | 环节 | 命令 | 覆盖的坑 |
 | --- | --- | --- |
+| 环境准备 | `./tools/setup_env.sh` 检查、`--apply` 补齐、`--apply --probe-nodes` 顺带探测依赖节点 | JDK 17、SDK 三个包、独立 Gradle 主目录、镜像 init 脚本；已有部分跳过 |
 | 只提交代码 | `RELEASE_TOKEN=xxx ./tools/release.sh --no-build -m "..." -f <文件>` | 读远端最新提交、带 blob sha 提交、逐个回读比对 |
 | 构建 | `./gradlew clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名 |
 | 发版 | `RELEASE_TOKEN=xxx ./tools/release.sh -m "..." -n "..."` | 版本号自增、Release 正文、tag 重建、等 CI、校验发布物 |
 
-脚本覆盖不到的只剩环境准备与网络重试，前者按本节、后者按 §11.11 照做。
+脚本覆盖不到的只剩网络重试，按 §11.11 照做。
 
 ### 11.9 文档维护
 
