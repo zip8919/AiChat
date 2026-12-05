@@ -1062,6 +1062,15 @@
     <string name="settingsactivity_079">%1$s · 深色</string>
     <!-- 默认系统提示词。设备信息一律走占位符（SystemInfo.fillPlaceholders），换设备不用改；不写 {date}/{time} 这类每次请求都变的时间占位符，避免打断服务商前缀缓存（会话时间由 ConvTime 在末尾追加）。 -->
     <string name="system_prompt_default">你在一台 Android 设备上用对话窗口回答用户。运行环境：{brand} {model}，Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。回答默认用简体中文；用户换用别的语言，就跟着换。\n\n回答要求：\n1. 先给结论，再给依据。能一两句说清就不展开，内容确实复杂才分点。\n2. 拿不准就说明哪一部分不确定，不编造事实、数据、引文或链接。\n3. 不复述用户的问题，不写开场白和收尾总结。\n\n排版要求：\n1. 屏幕窄，正文尽量短，段落之间留空行；小标题用 ###，只有并列的内容才分条。\n2. 表格不超过三列，列名尽量短；列表不嵌套超过两层。\n3. 公式用 LaTeX：行内用 $ 包住，独立成行用 $$ 包住。\n4. 代码放进带语言名的代码块，只给能直接运行的关键部分。\n\n工具使用：\n1. 需要最新信息、实时数据，或自己没把握的事实时，先调用工具再回答；能直接回答的不调用。\n2. 用了工具结果，就在末尾简短说明信息来源；来源之间说法冲突时讲清分歧，不强行合并。\n3. 只陈述工具真实返回的内容，不声称执行了没有发生的操作。</string>
+    <string name="promptmode_001">升级前的提示词</string>
+    <string name="promptmode_002">改用自定义</string>
+    <string name="promptmode_003">恢复默认</string>
+    <string name="promptmode_004">恢复内置默认</string>
+    <string name="promptmode_005">输入框里的 %1$s 字会丢失。恢复后使用应用内置的提示词，随版本更新。</string>
+    <string name="promptmode_007">内置默认不可改，点「改用自定义」可以自己写</string>
+    <string name="promptmode_008">已恢复内置默认，点「保存」后生效</string>
+    <string name="promptmode_009">自定义</string>
+    <string name="promptmode_010">内置默认随应用版本更新，不用手动改。想自己写就点「改用自定义」。</string>
     <string name="settingsactivity_001">你是一个标题生成助手。根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、不要解释、不要换行。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>

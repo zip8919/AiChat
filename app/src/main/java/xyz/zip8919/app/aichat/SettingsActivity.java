@@ -28,7 +28,9 @@ import org.json.JSONObject;
 
 public class SettingsActivity extends ThemedActivity {
     private static final String TAG = "SettingsActivity";
-    private static final String PREFS_NAME = "aichat_settings";
+    /** 与 {@link PromptMode#PREFS_NAME} 同一个存储文件，改一处必须改两处。 */
+    static final String PREFS_NAME = "aichat_settings";
+    /** 自定义系统提示词正文，与 {@link PromptMode#KEY_SYSTEM_PROMPT} 同键。 */
     private static final String KEY_SYSTEM_PROMPT = "system_prompt";
     private static final String KEY_AUTO_TITLE_ENABLED = "auto_title_enabled";
     private static final String KEY_TITLE_MODEL = "title_model";
@@ -118,6 +120,11 @@ public class SettingsActivity extends ThemedActivity {
 
     private SharedPreferences prefs;
     private EditText systemPromptEdit, titlePromptEdit;
+    /** 内置默认态下摘掉、切回自定义时装回去的输入能力。 */
+    private android.text.method.KeyListener systemPromptKeyListener;
+    private Button promptModeButton;
+    /** 只读态看不了全屏编辑，这个按钮跟着状态一起隐藏。 */
+    private Button systemPromptFullscreen;
     private EditText tavilyKeyEdit;
     private EditText webSearchMaxCallsEdit;
     private EditText jsEnvPromptEdit;
@@ -144,6 +151,15 @@ public class SettingsActivity extends ThemedActivity {
     private List<PresetStore.Preset> presetList;
     /** 最近一次应用 / 保存的预设名，用来让下拉框停在对应项上。 */
     private String appliedPresetName = "";
+    /** 用户真正点过预设下拉；用来过滤 setSelection 与首次布局带来的回调。 */
+    private boolean presetUserPicked;
+    /** 点开下拉时停在哪一项，回调里据此判断是否真的换了选择。 */
+    private int presetPosAtTouch = -1;
+    /**
+     * 页面内的提示词来源状态。真实值在点「保存」时才写进 SharedPreferences，
+     * 与页面上其它设置一致；保存前切换预设、恢复默认都只改这里。
+     */
+    private boolean customPromptDraft;
     /** 系统提示词草稿：预设页的「保存当前提示词」读它，省掉「先保存设置」这一步。 */
     public static final String KEY_SYSTEM_PROMPT_DRAFT = "system_prompt_draft";
     private static final int REQ_PRESET_MANAGER = 2001;
@@ -177,26 +193,20 @@ public class SettingsActivity extends ThemedActivity {
     private void initViews() {
         scrollView = (FormScrollView) findViewById(R.id.settings_scroll);
         systemPromptEdit = (EditText) findViewById(R.id.system_prompt_edit);
-        // 清空只动输入框，不写 SharedPreferences：与页面其它设置一样，统一由「保存」落盘。
-        // 二次确认不能省——这里常常是几百字，误触一下就没了，且没有撤销。
-        findViewById(R.id.clear_system_prompt_button).setOnClickListener(new View.OnClickListener() {
+        // 内置默认态要能滚动看全文、但不能输入：暂时摘掉 KeyListener，
+        // 切到自定义时再装回去，比 setFocusable(false) 好——后者连滚动一起禁掉。
+        systemPromptKeyListener = systemPromptEdit.getKeyListener();
+        promptModeButton = (Button) findViewById(R.id.prompt_mode_button);
+        systemPromptFullscreen = (Button) findViewById(R.id.system_prompt_fullscreen);
+        // 一个按钮承担两态：内置默认时「改用自定义」，自定义时「恢复默认」。
+        // 分开放两个按钮在 258dp 的标题行上排不下，且两态互斥，不会同时出现。
+        promptModeButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (systemPromptEdit.getText().length() == 0) {
-                    AcToast.show(SettingsActivity.this, Strings.get(R.string.settingsactivity_008));
-                    return;
+                if (PromptMode.isCustom(SettingsActivity.this)) {
+                    confirmRestoreDefault();
+                } else {
+                    switchToCustom();
                 }
-                final int len = systemPromptEdit.getText().length();
-                AcDialog.builder(SettingsActivity.this)
-                        .setTitle(Strings.get(R.string.settingsactivity_009))
-                        .setMessage(Strings.get(R.string.settingsactivity_010, len))
-                        .setPositiveButton(Strings.get(R.string.settingsactivity_012), new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) {
-                                systemPromptEdit.setText("");
-                                AcToast.show(SettingsActivity.this, Strings.get(R.string.settingsactivity_013));
-                            }
-                        })
-                        .setNegativeButton(Strings.get(R.string.settingsactivity_014), null)
-                        .show();
             }
         });
         titlePromptEdit = (EditText) findViewById(R.id.title_prompt_edit);
@@ -329,19 +339,56 @@ public class SettingsActivity extends ThemedActivity {
         savePresetButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 LogUtil.d(TAG, "click: save as preset");
-                promptSavePreset(systemPromptEdit.getText().toString());
+                // 内置默认保存的是模板原文：存填充后的文本会把这台机器的机型写死，
+                // 换设备或换版本后占位符就没了
+                promptSavePreset(customPromptDraft
+                        ? systemPromptEdit.getText().toString()
+                        : defaultSystemPromptTemplate());
             }
         });
         presetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (pos > 0 && presetList != null && pos - 1 < presetList.size()) {
-                    PresetStore.Preset p = presetList.get(pos - 1);
+                // 首次布局也会回调一次，setSelection 同样会；只认用户真正点过的这次，
+                // 否则从预设页返回就会把正在编辑的内容冲成列表第一项
+                if (!presetUserPicked) return;
+                presetUserPicked = false;
+                if (pos == presetPosAtTouch) return;
+                if (pos == 0) {
+                    // 回到内置默认：内容随版本走，输入框变只读
+                    LogUtil.d(TAG, "preset selected: builtin default");
+                    appliedPresetName = "";
+                    if (customPromptDraft) applyPromptMode(false, false);
+                    return;
+                }
+                if (pos == 1) {
+                    // 自定义：把当前内容接管到输入框，之后不再跟随版本
+                    LogUtil.d(TAG, "preset selected: custom");
+                    appliedPresetName = "";
+                    if (!customPromptDraft) applyPromptMode(true, false);
+                    refreshPresetSpinner();
+                    return;
+                }
+                if (presetList != null && pos - 2 < presetList.size()) {
+                    PresetStore.Preset p = presetList.get(pos - 2);
                     LogUtil.d(TAG, "preset selected: pos=%d name=%s", pos, p.name);
                     appliedPresetName = p.name;
+                    // 选预设就是改用自定义：内容来自预设，从此不再跟随版本
+                    applyPromptMode(true, true);
                     systemPromptEdit.setText(p.prompt == null ? "" : p.prompt);
                 }
             }
             public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        presetSpinner.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent event) {
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    presetUserPicked = true;
+                    // 记下点开时停在哪一项：点开又关掉会留下标记，这里比对后直接忽略，
+                    // 不然下一次 setSelection 的回调会把正在编辑的内容冲掉
+                    presetPosAtTouch = presetSpinner.getSelectedItemPosition();
+                }
+                return false; // 不消费事件，交回 Spinner 自己处理
+            }
         });
         // 只在用户真正点过 spinner 时才认为选择被改动（回调时序不可靠，改用触摸事件判定）
         titleModelSpinner.setOnTouchListener(new View.OnTouchListener() {
@@ -468,8 +515,75 @@ public class SettingsActivity extends ThemedActivity {
         }
     }
 
+    /**
+     * 按来源状态刷新提示词输入框。
+     *
+     * <p>内置默认态显示的是<b>填好占位符的真实值</b>，用户读到的是这台机器上
+     * 模型实际收到的内容；自定义态显示的是模板原文，占位符留给用户自己安排。
+     * 编辑中的内容在切换预设、往返全屏编辑时要保留，所以 {@code keepText} 为 true
+     * 时不覆盖输入框。
+     */
+    private void applyPromptMode(boolean custom, boolean keepText) {
+        customPromptDraft = custom;
+        if (custom) {
+            if (!keepText) {
+                String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
+                systemPromptEdit.setText(
+                        saved == null || saved.trim().length() == 0
+                                ? defaultSystemPromptTemplate() : saved);
+            }
+            systemPromptEdit.setKeyListener(systemPromptKeyListener);
+            systemPromptEdit.setCursorVisible(true);
+            promptModeButton.setText(Strings.get(R.string.promptmode_003));
+            systemPromptFullscreen.setVisibility(View.VISIBLE);
+        } else {
+            systemPromptEdit.setText(defaultSystemPrompt(this));
+            systemPromptEdit.setKeyListener(null);
+            systemPromptEdit.setCursorVisible(false);
+            promptModeButton.setText(Strings.get(R.string.promptmode_002));
+            systemPromptFullscreen.setVisibility(View.GONE);
+            // 只读态点输入框不会获得焦点，用点击事件说明为什么改不了
+            systemPromptEdit.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    AcToast.show(SettingsActivity.this, Strings.get(R.string.promptmode_007));
+                }
+            });
+        }
+        if (custom) systemPromptEdit.setOnClickListener(null);
+        View hint = findViewById(R.id.system_prompt_mode_hint);
+        if (hint != null) hint.setVisibility(custom ? View.GONE : View.VISIBLE);
+        // 占位符胶囊只读态不能点：插进去就会改动只读内容，和「不可改」自相矛盾
+        View chips = findViewById(R.id.system_prompt_chips);
+        if (chips != null) chips.setVisibility(custom ? View.VISIBLE : View.GONE);
+    }
+
+    /** 内置默认 → 自定义：把模板原文放进输入框，占位符留给用户。 */
+    private void switchToCustom() {
+        LogUtil.d(TAG, "prompt mode -> custom");
+        applyPromptMode(true, false);
+        systemPromptEdit.requestFocus();
+        systemPromptEdit.setSelection(systemPromptEdit.getText().length());
+    }
+
+    /** 自定义 → 内置默认：输入框里写的内容会丢，先确认。 */
+    private void confirmRestoreDefault() {
+        final int len = systemPromptEdit.getText().length();
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.promptmode_004))
+                .setMessage(Strings.get(R.string.promptmode_005, len))
+                .setPositiveButton(Strings.get(R.string.promptmode_003), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        LogUtil.d(TAG, "prompt mode -> builtin, dropped %d chars", len);
+                        applyPromptMode(false, false);
+                        AcToast.show(SettingsActivity.this, Strings.get(R.string.promptmode_008));
+                    }
+                })
+                .setNegativeButton(Strings.get(R.string.cancel), null)
+                .show();
+    }
+
     private void loadSettings() {
-        systemPromptEdit.setText(prefs.getString(KEY_SYSTEM_PROMPT, defaultSystemPrompt()));
+        applyPromptMode(PromptMode.isCustom(this), false);
         titlePromptEdit.setText(prefs.getString(KEY_TITLE_PROMPT, Strings.get(DEFAULT_TITLE_PROMPT_ID)));
         autoTitleSwitch.setChecked(prefs.getBoolean(KEY_AUTO_TITLE_ENABLED, true));
         quickScanSwitch.setChecked(prefs.getBoolean(KEY_QUICK_SCAN_ENABLED, false));
@@ -630,12 +744,20 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private void saveSettings() {
-        String current = systemPromptEdit.getText().toString().trim();
-        String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
-        if (current.equals(saved == null ? "" : saved.trim())) {
-            doSaveSettings();
-            return;
+        // 内置默认态的内容来自资源、用户改不了，不存在「改动提示词」这回事，
+        // 不必弹重新计费确认；只有自定义内容变了才提示。
+        if (customPromptDraft) {
+            String current = systemPromptEdit.getText().toString().trim();
+            String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
+            if (!current.equals(saved == null ? "" : saved.trim())) {
+                confirmPromptChange();
+                return;
+            }
         }
+        doSaveSettings();
+    }
+
+    private void confirmPromptChange() {
         AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.settingsactivity_029))
                 .setMessage(Strings.get(R.string.settingsactivity_075))
@@ -649,15 +771,19 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private void doSaveSettings() {
-        String prompt = systemPromptEdit.getText().toString().trim();
+        // 自定义内容被删空等同于恢复内置默认：宁可回到默认，也不要发一个空提示词
+        boolean custom = customPromptDraft;
+        String prompt = custom ? systemPromptEdit.getText().toString().trim() : "";
+        if (custom && prompt.length() == 0) custom = false;
         boolean autoTitle = autoTitleSwitch.isChecked();
         boolean logEnabled = logSwitch.isChecked();
 
         String titlePrompt = titlePromptEdit.getText().toString().trim();
-        LogUtil.i(TAG, "saveSettings: promptLen=%d autoTitle=%s quickScan=%s log=%s titlePromptLen=%d",
-                prompt.length(), autoTitle, quickScanSwitch.isChecked(), logEnabled, titlePrompt.length());
+        LogUtil.i(TAG, "saveSettings: custom=%s promptLen=%d autoTitle=%s quickScan=%s log=%s titlePromptLen=%d",
+                custom, prompt.length(), autoTitle, quickScanSwitch.isChecked(), logEnabled, titlePrompt.length());
 
         SharedPreferences.Editor editor = prefs.edit();
+        editor.putBoolean(PromptMode.KEY_CUSTOM, custom);
         editor.putString(KEY_SYSTEM_PROMPT, prompt);
         editor.putString(KEY_TITLE_PROMPT, titlePrompt);
         editor.putBoolean(KEY_AUTO_TITLE_ENABLED, autoTitle);
@@ -1025,18 +1151,36 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     /**
-     * 系统提示词，占位符已替换成当前设备的真实值。
+     * 当前生效的系统提示词，占位符已替换成当前设备的真实值。
+     *
+     * <p>来源由 {@link PromptMode} 决定：内置默认每次现取资源里的正文，所以应用一
+     * 升级就是最新的一版；自定义才读 {@code system_prompt}。自定义内容为空时也
+     * 退回内置默认，绝不把空提示词发给模型。
      *
      * <p>与代码执行器提示词共用 {@link SystemInfo#fillPlaceholders}：用户写「现在是 Android
      * {android}，WebView 是 {webview}」，模型拿到的就是这台机器的版本，不用每次手改。
      */
     public static String getSystemPrompt(Context context) {
+        if (!PromptMode.isCustom(context)) {
+            return defaultSystemPrompt(context);
+        }
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
-        return SystemInfo.fillPlaceholders(prefs.getString(KEY_SYSTEM_PROMPT, ""), context);
+        String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
+        if (saved == null || saved.trim().length() == 0) return defaultSystemPrompt(context);
+        return SystemInfo.fillPlaceholders(saved, context);
     }
 
-    /** 默认系统提示词。设置页的输入框与请求链路共用这一份。 */
-    static String defaultSystemPrompt() {
+    /**
+     * 内置默认提示词，占位符已填充。设置页只读展示与请求链路共用这一份。
+     *
+     * <p>必须现取：每次调用都重新读资源，升级换版本自然就是新文案。
+     */
+    static String defaultSystemPrompt(Context context) {
+        return SystemInfo.fillPlaceholders(defaultSystemPromptTemplate(), context);
+    }
+
+    /** 内置默认的原始模板，占位符未填充。「另存为预设」存这份，换设备才不会写死。 */
+    static String defaultSystemPromptTemplate() {
         return Strings.get(DEFAULT_SYSTEM_PROMPT_ID);
     }
 
@@ -1264,7 +1408,10 @@ public class SettingsActivity extends ThemedActivity {
     private void refreshPresetSpinner() {
         presetList = PresetStore.load(this);
         List<String> names = new ArrayList<String>();
-        names.add(Strings.get(R.string.settingsactivity_054));
+        // 第一项是内置默认本身：选中它等于回到「跟随应用版本」，不是「不选择」。
+        // 第二项是自定义：内容自己写，不跟随版本。再往后才是用户存的预设。
+        names.add(Strings.get(R.string.settingsactivity_051));
+        names.add(Strings.get(R.string.promptmode_009));
         for (PresetStore.Preset p : presetList) names.add(p.name);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
                 android.R.layout.simple_spinner_item, names);
@@ -1273,16 +1420,25 @@ public class SettingsActivity extends ThemedActivity {
         // 直接 setSelection 会触发 onItemSelected，把提示词输入框改成预设内容 ——
         // 从预设页返回、刚应用了另一套提示词时看起来没变，但从 onResume 重建时会
         // 把用户正在编辑的草稿覆盖掉。只在用户真正点选下拉时才回填。
-        presetSpinner.setSelection(presetIndexByName(appliedPresetName), false);
-        LogUtil.d(TAG, "refreshPresetSpinner: %d presets", presetList.size());
+        presetSpinner.setSelection(currentPresetIndex(), false);
+        LogUtil.d(TAG, "refreshPresetSpinner: %d presets, custom=%s, applied=%s",
+                presetList.size(), customPromptDraft, appliedPresetName);
+    }
+
+    /** 当前内容对应的下拉位置：内置默认 0、自定义 1、预设从 2 开始。 */
+    private int currentPresetIndex() {
+        if (!customPromptDraft) return 0;
+        if (appliedPresetName == null || appliedPresetName.length() == 0) return 1;
+        int i = presetIndexByName(appliedPresetName);
+        return i >= 2 ? i : 1;
     }
 
     private int presetIndexByName(String name) {
-        if (name == null || name.length() == 0 || presetList == null) return 0;
+        if (name == null || name.length() == 0 || presetList == null) return -1;
         for (int i = 0; i < presetList.size(); i++) {
-            if (name.equals(presetList.get(i).name)) return i + 1;
+            if (name.equals(presetList.get(i).name)) return i + 2;
         }
-        return 0;
+        return -1;
     }
 
     /**
@@ -1344,7 +1500,8 @@ public class SettingsActivity extends ThemedActivity {
                                 }
                                 LogUtil.i(TAG, "savePreset: '%s' (%d chars), total=%d",
                                         name, prompt.length(), cur.size());
-                                appliedPresetName = name;
+                                // 只收藏，不改变当前使用的提示词：内置默认态保存后仍然跟随版本
+                                if (customPromptDraft) appliedPresetName = name;
                                 refreshPresetSpinner();
                                 dlg.dismiss();
                                 AcToast.show(SettingsActivity.this, Strings.get(R.string.settingsactivity_070, name));
@@ -1459,7 +1616,10 @@ public class SettingsActivity extends ThemedActivity {
             String name = data.getStringExtra(PresetManagerActivity.EXTRA_APPLY_NAME);
             if (prompt != null) {
                 appliedPresetName = name;
+                // 应用预设即改用自定义：内容留在输入框，点「保存」才落盘
+                applyPromptMode(true, true);
                 systemPromptEdit.setText(prompt);
+                systemPromptEdit.setSelection(prompt.length());
                 refreshPresetSpinner();
                 LogUtil.i(TAG, "preset applied from manager: '%s' (%d chars)",
                         name, prompt.length());

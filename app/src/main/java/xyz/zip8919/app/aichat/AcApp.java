@@ -14,6 +14,9 @@ public class AcApp extends Application {
     public void onCreate() {
         super.onCreate();
         Strings.init(this);
+        // 老版本把默认提示词全文存成了自定义内容，这里收进预设并切回内置默认。
+        // 必须在任何页面读取系统提示词之前跑完，所以放在 Application 里。
+        PromptMode.migrateIfNeeded(this);
         CrashCatcher.install(this);
         // 诊断日志也只在 debug 构建里生效，内部按 BuildConfig.DEBUG 自行判断
         ThinkLog.init(this);

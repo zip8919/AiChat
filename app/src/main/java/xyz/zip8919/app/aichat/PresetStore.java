@@ -106,6 +106,25 @@ final class PresetStore {
         return false;
     }
 
+    /**
+     * 把一段提示词收进预设，同名自动顺延。
+     *
+     * <p>升级迁移用：内容已经存在预设里就不再重复添加；预设满 20 个时返回
+     * false，调用方据此决定是否保留原状态。返回 true 表示「这段内容已经
+     * 有地方存着了，不必再保留自定义状态」。
+     */
+    static boolean backupOnce(Context ctx, String prompt, String baseName) {
+        if (prompt == null || prompt.trim().length() == 0) return true;
+        String body = prompt.trim();
+        List<Preset> list = load(ctx);
+        for (Preset p : list) {
+            if (p.prompt != null && body.equals(p.prompt.trim())) return true;
+        }
+        if (list.size() >= MAX_PRESETS) return false;
+        list.add(new Preset(nextName(list, baseName), body));
+        return save(ctx, list);
+    }
+
     static int indexOf(List<Preset> list, Preset target) {
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i) == target) return i;

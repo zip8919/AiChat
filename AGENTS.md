@@ -281,6 +281,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `http_request` 工具的能力与安全边界 | `HttpRequestTool`（默认关闭，设置页开关） |
 | 代码执行器提示词、占位符 | `SettingsActivity.getJsEnvPrompt` + `SystemInfo.fillPlaceholders` |
 | 系统 / 标题提示词、占位符 | `SettingsActivity.getSystemPrompt` / `getTitlePrompt`（都在主线程调用，`{ua}` 首次取值要初始化 WebView） |
+| 系统提示词的来源（内置默认 / 自定义） | `PromptMode`：内置默认不落盘、每次现取资源，升级即最新；自定义才写 `system_prompt`。老版本存下的内容在 `AcApp` 启动时由 `PromptMode.migrateIfNeeded` 收进预设并切回默认 |
 | 提示词输入框的快捷插入胶囊 | `PlaceholderChips`（四组 token 常量 + `attach`） |
 | 提示词预设的增删改与应用 | `PresetManagerActivity` + `PresetStore`；设置页只负责「保存当前为预设」与跳转 |
 | 请求地址怎么拼、Base URL / Chat Path 斜杠怎么归一 | `Endpoint`（`chatUrl` / `join` / `tidyChatPath`），页面里不要自己拼 |
