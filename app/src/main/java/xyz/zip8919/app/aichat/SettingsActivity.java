@@ -109,9 +109,10 @@ public class SettingsActivity extends ThemedActivity {
     /**
      * 默认系统提示词（全新安装、以及用户清空后生效）。
      *
-     * <p>正文放在资源里，设备信息一律用占位符引用（{@code {model}} 等），换设备不会被写死；
-     * 用户保存过自己的提示词就只用用户那份。正文不用 {date} {time} 这类每次请求都会变的
-     * 占位符，避免打断服务端前缀缓存。
+     * <p>正文放在资源里，设备信息一律用占位符引用（{@code {model}} / {@code {screen}} / {@code {locale}} 等），
+     * 换设备不会被写死，也不写死任何机型；用户保存过自己的提示词就只用用户那份。正文不用
+     * {date} {time} 这类每次请求都会变的占位符，避免打断服务端前缀缓存——会话时间由
+     * {@link ConvTime} 在末尾单独追加。
      */
     private static final int DEFAULT_SYSTEM_PROMPT_ID = R.string.system_prompt_default;
 
