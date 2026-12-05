@@ -41,6 +41,7 @@ AiChat/
 ├── docs/
 │   └── rendering-test-suite.md       # 渲染能力的手测语料
 ├── tools/
+│   ├── setup_env.sh                  # 环境自检与补齐（JDK 17 / SDK / Gradle 主目录 / 镜像 init）
 │   ├── build_debug.sh                # 无 Gradle 时的手工出包
 │   ├── release.sh                    # 改版本 → 构建 → 提交 → 打 tag → 等 CI → 校验
 │   ├── dexcheck.py                   # dex 里 R 常量与资源表比对
@@ -482,6 +483,8 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 **构建环境**
 
+- 新的沙箱先跑 `./tools/setup_env.sh`（只检查）→ `--apply`（缺什么补什么）。已就绪的部分跳过，不会重复下载。下面的手工步骤是脚本失效时的兜底与原理说明，不是首选路径。
+- `--apply --probe-nodes` 顺带把 `github.com`、`dl.google.com`、`repo.maven.apache.org` 探一遍并写 `/etc/hosts`：`github.com` 按 Git 的 `git-upload-pack` 端点判定（根路径返回 200 不代表能克隆），另两个按根路径判定。节点只在这一步探测，不写进任何文件。
 - 沙箱默认没有 Android SDK。用 Google 官方 commandlinetools，装 `platform-tools`、`platforms;android-34`、`build-tools;34.0.0`，只装这三个，不要装模拟器和系统镜像。
 - `--licenses` 与 `sdkmanager <包名>` **不读同一个地址**：前者走 Google 源，下载失败时也会打出「All SDK package licenses accepted」，其实一个许可文件都没写，随后 Gradle 报许可证未接受。
 - 装包时用 `SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/` 走镜像，许可在装包时一并写进 `licenses/`。
@@ -506,7 +509,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | --- | --- | --- |
 | 环境准备 | `./tools/setup_env.sh` 检查、`--apply` 补齐、`--apply --probe-nodes` 顺带探测依赖节点 | JDK 17、SDK 三个包、独立 Gradle 主目录、镜像 init 脚本；已有部分跳过 |
 | 只提交代码 | `RELEASE_TOKEN=xxx ./tools/release.sh --no-build -m "..." -f <文件>` | 读远端最新提交、带 blob sha 提交、逐个回读比对 |
-| 构建 | `./gradlew clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名 |
+| 构建 | `./gradlew -I /opt/tools/init-mirror.gradle clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名、必须带脚本生成的 init |
 | 发版 | `RELEASE_TOKEN=xxx ./tools/release.sh -m "..." -n "..."` | 版本号自增、Release 正文、tag 重建、等 CI、校验发布物 |
 
 脚本覆盖不到的只剩网络重试，按 §11.11 照做。
@@ -643,6 +646,14 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | 时间 / 格式化 | 不用 `java.time`（API 26+）；用 `SimpleDateFormat` / `Calendar`，并注意线程安全 |
 
 ## 13. 安全与凭据
+
+**凭据值一律不在仓库里。** 需要 GitHub PAT、签名口令、Resend Key 时按这个顺序取：
+
+1. 上下文里的项目规则（在的话）。
+2. 沙箱内的 `/opt/tools/creds.env`（`chmod 600`，只存本次临时值，不属于任何仓库）。
+3. 都没有 → **停下来向用户索取**，不要带空 token、不要猜、不要换着接口反复试。
+
+上下文被压缩后项目规则可能不再出现在提示里，这时读 `creds.env` 就能继续；不要因为「不知道 PAT」而反复试提交或试推标签，那是整条链路里最慢、最容易留下半成品的方式。
 
 | 项 | 现状 | 约束 |
 |---|---|---|

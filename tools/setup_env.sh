@@ -33,8 +33,8 @@ REPO_ROOT=${REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}
 TOOLS_DIR=${AI_CHAT_TOOLS_DIR:-/opt/tools}
 JDK_DIR=${AI_CHAT_JDK_DIR:-$TOOLS_DIR/jdk-17.0.21.1+2}
 SDK_DIR=${AI_CHAT_SDK_DIR:-$TOOLS_DIR/sdk}
-GRADLE_HOME=${AI_CHAT_GRADLE_HOME:-$TOOLS_DIR/gradle-home}
-INIT_SCRIPT=${AI_CHAT_INIT_SCRIPT:-/tmp/init-mirror.gradle}
+GRADLE_USER_DIR=${AI_CHAT_GRADLE_HOME:-$TOOLS_DIR/gradle-home}
+INIT_SCRIPT=${AI_CHAT_INIT_SCRIPT:-$TOOLS_DIR/init-mirror.gradle}
 
 JDK_URL=${AI_CHAT_JDK_URL:-https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz}
 CMDLINE_URL=${AI_CHAT_CMDLINE_URL:-https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-9477386_latest.zip}
@@ -105,8 +105,14 @@ check_jdk() {
 }
 
 # ---------------------------------------------------------------- SDK
+# 兼容两种目录结构：官方 zip 解压后是 cmdline-tools/bin/，按文档改名后是
+# cmdline-tools/latest/bin/。只认后者会把已经能用的环境判成缺失，进而白下一遍包。
+sdkmanager_bin() {
+  find "$SDK_DIR/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -1
+}
+
 sdk_ready() {
-  [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ] || return 1
+  [ -n "$(sdkmanager_bin)" ] || return 1
   [ -d "$SDK_DIR/platform-tools" ] || return 1
   [ -f "$SDK_DIR/platforms/android-34/android.jar" ] || return 1
   [ -x "$SDK_DIR/build-tools/34.0.0/aapt2" ] || return 1
@@ -121,7 +127,7 @@ check_sdk() {
   miss "Android SDK：$SDK_DIR"
   need_apply || return 0
 
-  if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+  if [ -z "$(sdkmanager_bin)" ]; then
     act "下载 commandline-tools"
     mkdir -p "$SDK_DIR" || die "无法创建 $SDK_DIR"
     local zip="$TOOLS_DIR/.cmdline-tools.zip"
@@ -133,13 +139,14 @@ check_sdk() {
     rm -rf "$SDK_DIR/cmdline-tools/latest"
     mv "$SDK_DIR/.cmdline-tmp/cmdline-tools" "$SDK_DIR/cmdline-tools/latest" || die "安装 commandline-tools 失败"
     rm -rf "$SDK_DIR/.cmdline-tmp"
+    [ -n "$(sdkmanager_bin)" ] || die "commandline-tools 装完仍找不到 sdkmanager"
     ok "commandline-tools 已装"
   fi
 
   # 许可与包走同一个源：许可随装包写入 licenses/
   act "安装 $SDK_PACKAGES（镜像 $SDK_MIRROR）"
   yes | JAVA_HOME="$JDK_DIR" SDK_TEST_BASE_URL="$SDK_MIRROR" \
-    "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" \
+    "$(sdkmanager_bin)" --sdk_root="$SDK_DIR" \
     $SDK_PACKAGES >"$TOOLS_DIR/.sdkmanager.log" 2>&1
   local rc=$?
   [ "$rc" -eq 0 ] || { tail -20 "$TOOLS_DIR/.sdkmanager.log"; die "sdkmanager 安装失败（日志 $TOOLS_DIR/.sdkmanager.log）"; }
@@ -197,10 +204,10 @@ GRADLE_EOF
 
 check_gradle() {
   local bad=0
-  if [ -d "$GRADLE_HOME" ]; then
-    ok "GRADLE_USER_HOME：$GRADLE_HOME"
+  if [ -d "$GRADLE_USER_DIR" ]; then
+    ok "GRADLE_USER_HOME：$GRADLE_USER_DIR"
   else
-    miss "GRADLE_USER_HOME：$GRADLE_HOME"
+    miss "GRADLE_USER_HOME：$GRADLE_USER_DIR"
     bad=1
   fi
   if [ -s "$INIT_SCRIPT" ] && grep -q 'setup_env.sh' "$INIT_SCRIPT"; then
@@ -216,13 +223,13 @@ check_gradle() {
   [ "$bad" -eq 0 ] && return 0
   need_apply || return 0
   act "创建 Gradle 主目录与 init 脚本"
-  mkdir -p "$GRADLE_HOME" || die "无法创建 $GRADLE_HOME"
+  mkdir -p "$GRADLE_USER_DIR" || die "无法创建 $GRADLE_USER_DIR"
   write_init || die "无法写 init 脚本：$INIT_SCRIPT"
   fixed
   ok "Gradle 主目录与 init 脚本已就绪"
 }
 
-# ---------------------------------------------------------------- 依赖节点探测
+# ---------------------------------------------------------------- 节点探测
 probe_one() { # 域名 候选IP列表
   local host=$1 ips=$2 ip code
   for ip in $ips; do
@@ -235,32 +242,73 @@ probe_one() { # 域名 候选IP列表
   return 1
 }
 
-doh_ips() { # 域名 → IP 列表
+doh_ips() { # 域名 → 用 DoH 取 IP 列表，不看本地解析
   local host=$1
   curl -sS -m 10 "https://dns.alidns.com/resolve?name=$host&type=A" 2>/dev/null \
     | grep -o '"data":"[0-9.]*"' | cut -d'"' -f4 | tr '\n' ' '
 }
 
+write_host() { # 域名 IP：同域已有映射就替换，不追加重复行
+  # /etc/hosts 在容器里是 bind mount，sed -i 会报 "Device or resource busy"，
+  # 只能用 cat 原地覆盖（保留 inode），否则旧行删不掉、新行再追加一份。
+  local host=$1 ip=$2 esc tmp
+  esc=$(printf '%s' "$host" | sed 's/\./\\./g')
+  tmp=$(mktemp)
+  grep -vE "[[:space:]]${esc}\$" /etc/hosts > "$tmp" 2>/dev/null
+  printf '%s %s\n' "$ip" "$host" >> "$tmp"
+  cat "$tmp" > /etc/hosts
+  rm -f "$tmp"
+}
+
+git_ep_ok() { # url [IP]：状态码 200 还不够，代理网关也会回 200，要看首行是不是 git 协议
+  local ep=$1 ip=${2:-} body code
+  body=$(mktemp)
+  if [ -n "$ip" ]; then
+    code=$(curl -sS -m 10 --resolve "github.com:443:$ip" -o "$body" -w '%{http_code}' "$ep" 2>/dev/null)
+  else
+    code=$(curl -sS -m 10 -o "$body" -w '%{http_code}' "$ep" 2>/dev/null)
+  fi
+  local good=1
+  [ "$code" = "200" ] && grep -q "service=git-upload-pack" "$body" && good=0
+  rm -f "$body"
+  return $good
+}
+
+# github.com 只能按 Git 智能 HTTP 端点判定：根路径返回 200 不代表能克隆或推送
+probe_git() {
+  local host=github.com ip
+  local ep="https://$host/zip8919/AiChat.git/info/refs?service=git-upload-pack"
+  if git_ep_ok "$ep"; then
+    ok "$host Git 端点可用"
+    return 0
+  fi
+  for ip in $(doh_ips "$host"); do
+    timeout 8 bash -c "cat < /dev/null > /dev/tcp/$ip/443" 2>/dev/null || continue
+    if git_ep_ok "$ep" "$ip"; then
+      write_host "$host" "$ip"
+      ok "$host → 已写 hosts（本次会话生效）"
+      return 0
+    fi
+  done
+  warn "$host 无可用节点：拉代码与推送会失败，按 AGENTS.md §11.11 处理"
+  return 1
+}
+
 probe_nodes() {
-  local hosts_file=/etc/hosts
-  local host ips ip
+  local host ip
+  probe_git
   for host in dl.google.com repo.maven.apache.org; do
     # 已能直连就不动 hosts
     if [ "$(http_code "https://$host/")" != "000" ]; then
       ok "$host 直连可用"
       continue
     fi
-    ips="$(doh_ips "$host") 142.250.196.145 220.181.174.34 104.18.18.12 104.18.19.12"
-    ip=$(probe_one "$host" "$ips")
+    ip=$(probe_one "$host" "$(doh_ips "$host")")
     if [ -z "$ip" ]; then
       warn "$host 未找到可用节点，依赖下载可能失败"
       continue
     fi
-    if grep -qE "[[:space:]]$host\$" "$hosts_file" 2>/dev/null; then
-      # 已有映射但不可用：换成刚测通的，不追加重复行
-      sed -i "/[[:space:]]$host\$/d" "$hosts_file"
-    fi
-    printf '%s %s\n' "$ip" "$host" >> "$hosts_file"
+    write_host "$host" "$ip"
     ok "$host → 已写 hosts（本次会话生效）"
   done
 }
@@ -284,7 +332,7 @@ fi
 say ""
 if [ "$MISSING" -eq 0 ] || { [ "$APPLY" -eq 1 ] && [ "$MISSING" -gt 0 ]; }; then
   say "下一步："
-  say "  export JAVA_HOME=$JDK_DIR ANDROID_HOME=$SDK_DIR GRADLE_USER_HOME=$GRADLE_HOME"
+  say "  export JAVA_HOME=$JDK_DIR ANDROID_HOME=$SDK_DIR GRADLE_USER_HOME=$GRADLE_USER_DIR"
   say "  KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./gradlew -I $INIT_SCRIPT clean assembleDebug"
   say "  python3 tools/regression_check.py ."
 fi
