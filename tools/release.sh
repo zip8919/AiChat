@@ -76,7 +76,7 @@ api() {  # api METHOD PATH [BODY_FILE]  → 打印响应体，HTTP 状态码写�
         -H "Authorization: Bearer $RELEASE_TOKEN" \
         -H "Accept: application/vnd.github+json" \
         -H "Content-Type: application/json" \
-        --data-binary "$body" "$API$path" -o "$WORK/resp.json" -w '%{http_code}') || code=000
+        --data-binary "@$body" "$API$path" -o "$WORK/resp.json" -w '%{http_code}') || code=000
     else
       code=$(curl -sS -m 90 -X "$method" \
         -H "Authorization: Bearer $RELEASE_TOKEN" \
@@ -96,6 +96,11 @@ api() {  # api METHOD PATH [BODY_FILE]  → 打印响应体，HTTP 状态码写�
     fi
     break
   done
+  # 非 2xx 时把接口原文打到 stderr：否则调用方重定向到文件后只剩一段 traceback
+  case "$code" in
+    2*) ;;
+    *)  echo "   接口 $method $path 返回 HTTP $code：$(head -c 300 "$WORK/resp.json")" >&2 ;;
+  esac
   cat "$WORK/resp.json"
 }
 
@@ -192,7 +197,10 @@ path,msg,sha,branch=sys.argv[1:5]
 raw=open(path,'rb').read()
 print(json.dumps({"message":msg,"content":base64.b64encode(raw).decode(),"sha":sha,"branch":branch}))
 PY
-  api PUT "/contents/$f" "$WORK/body.json" > /dev/null
+  api PUT "/contents/$f" "$WORK/body.json" > "$WORK/put.json"
+  if ! python3 -c "import json,sys;sys.exit(0 if json.load(open('$WORK/put.json')).get('commit') else 1)"; then
+    echo "   提交 $f 失败"; exit 1
+  fi
   LAST_COMMIT=$(field "d['commit']['sha']")
   REF="$LAST_COMMIT"
   echo "   $f -> ${LAST_COMMIT:0:10}"
