@@ -181,8 +181,10 @@ fi
 
 echo "== 5/9 逐个文件提交 =="
 LAST_COMMIT=""
+# 每次提交都会让 master 前进，后一个文件的 blob sha 必须按「提交后的分支」重新读
+REF="$BASE_SHA"
 for f in "${BUILD_FILES[@]}"; do
-  api GET "/contents/$f?ref=$BRANCH" > /dev/null
+  api GET "/contents/$f?ref=$REF" > /dev/null
   BLOB=$(field "d['sha']")
   python3 - "$ROOT/$f" "$COMMIT_MSG" "$BLOB" "$BRANCH" > "$WORK/body.json" <<'PY'
 import base64,json,sys
@@ -192,6 +194,7 @@ print(json.dumps({"message":msg,"content":base64.b64encode(raw).decode(),"sha":s
 PY
   api PUT "/contents/$f" "$WORK/body.json" > /dev/null
   LAST_COMMIT=$(field "d['commit']['sha']")
+  REF="$LAST_COMMIT"
   echo "   $f -> ${LAST_COMMIT:0:10}"
 
   echo "== 6/9 回读校验 =="
