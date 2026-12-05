@@ -4,6 +4,8 @@
 
 **动手前先读 [§12 兼容性红线](#12-兼容性红线)。** 这里大多数「现代写法」在 API 19 上会直接崩溃或白屏。
 
+**提交与发版只用 `tools/release.sh`，构建只用 `./gradlew clean assembleDebug`。** 不用 `contents` 接口的多文件提交，不用沙箱默认的 Gradle 配置，不手工拼接口。绕开这一步，后面每一项都会在本机或仓库里留下一处对不上的东西，排查成本远高于照流程走（见 [§11.9](#119-环境与提交的固定做法)）。
+
 ## 1. 项目概览
 
 AiChat 是运行在 Android 词典笔上的 AI 对话客户端：传统原生 Android 应用（不用 Compose、不用 AndroidX），消息用 WebView + HTML/CSS 渲染，模型侧走任意 OpenAI 兼容端点。
@@ -457,6 +459,50 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 ### 说明
 - 升级覆盖安装不丢会话与设置。
 ```
+
+### 11.9 环境与提交的固定做法
+
+在沙箱或新机器上干活时，下面几条是按「先试一次、失败一次」总结出来的。**照着做，不要自己另找绕法**；每一条都写明了不照做会浪费什么。
+
+**拉代码**
+
+- 网络不稳是常态。读文件优先 `GET /contents/<path>?ref=<分支>`；要找全量文件列表用一次 `git/trees?recursive=1`，不要逐个猜路径。
+- `git fetch` / `git push` 可能直接返回 `502`。重试两次仍失败就改用 Git Data API，不要在 git 上反复试。
+- `curl` 一定要带 `-m 60` 和 `-w '%{http_code}'`，并把响应写进文件再解析。不加超时的话，请求卡住时脚本会一直等；不打印状态码的话，空响应会变成 JSON 解析报错，看不出是接口问题还是内容问题。
+- 接口返回 `5xx` 或超时，按 2、4、8、16、30 秒退避，累计 2 分钟仍失败就停下报状态。不要连发同一请求，也不会因为重试而变快。
+
+**构建环境**
+
+- 沙箱默认没有 Android SDK。用 Google 官方 commandlinetools，装 `platform-tools`、`platforms;android-34`、`build-tools;34.0.0`，装之前先 `--licenses` 接受协议。只装这三个，不要装模拟器和系统镜像。
+- 沙箱自带的 `~/.gradle/init.gradle` **已损坏**（`mavelCentral()` 拼写错误，Gradle 一启动就报 `Unexpected input: '{'`）。那是共享文件，不要去改它；用独立的 `GRADLE_USER_HOME` 建一个干净的 Gradle 主目录。
+- 脱离那份 init 后，插件仓库会解析失败（`Plugin com.android.application ... not found`）。原因是它原本配了国内镜像。用 `-I <自己的 init 脚本>` 把 `pluginManagement` 和依赖仓库都指到阿里云镜像，再跑 Gradle。
+- `--init-script /dev/null` 不可用（Gradle 认为它不是文件），而且全局 init 仍会加载，换空文件解决不了问题。
+- 第一次构建要下载 Gradle 发行包和依赖，几分钟内没出 `BUILD SUCCESSFUL` 就去 `--info` 看是在下载还是卡住，不要反复重启构建。
+
+**提交**
+
+- **更新已有文件必须同时带该文件的 blob `sha` 和 Base64 编码后的 `content`。** 拿提交 sha 会得到 `409 does not match`；漏了 `sha` 会得到 `422 sha wasn't supplied`；传明文会得到 `content is not valid Base64`。
+- **`contents` 接口的 `files` 字段不存在。** 一次提交多个文件时，多出来的文件会被静默忽略，接口照常返回 `200`。要么逐个文件提交，要么用 Git Data API（`blobs` → `tree` + `base_tree` → `commit` → `PATCH refs/heads/master`）。
+- 提交脚本只能读**刚改过的那个工作副本**。同时存在多份拷贝时，先确认路径，再用「文件里是否包含本次要写入的关键字」做断言；否则会把上一版内容再推一遍，看起来成功，实际什么都没变。
+- 每次提交后回读远端内容与本地比对。这一步花几秒，省掉的是「CI 跑完发现发的还是旧包」。
+- 接口返回 `200` 不代表内容进去了。判断依据是回读结果，不是状态码。
+
+**打标签与等 CI**
+
+- 标签只能指向最终那个提交。`RELEASE_NOTES.md`、版本号、代码改动必须落在同一个提交里，否则 Release 正文和包内容会对不上。
+- 同名标签已存在时，`PATCH` 重建不会触发 CI。先 `DELETE /git/refs/tags/<tag>`，再 `POST /git/refs`。
+- 刚推标签后第一次查询可能返回空列表。等「有运行且 `status=completed`」才算结束，15 秒查一次，超过 6 分钟没结果就停下报状态。
+- 只看 `conclusion` 判断成败；`success` 之后再校验 Release 里的 5 个包与 `speedtest.txt`。
+
+**这些做法已经收进脚本**
+
+| 环节 | 命令 | 覆盖的坑 |
+| --- | --- | --- |
+| 只提交代码 | `RELEASE_TOKEN=xxx ./tools/release.sh --no-build -m "..." -f <文件>` | 读远端最新提交、带 blob sha 提交、逐个回读比对 |
+| 构建 | `./gradlew clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名 |
+| 发版 | `RELEASE_TOKEN=xxx ./tools/release.sh -m "..." -n "..."` | 版本号自增、Release 正文、tag 重建、等 CI、校验发布物 |
+
+脚本覆盖不到的只剩环境准备（SDK 与 Gradle 主目录）和网络重试，这两项按上面各节照做即可。
 
 ### 11.8 文档维护
 
