@@ -58,12 +58,11 @@ for n, (v, fa, f) in defs.items():
     if bad: esc_bad.append((n, "孤立/非法转义 " + repr(v)))
     # 双重转义：两个及以上反斜杠后紧跟 n 或 " （会丢换行/引号）
     if re.search(r"\\\\+[\"n]", v): esc_bad.append((n, "双重转义 " + repr(v)))
-    # 字面 % 且带位置参数但没 formatted=false
-    has_pos = bool(re.search(r"%\d+\$[sdf]", v))
-    literal_pct = bool(re.search(r"%(?!\d+\$[sdf])", v))
+    # 裸 % 必须写成 %%：先剔掉合法的 %%，再看还剩不剩裸 %
+    literal_pct = bool(re.search(r"%(?!\d+\$[sdf])", v.replace("%%", "")))
     if literal_pct and fa != "false": pct_bad.append((n, repr(v)))
 print("3. 空值:", empty, " 仅占位符:", placeholder_only,
-      " 转义异常:", len(esc_bad), " 字面%未关格式化:", len(pct_bad))
+      " 转义异常:", len(esc_bad), " 裸%未转义:", len(pct_bad))
 for n, v in esc_bad: report("转义", n + " " + v)
 for n, v in pct_bad: report("字面%", n + " " + v)
 
@@ -153,7 +152,7 @@ for f in glob.glob(os.path.join(JAVA, "**", "*.java"), recursive=True):
             if re.search(r"[\u4e00-\u9fff]", m.group(1)):
                 hard.append((os.path.basename(f), i, m.group(1)[:60]))
 print("6. 运行时中文字符串字面量(剥离注释):", len(hard),
-      " -> 按 §11.9 均为工具/提示词/协议标记/内部日志例外")
+      " -> 按 §11.10 均为工具/提示词/协议标记/内部日志例外")
 
 # ---------- 7. 菜单判断是否按下标 ----------
 for fn, pat in [("StorageAttachmentsActivity.java", r"which\s*==\s*\d"),

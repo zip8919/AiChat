@@ -85,7 +85,7 @@ Java 源码**单包平铺**，不按功能拆 package。这是既有结构：角
 | `commonmark-ext-gfm-strikethrough` | 0.21.0 | `~~删除线~~` | — |
 | `commonmark-ext-gfm-tables` | 0.21.0 | GFM 表格 | — |
 
-其余能力一律用 framework 自带：`HttpURLConnection` 管 HTTP、`org.json` 管 JSON、`BitmapFactory` 管图片。**不要引入 Retrofit / OkHttp / Glide / Gson / Kotlin 标准库**：APK 已经贴着 4.7 MB，且新库普遍要求 API 21+。
+其余能力一律用 framework 自带：`HttpURLConnection` 管 HTTP、`org.json` 管 JSON、`BitmapFactory` 管图片。**不要引入 Retrofit / OkHttp / Glide / Gson / Kotlin 标准库**：APK 已经贴着 5.5 MB（universal 包实测），且新库普遍要求 API 21+。
 
 ## 5. 数据流
 
@@ -129,9 +129,11 @@ Android/data/xyz.zip8919.app.aichat/files/
 ├── exports/             代码块与查看器导出
 ├── themes/              *.actheme
 ├── fonts/               字体文件
-├── camera/              拍照临时输出
+├── request_logs/        最近 3 次请求诊断（§14.3，开关打开时才有）
 └── crash.log            崩溃栈
 ```
+
+拍照与裁剪的临时输出不在 `files/` 下，走 `cacheDir/camera`（即 `Android/data/<pkg>/cache/camera`），由 `CameraOutputProvider` 只写不读。
 
 外部存储不可用时整体回退到内部私有目录，路径由 `StorageManager` 探测，**不要自己拼 `getExternalFilesDir`**。所有写盘走"先写 `.tmp`、再改名"的原子写。
 
@@ -226,7 +228,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 
 ## 8. 并发约定
 
-六个标记各管一件事，**不要用其中任何一个去替代另一个**：
+九个标记各管一件事，**不要用其中任何一个去替代另一个**：
 
 | 字段 | 含义 | 谁写 | 谁读 |
 |---|---|---|---|
@@ -288,7 +290,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 逐字渐显的节奏、「直接显示」气泡 | `SmoothTail`（切分与进度）+ `MainActivity.smoothTick`（节奏）+ `RendererAssets` 的 `__smooth*` |
 | 发送键 / 排队 / 长按行为 | `MainActivity.bindSendButton`、`MessageQueue` |
 | 发送键图标与启用状态（发送 / 停止） | `MainActivity.refreshSendButton`、`isStopState` |
-| 429 重试次数、间隔、退避 | `RetryPolicy` + `SettingsActivity.getRetryPolicy` |
+| 429 重试次数、间隔、退避 | `RetryPolicy.from(Context)`（配置键常量在 `SettingsActivity`） |
 | `http_request` 工具的能力与安全边界 | `HttpRequestTool`（默认关闭，设置页开关） |
 | 代码执行器提示词、占位符 | `SettingsActivity.getJsEnvPrompt` + `SystemInfo.fillPlaceholders` |
 | 系统 / 标题提示词、占位符 | `SettingsActivity.getSystemPrompt` / `getTitlePrompt`（都在主线程调用，`{ua}` 首次取值要初始化 WebView） |
@@ -300,7 +302,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 连通性测试与失败原因 | `ProviderTester.testProvider` / `testChat`，失败文案由 `describe` / `networkError` 给出 |
 | 首启引导文案与顺序 | `HelpText` + `MainActivity.showFirstLaunchDialog` + `KEY_FIRST_LAUNCH_DONE` |
 | 附件怎么进提示词 | `AttachmentText.toApi`（由 `apiTextOf` 调用）→ `ChatHistory.apiContentOf` |
-| 多模态请求体（图片进 content 数组） | `ChatHistory.buildConversation`（`visionEnabled` 时装配 `image_url` 块）+ `ModelInfo.supportsVision` |
+| 多模态请求体（图片进 content 数组） | `ChatStreamRunner.buildConversation`（`visionEnabled` 时装配 `image_url` 块）+ `ModelInfo.supportsVision` |
 | 图片 token 公式 | `ImageTokens.estimate`（AttachmentText 缓存调用） |
 | image_search 工具与图片卡片 | `WebSearchTool` + `TavilyTool` + `RendererAssets`（`.tool-imgs` 网格） |
 | 搜索图注入模型视觉 | `ToolExecutor.injectImages`（vision 开启时把结果图转 data URI 进下一轮） |
@@ -332,7 +334,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 ### 11.1 代码风格
 
 - **4 空格缩进**，不用 Tab。行宽不强制，但避免长到需要横向滚动。
-- **匿名内部类**，不用 lambda 与 stream。现有 600 余处 `new XxxListener() {}` 是统一风格：老设备上可预测、无 desugar 变量。
+- **匿名内部类**，不用 lambda 与 stream。现有 470 余处 `new XxxListener() {}` 是统一风格：老设备上可预测、无 desugar 变量。
 - **类级 Javadoc 必写**，内容不是"这个类是什么"，而是**为什么这么写、边界在哪**。涉及老设备取舍的地方要写清踩过的坑，避免后人"优化"回去。
 - `TAG` 常量 + `LogUtil`：`private static final String TAG = "类名";`，日志统一走 `LogUtil`，前缀由它加 `AiChat/`。**不要用 `System.out` 或裸 `Log.d`**；`LogUtil` 的开关在设置页，绕过它等于绕过了日志开关。
 - 空 `catch` 必须写注释说明为什么吞掉。吞异常而不写理由，是本项目最容易被后人改坏的地方。
@@ -397,12 +399,12 @@ export KEY_ALIAS=mc
 ./gradlew clean assembleDebug
 ```
 
-- **`clean` 不能省**：当前 AGP 的增量打包会在 APK 里留下约 600 KB 空洞字节（5.36 MB vs 4.74 MB，内容一致）。三个 `build.*` 脚本已内置 `clean`。
+- **`clean` 不能省**：当前 AGP 的增量打包会在 APK 里留下数百 KB 空洞字节（内容一致，包体虚大）。三个 `build.*` 脚本已内置 `clean`。
 - 签名口令只从环境变量或 `-PkeystorePassword` / `-PkeyAlias` 读，**不要写进 `build.gradle`**。
 - debug 包与 release 包用同一签名（`app/keystore/mc.jks`），否则无法覆盖安装。
 - `-PsensenovaKey=...` 把商汤 Key 编进 `BuildConfig`；不传则为空，由设备上手动填写。
 - 产物按 ABI 分包：`app-arm64-v8a` / `app-armeabi-v7a` / `app-x86` / `app-x86_64` + `app-universal`。每个包只含对应 ABI 的一份 `libconscrypt_jni.so`。
-- 本地只构建 debug，**不在本地构建正式包**。
+- 日常本地验证只构建 debug（`./gradlew clean assembleDebug`）；`build.sh` / `build.ps1` 封装的是 `assembleRelease`（出正式包），`build.bat` 是 debug。发版正式包一律由 CI 在标签上构建。
 
 #### 无 Gradle 时的本地构建
 
@@ -419,7 +421,7 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 - **`versionCode` / `versionName` / `minSdk` / `targetSdk` 显式传给 `aapt2`**。Gradle 会自动注入，手工 link 不会；缺 `versionCode` 的包系统直接拒装。
 - **`resources.arsc` 以 Stored 存入并 4 字节对齐**，其余条目正常 deflate。`targetSdk>=30` 时系统强制要求前者；全量不压缩会让包大一倍多。
 
-`tools/regression_check.py <源码根>` 做界面文案回归：资源可解析、重名、引用缺失、占位符与实参匹配、转义、字面百分号、菜单是否按文案判断、`Strings` 初始化顺序。
+`tools/regression_check.py <仓库根>` 做界面文案回归：资源可解析、重名、引用缺失、占位符与实参匹配、转义、字面百分号、菜单是否按文案判断、`Strings` 初始化顺序。参数必须是**仓库根**（脚本内部拼 `app/src/main/res`）；传 `app/src/main` 会扫到 0 个文件、输出「问题总数: 0」并正常退出。
 
 ### 11.7 发布
 
@@ -543,7 +545,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 - **格式化一律用位置参数** `%1$s` / `%1$d`，后续翻译才能调整语序。
 - **一句话就是一条资源**。不要在代码里用 `"前缀" + 变量 + "后缀"` 拼句，也不要拆成多条资源相加——那会让翻译断句。用 `%1$s` 把变量嵌进去。
-- 资源里出现字面百分号（如显示大小 `100%`）且带参数时，加 `formatted="false"`，否则 `aapt2` 直接编译失败。
+- 资源里的字面百分号写 `%%`（如 `%1$d%%` 显示成「50%」），参数照常替换；`aapt2` 只对未转义的裸 `%` 报错。`formatted="false"` 用于整条资源不做格式化（连 `%1$s` 也不再替换），**不要用它来绕 `%`**。
 - 引号与反斜杠：资源里的 `"` 写 `\"`，换行写 `\n`。**多写一层反斜杠（`\\"`）会让引号在运行时丢失**，JSON 类字符串会坏掉；改完这类资源要在 `aapt2 dump resources` 里核对实际值。
 - 同一句话在不同页面出现时，共用一个资源键（如「取消」），不要每个类各建一条。
 
@@ -568,7 +570,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - 新增一处拼接时，在同一次提交里写清它属于上表哪一类；判断不了就说明原因并告知维护者，不擅自归类。
 - 用户可见的**句子**一旦从例外里漏出来（例如错误提示实际会显示在界面上），按界面文案处理，进资源文件。
 - **单位、HTML 片段不能当借口延续拼句**。`"已用 " + size`、`标题 + " · 深色"`、`"搜索" + query + "（" + n + " 条）"` 都是在拼一句话，必须合成 `已用 %1$s`、`%1$s · 深色`、`搜索：%1$s（%2$d 条）`。例外指的是「这段内容本身不是话」，不是「这句话里有单位」。
-- 当前实际保留的拼接只有 100 余处中文字面量，`tools/regression_check.py` 第 6 项会把它们全列出来，新增的会被这个数字发现。
+- 当前实测保留 455 处运行时中文字面量。`tools/regression_check.py` 第 6 项只打印这个总数、不逐条列出，超出现有数字就说明新增了拼接，自行定位后归类或改成资源。
 
 不能资源化的四类，**保持字面量并在注释里写明原因**：
 
@@ -625,7 +627,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 | 红线 | 说明 |
 |---|---|
-| framework API | 只能用 API 18 及以下存在的 API。更高版本 API 必须 `Build.VERSION.SDK_INT` 判断（现有 11 处），不要用 `@RequiresApi` |
+| framework API | 只能用 API 18 及以下存在的 API。更高版本 API 必须 `Build.VERSION.SDK_INT` 判断（现有 21 处），不要用 `@RequiresApi` |
 | 第三方库 | 不引入 AndroidX、Kotlin、Compose、Retrofit/OkHttp、Glide、Gson；新库普遍要求 API 21+ |
 | 布局 | 不用 `ConstraintLayout`、`RecyclerView`、`SwipeRefreshLayout`、`ViewPager`（都在 support/AndroidX 里）；用 `LinearLayout` / `RelativeLayout` / `FrameLayout` + `ListView` 复用。需要翻页见 `PickPager`（`HorizontalScrollView` 自己吸附） |
 | 矢量图 | 不用 `VectorDrawable`（minSdk 18 无支持库）。图标用多密度 PNG，或代码自绘（`FileIcons`） |
@@ -636,7 +638,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | 内存 | 附件单文件 10 MB、合计 20M 字符（约 40 MB 堆）；代码高亮超 120K 字符关闭、超 400K 只显示前段；`.md` 预览 64K 截断。这些不是产品限制，是防 OOM 与 ANR 的线 |
 | 列表 | 一律 `ListView` + ViewHolder 复用；长列表分批渲染（首屏 40 条，上滑每次追加 30 条）。列表数据换掉时，适配器必须自己兜住越界行号：4.4 会在清空数据后仍按旧行号要视图 |
 | 主线程 | 扫描、解码、JSON 解析、渲染一律后台线程；`onResume` 不无条件遍历 View 树（用 `AppearanceManager.revision` 门控） |
-| HTTP | `HttpURLConnection`；SSE 长连接读超时设 0，连接超时 30s。不要给流式请求设读超时，模型思考超过阈值会被动断开 |
+| HTTP | `HttpURLConnection`；连接超时 30s、读超时 120s。读超时**不能设 0**：设 0 后「服务端卡死」与「正在思考」无法区分，NAT 静默断连会让界面永久停在处理中，只能手动打断；120s 内任何字节（含 keep-alive）都会重置计时，正常思考不会误伤 |
 | 时间 / 格式化 | 不用 `java.time`（API 26+）；用 `SimpleDateFormat` / `Calendar`，并注意线程安全 |
 
 ## 13. 安全与凭据
@@ -648,7 +650,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | 签名库 | `app/keystore/mc.jks` 在仓库内，口令走环境变量 | 已知风险：拿到仓库即可签发同签名包。**不要新增任何形式的明文口令** |
 | TLS | `TlsCompat` 信任所有证书且主机名校验恒 `true` | 已知风险（中间人）。改动网络层时不要把这个行为扩散到别的 `SSLSocketFactory` |
 | 内网访问 | `NetSecurity` 默认严格：拒绝环回 / 私有网段 / 链路本地 / 唯一本地 | 只有用户显式开启并二次确认才放开 |
-| `http_request` | 默认关闭；三道边界：禁内网、禁跟 3xx、响应截断 8KB | 不要把默认值改成开启 |
+| `http_request` | 默认关闭；三道边界：禁内网、禁跟 3xx、响应截断 32 KB（取 `Limits.toolMaxBytes`，默认 32 KB） | 不要把默认值改成开启 |
 | 日志 | `LogUtil` 无脱敏 | 新增日志**不得**包含 Key、`Authorization` 头、完整请求体 |
 | 反馈附件 | 配置文件上传前由 `FeedbackFileSource` 生成打码副本（首 5 后 3），原文件不改 | 新增附件分类时先判断是否含密钥；不要把原文件直接交给反馈上传 |
 
