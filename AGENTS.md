@@ -611,7 +611,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 **提交规则：**
 
 - 提交用 `git add` 加 `git commit -F <说明文件>`，说明写清改动、验证结论、版本号。
-- 推送用 `git push https://x-access-token:<PAT>@github.com/zip8919/AiChat.git HEAD:refs/heads/master`，PAT 由项目规则下发，不落盘。
+- 推送用 `git push https://x-access-token:<PAT>@github.com/zip8919/AiChat.git HEAD:refs/heads/master`，PAT 按 §13 取，不写进仓库与提交信息。
 - 非快进时先 `git fetch` 再 `git rebase`，禁止对 `master` 用 `--force`。
 - 本地历史带 merge 节点时先 `git reset --mixed <远端提交>` 收成单一提交，再推送。
 - 提交后回读核对：`git ls-remote` 比提交 sha，或另起 `clone --depth=1` 比关键文件内容。
@@ -619,6 +619,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 **降级与异常：**
 
 - 批量建 blob 时写本地缓存，重跑按内容哈希复用，不重复创建已成功的对象。
+- `fetch` / `push` 报 `502` 先加 `-c http.version=HTTP/1.1` 重试一次：多数是这个节点的 HTTP/2 POST 被中间设备掐断，`curl` 和 `git ls-remote` 都正常，只有推送失败；仍失败再换节点。
 - 返回 `401` 或 `403` 立即停下报凭据问题，不重试。
 - 返回 `5xx` 或超时按 2、4、8、16、30 秒退避，累计 2 分钟无进展就停。
 - 链路不稳时单请求超时降到 12 秒并并发多路，不用 90 秒长等。
