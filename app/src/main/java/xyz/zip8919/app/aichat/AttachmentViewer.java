@@ -71,7 +71,7 @@ final class AttachmentViewer {
     static void open(final Activity activity, final ViewerController viewer,
                      final List<Item> items, final Item start,
                      final Fallback onFallback) {
-        open(activity, viewer, items, start, null, onFallback);
+        open(activity, viewer, items, start, null, onFallback, null);
     }
 
     /**
@@ -80,22 +80,22 @@ final class AttachmentViewer {
      */
     static void open(final Activity activity, final ViewerController viewer,
                      final List<Item> items, final Item start, final Theme inlineTheme,
-                     final Fallback onFallback) {
+                     final Fallback onFallback, final Handoff handoff) {
         if (activity == null || viewer == null || items == null || start == null) return;
 
         if (Kind.IMAGE.equals(start.kind)) {
-            openImages(activity, viewer, items, start, onFallback);
+            openImages(activity, viewer, items, start, onFallback, handoff);
             return;
         }
         if (start.isTheme()) {
-            openTheme(activity, viewer, start, inlineTheme, onFallback);
+            openTheme(activity, viewer, start, inlineTheme, onFallback, handoff);
             return;
         }
         if (Kind.TEXT.equals(start.kind)) {
-            openText(activity, viewer, start, onFallback);
+            openText(activity, viewer, start, onFallback, handoff);
             return;
         }
-        // PDF 需要系统阅读器渲染，其它二进制本来也没有可读内容
+        // PDF 需要系统阅读器渲染，其它二进制本来也没有可读内容，不需要等下载
         if (onFallback != null) onFallback.openWithSystem(start.url);
     }
 
@@ -114,6 +114,17 @@ final class AttachmentViewer {
     /** 应用内看不到时的出口，通常是 {@code Intent.ACTION_VIEW}。 */
     interface Fallback {
         void openWithSystem(String url);
+    }
+
+    /**
+     * 内容已取到（或确认取不到）、马上要交给查看器。
+     *
+     * <p>给宿主收起「打开中」用。宿主点下去就先挂上转圈，而下载、解码都在后台，
+     * 下载回来的那一帧不通知，宿主只能靠定时猜：猜短了会在下载途中把圈收掉，
+     * 猜长了就变成「圈一直转，点别的按钮才消失」。
+     */
+    interface Handoff {
+        void onDataReady();
     }
 
     /** 一条附件。kind 取自接口，老接口没带就按后缀猜。 */
@@ -198,7 +209,7 @@ final class AttachmentViewer {
      */
     private static void openImages(final Activity activity, final ViewerController viewer,
                                    final List<Item> items, final Item start,
-                                   final Fallback onFallback) {
+                                   final Fallback onFallback, final Handoff handoff) {
         final List<Item> images = new ArrayList<Item>();
         int startIndex = 0;
         for (int i = 0; i < items.size(); i++) {
@@ -249,6 +260,8 @@ final class AttachmentViewer {
                 final String json = arr.toString();
                 ui.post(new Runnable() {
                     public void run() {
+                        // 先把「内容已经到手」告诉宿主，再弹查看器：宿主据此撤掉打开中的转圈
+                        if (handoff != null) handoff.onDataReady();
                         if (activity.isFinishing()) return;
                         if (bad != null || arr.length() == 0) {
                             AcToast.show(activity, Strings.get(R.string.feedbackdetailactivity_022));
@@ -329,7 +342,7 @@ final class AttachmentViewer {
 
     /** 文本走文件查看器：按后缀高亮，.md 可切渲染预览。 */
     private static void openText(final Activity activity, final ViewerController viewer,
-                                 final Item it, final Fallback onFallback) {
+                                 final Item it, final Fallback onFallback, final Handoff handoff) {
         final Handler ui = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             public void run() {
@@ -357,6 +370,7 @@ final class AttachmentViewer {
                 final boolean cut = truncated;
                 ui.post(new Runnable() {
                     public void run() {
+                        if (handoff != null) handoff.onDataReady();
                         if (activity.isFinishing()) return;
                         if (body == null) {
                             AcToast.show(activity, Strings.get(R.string.feedbackdetailactivity_023));
@@ -486,7 +500,8 @@ final class AttachmentViewer {
      * 解析不出来就交还调用方下载，让用户自己拿原文件。
      */
     private static void openTheme(final Activity activity, final ViewerController viewer,
-                                  final Item it, final Theme inline, final Fallback onFallback) {
+                                  final Item it, final Theme inline, final Fallback onFallback,
+                                  final Handoff handoff) {
         final Handler ui = new Handler(Looper.getMainLooper());
         if (inline != null) {
             // 已经解析好了：只差写一份给预览页，放后台做，别卡住点击那一下
@@ -495,6 +510,7 @@ final class AttachmentViewer {
                     final File cached = stashTheme(activity, it.name, inline);
                     ui.post(new Runnable() {
                         public void run() {
+                            if (handoff != null) handoff.onDataReady();
                             launchTheme(activity, it, inline, cached, onFallback);
                         }
                     });
@@ -521,6 +537,7 @@ final class AttachmentViewer {
                 final File kept = file;
                 ui.post(new Runnable() {
                     public void run() {
+                        if (handoff != null) handoff.onDataReady();
                         launchTheme(activity, it, parsed, kept, onFallback);
                     }
                 });
