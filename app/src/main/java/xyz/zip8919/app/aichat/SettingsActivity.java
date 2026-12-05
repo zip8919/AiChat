@@ -8,7 +8,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.InputType;
-import android.text.method.ArrowKeyMovementMethod;
 import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -205,15 +204,17 @@ public class SettingsActivity extends ThemedActivity {
         systemPromptKeyListener = systemPromptEdit.getKeyListener();
         // 只读态内容比框高时，把手指拖动交给输入框自己消化：这个表单是普通 ScrollView，
         // 旧系统没有嵌套滚动，不拦的话外层会把整个手势抢走，框内一个字都翻不过去。
+        // 自定义态不在这里拦：那时拖动同时承担定位光标和选中文字，一旦不交给外层，
+        // 页面就跟着锁死，滑不动了。
         systemPromptEdit.setOnTouchListener(new View.OnTouchListener() {
             public boolean onTouch(View v, MotionEvent event) {
+                if (customPromptDraft) return false;
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     promptDragStartY = event.getY();
                     promptFieldDragged = false;
-                    boolean scrollable = !customPromptDraft
-                            && (v.canScrollVertically(1) || v.canScrollVertically(-1));
-                    v.getParent().requestDisallowInterceptTouchEvent(scrollable);
+                    v.getParent().requestDisallowInterceptTouchEvent(
+                            v.canScrollVertically(1) || v.canScrollVertically(-1));
                 } else if (action == MotionEvent.ACTION_MOVE) {
                     int slop = ViewConfiguration.get(SettingsActivity.this).getScaledTouchSlop();
                     if (Math.abs(event.getY() - promptDragStartY) > slop) promptFieldDragged = true;
@@ -560,15 +561,14 @@ public class SettingsActivity extends ThemedActivity {
                                 ? defaultSystemPromptTemplate() : saved);
             }
             systemPromptEdit.setKeyListener(systemPromptKeyListener);
-            systemPromptEdit.setMovementMethod(ArrowKeyMovementMethod.getInstance());
             systemPromptEdit.setCursorVisible(true);
             promptModeButton.setText(Strings.get(R.string.promptmode_003));
             systemPromptFullscreen.setVisibility(View.VISIBLE);
         } else {
             systemPromptEdit.setText(defaultSystemPrompt(this));
             systemPromptEdit.setKeyListener(null);
-            // 摘掉 KeyListener 会连滚动方法一起清空，只读的长文本就再也翻不到；
-            // 补回滚动方法，框内才能上下拖。
+            // 摘掉 KeyListener 会连滚动方法一起清空（setMovementMethod(null)），只读的长文本
+            // 就再也翻不到；补回滚动方法，框内才能上下拖。移动方法只在这里设置，不碰自定义态。
             systemPromptEdit.setMovementMethod(ScrollingMovementMethod.getInstance());
             systemPromptEdit.setCursorVisible(false);
             promptModeButton.setText(Strings.get(R.string.promptmode_002));
