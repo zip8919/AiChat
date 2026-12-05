@@ -265,7 +265,10 @@ public class MessageHtmlRenderer {
         for (int i = 0; i < files.size(); i++) {
             AttachmentText.File f = files.get(i);
             if (f == null) continue;
-            sb.append("<div class=\"attach-item\" onclick=\"if(window.Android)Android.openAttachment('")
+            // 打开前先把卡片换成转圈（附件要先解码 / 读全文），失败由宿主调用
+            // __acOpenBail 恢复；不换的话解码那几百毫秒里卡片毫无变化
+            sb.append("<div class=\"attach-item\" onclick=\"if(window.__acOpenBusy)window.__acOpenBusy(this);")
+              .append("if(window.Android)Android.openAttachment('")
               .append(msgIndex).append("','").append(i).append("');event.stopPropagation();return false;\">");
             if (f.isImage()) {
                 // 缩略图当背景图用：Chromium 30 上 object-fit 不可靠，background-size:cover 稳

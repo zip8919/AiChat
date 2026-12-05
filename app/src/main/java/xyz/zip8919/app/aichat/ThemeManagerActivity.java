@@ -221,8 +221,17 @@ public class ThemeManagerActivity extends ThemedActivity {
                                     case 2: promptCopy(t); break;
                                     case 3: doExport(t); break;
                                     // 先关操作列表再进预览页：两个窗口叠着一起来，
-                                    // 小屏上转场只看得见列表收起，像是点了没反应
-                                    case 4: d.dismiss(); openPreview(t); break;
+                                    // 小屏上转场只看得见列表收起，像是点了没反应。
+                                    // 隔一帧再进：让列表收起的动画先走完，再从列表上转场过去。
+                                    case 4:
+                                        d.dismiss();
+                                        final Theme target = t;
+                                        PressFeedback.postNextFrame(new Runnable() {
+                                            public void run() {
+                                                if (!isFinishing()) openPreview(target);
+                                            }
+                                        });
+                                        break;
                                     case 5: confirmDeleteOne(t); break;
                                 }
                             }

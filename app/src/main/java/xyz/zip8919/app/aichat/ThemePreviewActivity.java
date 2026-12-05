@@ -49,6 +49,13 @@ public class ThemePreviewActivity extends ThemedActivity {
     private Spinner spinner;
     private Switch switchView;
     private WebView webView;
+    /** 整页样例（卡片、气泡、WebView）所在的区域：准备期间整体压暗，出画后淡入。 */
+    private View previewPane;
+    /** 准备遮罩：转圈 + 「正在打开主题预览」，盖在样例区域上。 */
+    private View progressOverlay;
+    private boolean firstFrameDone;
+    /** 本次 render 有没有推进来新的样例内容（切浅/深、切主题都算）。 */
+    private boolean wantDemo;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -109,6 +116,8 @@ public class ThemePreviewActivity extends ThemedActivity {
         spinner = (Spinner) findViewById(R.id.pv_spinner);
         switchView = (Switch) findViewById(R.id.pv_switch);
         webView = (WebView) findViewById(R.id.pv_webview);
+        previewPane = findViewById(R.id.pv_preview_pane);
+        progressOverlay = findViewById(R.id.pv_progress);
     }
 
     private void wire() {
@@ -122,6 +131,13 @@ public class ThemePreviewActivity extends ThemedActivity {
             public void onClick(View v) {
                 useTheme = !useTheme;
                 render();
+            }
+        });
+        // 样例区域第一帧出画：收起遮罩，整页淡入。页面每次重灌都会回调，
+        // 只有第一次需要做这段转场，之后切浅深是即时的。
+        webView.setWebViewClient(new android.webkit.WebViewClient() {
+            public void onPageFinished(WebView view, String url) {
+                revealDemo();
             }
         });
         btnApply.setOnClickListener(new View.OnClickListener() {
@@ -167,6 +183,8 @@ public class ThemePreviewActivity extends ThemedActivity {
     }
 
     private void render() {
+        // 样例先在遮罩下面摆好，整页出画时再一起淡入；之后切浅深、切主题是即时的。
+        beginDemo();
         btnMode.setText(darkMode ? Strings.get(R.string.themepreviewactivity_005) : Strings.get(R.string.themepreviewactivity_006));
         btnSource.setText(useTheme ? Strings.get(R.string.themepreviewactivity_007) : Strings.get(R.string.themepreviewactivity_008));
 
@@ -202,9 +220,74 @@ public class ThemePreviewActivity extends ThemedActivity {
         code.setBackgroundColor(codeBg);
         code.setTextColor(codeText);
         info.setTextColor(text2);
+        // 遮罩要用预览自己的底色：这块样例刻意画成与当前外观相反的一套，
+        // 跟着 App 主题走会在深色样例上出现一块浅色底。
+        if (progressOverlay != null) progressOverlay.setBackgroundColor(bg);
+        TextView pt = (TextView) findViewById(R.id.pv_progress_text);
+        if (pt != null) pt.setTextColor(text2);
+        View spin = findViewById(R.id.pv_progress_spin);
+        if (spin != null && android.os.Build.VERSION.SDK_INT >= 16) {
+            ((android.widget.ProgressBar) spin).setIndeterminateTintList(
+                    android.content.res.ColorStateList.valueOf(primary));
+        }
 
         renderWebView(bg, text, userBubble, codeBg, codeText, link);
         applyScale();
+    }
+
+    /**
+     * 让样例区域进入「准备中」：整块淡出，遮罩与转圈出现。
+     *
+     * <p>只在第一帧之前生效。这是「点开主题预览」的即时反馈——258dp 的小屏上
+     * 点按到新页面完全画好之间有几百毫秒，不给反应用户会以为按钮没点到。
+     */
+    private void beginDemo() {
+        if (firstFrameDone) return;
+        wantDemo = true;
+        if (previewPane != null) previewPane.setAlpha(0.25f);
+        if (progressOverlay != null) {
+            progressOverlay.setVisibility(View.VISIBLE);
+            progressOverlay.setAlpha(0f);
+            progressOverlay.animate().alpha(1f).setDuration(160).start();
+        }
+    }
+
+    /**
+     * 样例第一帧出画：遮罩淡出，整页淡入。
+     *
+     * <p>{@code onPageFinished} 只说明页面结构到了，绘制还要一帧，这里等下一帧再做
+     * 淡入，与 WebView 自己的首绘接上，看起来是一次连续的转场。同一页可能回调多次
+     * （重灌、返回前台），只有第一次做转场，之后保持静止。
+     */
+    private void revealDemo() {
+        if (!wantDemo) return;
+        wantDemo = false;
+        root.post(new Runnable() {
+            public void run() {
+                fadeInDemo();
+            }
+        });
+    }
+
+    private void fadeInDemo() {
+        firstFrameDone = true;
+        if (isFinishing() || isDestroyed()) return;
+        if (previewPane != null) {
+            previewPane.animate().cancel();
+            previewPane.animate().alpha(1f).setDuration(200).start();
+        }
+        final View ov = progressOverlay;
+        if (ov != null && ov.getVisibility() == View.VISIBLE) {
+            ov.animate().cancel();
+            ov.animate().alpha(0f).setDuration(160).withEndAction(new Runnable() {
+                public void run() {
+                    // 回调可能落在页面已经退出的时刻：只收自己那一份，不碰新页面
+                    if (ov.getVisibility() == View.VISIBLE && !wantDemo) {
+                        ov.setVisibility(View.GONE);
+                    }
+                }
+            }).start();
+        }
     }
 
     /**
@@ -244,6 +327,8 @@ public class ThemePreviewActivity extends ThemedActivity {
 
     @Override
     protected void onDestroy() {
+        if (previewPane != null) previewPane.animate().cancel();
+        if (progressOverlay != null) progressOverlay.animate().cancel();
         // 预览页会被反复进出，WebView 不 destroy 会连带 Activity 一起泄漏，
         // 4.4 低内存机上几次就 OOM。工程内其它 WebView 宿主都有这一步。
         if (webView != null) {

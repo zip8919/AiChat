@@ -2382,4 +2382,9 @@
     <string name="feedbackfilepickeractivity_049">这个主题文件读不出来，只能按原文件附上。</string>
     <string name="feedbackfilepickeractivity_050">作者 %1$s</string>
     <string name="feedbackfilepickeractivity_051">%1$s · %2$s</string>
+    <string name="viewercontroller_014">正在打开图片</string>
+    <string name="viewercontroller_015">正在打开表格</string>
+    <string name="viewercontroller_016">正在打开代码预览</string>
+    <string name="viewercontroller_017">正在打开文件</string>
+    <string name="viewercontroller_018">正在打开主题预览</string>
 </resources>

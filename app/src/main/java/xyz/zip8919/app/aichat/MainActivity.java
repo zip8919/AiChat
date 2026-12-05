@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.Editable;
@@ -46,6 +47,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -5077,6 +5079,54 @@ public class MainActivity extends ThemedActivity {
 
     // ========== JavaScript bridge ==========
 
+    /**
+     * 页面上「打开中」的标记时间（见渲染脚本里的 {@code __acOpenBusy}）。
+     *
+     * <p>标记由页面在点击当下打上，这里只是把时间取回来，让查看器判断这段等待
+     * 是否已经由页面接管。JS 参数一个表示成功、零个表示脚本没跑或函数不存在；
+     * 所以真正的判断交给 {@link ViewerController} 的「刚点过」口径，这里只负责
+     * 把脚本执行结果的时间戳交出去。
+     */
+    private void readOpenAt(final ViewerController.TapAt cb) {
+        if (cb == null) return;
+        if (conversationWebView == null || Build.VERSION.SDK_INT < 19) {
+            // API 18 没有 evaluateJavascript，带返回值的取值没有可靠通道：
+            // 按「刚点过」处理，与页面接管时的效果一致
+            cb.onAt(0L);
+            return;
+        }
+        try {
+            conversationWebView.evaluateJavascript(
+                    "''+(window.__acOpenAt||0)", new ValueCallback<String>() {
+                        public void onReceiveValue(String v) {
+                            cb.onAt(parseMillis(v));
+                        }
+                    });
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "readOpenAt failed: %s", t.getMessage());
+            cb.onAt(0L);
+        }
+    }
+
+    /** JS 侧返回的是字符串形式的数字（可能带引号），解析失败一律当 0。 */
+    private static long parseMillis(String v) {
+        if (v == null) return 0L;
+        String s = v.trim();
+        if (s.length() == 0 || "null".equals(s) || "undefined".equals(s)) return 0L;
+        if (s.charAt(0) == '"') s = s.substring(1, s.length() > 1 ? s.length() - 1 : 1);
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
+    }
+
+    /** 通知页面收起「打开中」状态（查看器已弹出或已关闭）。 */
+    private void evalOpenDone() {
+        if (conversationWebView == null) return;
+        evalAppendJs("window.__acOpenDone&&window.__acOpenDone()");
+    }
+
     class JsBridge {
         /**
          * 渲染落地回执：页面把一次 base 写入真正挂进 DOM 之后调这里。
@@ -5456,9 +5506,19 @@ public class MainActivity extends ThemedActivity {
                     // onDestroy 会把 viewer 置空，而 WebView 里排队执行的 JS 仍可能回调进来
                     if (viewer == null) return;
                     try {
-                        viewer.showImage(Integer.parseInt(indexStr), imagesJson);
+                        // 页面在点击那一刻已经把被点图片换成转圈；带上页面与点击时间，
+                        // 查看器据此跳过一次转场、并在出画后通知页面恢复。
+                        final int idx = Integer.parseInt(indexStr);
+                        // 页面标记在点击当下就写好了，取值回主线程即可，不必再等一帧
+                        readOpenAt(new ViewerController.TapAt() {
+                            public void onAt(long at) {
+                                if (viewer == null) return;
+                                viewer.showImage(idx, imagesJson, at, conversationWebView);
+                            }
+                        });
                     } catch (Exception e) {
                         AcToast.show(MainActivity.this, Strings.get(R.string.mainactivity_093));
+                        evalOpenDone();
                     }
                 }
             });
@@ -5484,7 +5544,12 @@ public class MainActivity extends ThemedActivity {
             handler.post(new Runnable() {
                 public void run() {
                     if (viewer == null) return;
-                    viewer.showTable(tableHtml);
+                    readOpenAt(new ViewerController.TapAt() {
+                        public void onAt(long at) {
+                            if (viewer == null) return;
+                            viewer.showTable(tableHtml, at, conversationWebView);
+                        }
+                    });
                 }
             });
         }
@@ -5760,6 +5825,7 @@ public class MainActivity extends ThemedActivity {
         if (viewer == null) return;
         if (pos < 0 || messages == null || pos >= messages.size()) {
             LogUtil.w(TAG, "openAttachmentAt: bad pos=%d", pos);
+            releaseOpenBusy();
             return;
         }
         Message m = messages.get(pos);
@@ -5767,10 +5833,14 @@ public class MainActivity extends ThemedActivity {
         if (files == null || attIdx < 0 || attIdx >= files.size()) {
             LogUtil.w(TAG, "openAttachmentAt: bad att=%d (size=%s)",
                     attIdx, files == null ? "null" : String.valueOf(files.size()));
+            releaseOpenBusy();
             return;
         }
         final AttachmentText.File f = files.get(attIdx);
-        if (f == null) return;
+        if (f == null) {
+            releaseOpenBusy();
+            return;
+        }
         if (f.isImage()) {
             openImageAttachment(f);
             return;
@@ -5782,12 +5852,24 @@ public class MainActivity extends ThemedActivity {
     }
 
     /**
+     * 收起附件卡片上的「打开中」转圈（见渲染脚本里的 {@code __acOpenBail}）。
+     *
+     * <p>附件是先解码 / 读全文再开查看器；这段时间卡片上已有转圈，失败时要把卡片
+     * 恢复原样，否则那张卡片会一直停在半透明 + 转圈。
+     */
+    private void releaseOpenBusy() {
+        if (conversationWebView == null) return;
+        evalAppendJs("window.__acOpenBail&&window.__acOpenBail()");
+    }
+
+    /**
      * 图片要走一遍解码 → 采样 → 压缩 → Base64，必须离开主线程。
      * 一张原图在主线程做这件事就是几百毫秒的白屏。
      */
     private void openImageAttachment(final AttachmentText.File f) {
         if (f.path.length() == 0) {
             AcToast.show(this, Strings.get(R.string.mainactivity_114));
+            releaseOpenBusy();
             return;
         }
         new Thread(new Runnable() {
@@ -5798,6 +5880,7 @@ public class MainActivity extends ThemedActivity {
                         if (viewer == null) return;
                         if (src == null) {
                             AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_115));
+                            releaseOpenBusy();
                             return;
                         }
                         try {
@@ -5807,10 +5890,12 @@ public class MainActivity extends ThemedActivity {
                             o.put("alt", f.name);
                             o.put("type", "raster");
                             arr.put(o);
-                            viewer.showImage(0, arr.toString());
+                            // 附件卡片在点击那一刻已经换成转圈：出画后通知页面收起
+                            viewer.showImage(0, arr.toString(), 0L, conversationWebView);
                         } catch (Exception e) {
                             LogUtil.w(TAG, "openImageAttachment failed: %s", e.getMessage());
                             AcToast.show(MainActivity.this, Strings.get(R.string.mainactivity_116));
+                            releaseOpenBusy();
                         }
                     }
                 });

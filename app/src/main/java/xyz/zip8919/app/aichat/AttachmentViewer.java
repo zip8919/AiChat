@@ -99,6 +99,18 @@ final class AttachmentViewer {
         if (onFallback != null) onFallback.openWithSystem(start.url);
     }
 
+    /**
+     * 应用内打开这条附件之前，是否要先等网络。
+     *
+     * <p>图片、文字、主题包都是从服务端取回来的（主题包还要解析、落临时文件），
+     * 这段时间宿主页面没有任何变化；其它二进制直接交系统应用处理，不需要等。
+     */
+    static boolean needsNetwork(Item it) {
+        if (it == null) return false;
+        if (Kind.TEXT.equals(it.kind) || Kind.IMAGE.equals(it.kind)) return true;
+        return it.isTheme();
+    }
+
     /** 应用内看不到时的出口，通常是 {@code Intent.ACTION_VIEW}。 */
     interface Fallback {
         void openWithSystem(String url);

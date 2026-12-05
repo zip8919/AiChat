@@ -31,12 +31,14 @@
         android:visibility="gone">
 
         <ProgressBar
+            android:id="@+id/viewer_loading_spin"
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:layout_marginRight="10dp"
             android:indeterminate="true" />
 
         <TextView
+            android:id="@+id/viewer_loading_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/viewercontroller_013"

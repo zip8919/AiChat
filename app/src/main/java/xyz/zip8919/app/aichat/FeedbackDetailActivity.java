@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -50,6 +51,16 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
     /** 与聊天页同一个查看器：图片、文本的预览都复用它，不再维护第二套。 */
     private ViewerController viewer;
+
+    /** 正在打开的附件行：整行压暗 + 行尾转圈，见 {@link #markOpening}。 */
+    private static final String OPENING_SPIN_TAG = "ac_opening_spin";
+    private android.widget.LinearLayout openingRow;
+    /** 兜底恢复：挂在被点亮的那一行上，行随页面销毁时一起失效。 */
+    private final Runnable clearOpening = new Runnable() {
+        public void run() {
+            restoreOpeningRow();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -272,6 +283,10 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
             preview.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
+                    AttachmentViewer.Item probe = asText != null ? asText : start;
+                    // 图片要下载后再解码，主题包还要解压校验，文字附件要等预览接口：
+                    // 这些都点下去后没有任何变化，先把这一行压暗、转个圈
+                    if (probe != null && AttachmentViewer.needsNetwork(probe)) markOpening(v);
                     AttachmentViewer.Item target = asText != null ? asText : start;
                     if (target == null) {
                         // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
@@ -426,6 +441,11 @@ public class FeedbackDetailActivity extends ThemedActivity {
 
     @Override
     protected void onDestroy() {
+        // 打开中的定时恢复挂在窗口根视图上，页面退出前撤掉
+        if (openingRow != null && openingRow.getParent() instanceof View) {
+            ((View) openingRow.getParent()).removeCallbacks(clearOpening);
+        }
+        restoreOpeningRow();
         // 查看器持有 WebView 与对话框，页面退出时一并销毁，避免泄漏
         if (viewer != null) {
             viewer.destroy();
@@ -445,6 +465,44 @@ public class FeedbackDetailActivity extends ThemedActivity {
             LogUtil.w(TAG, "openUrl error: %s", e.getMessage());
             AcToast.show(this, Strings.get(R.string.feedbackdetailactivity_013));
         }
+    }
+
+    /**
+     * 附件行的「正在打开」状态：整行压暗、末尾补一个转圈。
+     *
+     * <p>反馈附件在服务端，点开要先下载；主题包还得解压、校验、落临时文件。
+     * 这段时间页面上原本没有任何变化，用户会以为「预览」这个入口坏了。
+     * 只改这一行的透明度并在行尾追加一个转圈，不动文字与布局。
+     * 8 秒后无条件恢复：下载慢时转圈会在查看器弹出后再挂一会儿，但绝不会把这一行
+     * 永久压在暗态（失败分支、页面切走都靠它兜底）。
+     */
+    private void markOpening(View v) {
+        if (v == null) return;
+        ViewParent parent = v.getParent();
+        if (!(parent instanceof LinearLayout)) return;
+        LinearLayout row = (LinearLayout) parent;
+        row.setAlpha(0.5f);
+        if (row.findViewWithTag(OPENING_SPIN_TAG) == null) {
+            android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+            pb.setTag(OPENING_SPIN_TAG);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            lp.leftMargin = dp(6);
+            lp.gravity = android.view.Gravity.CENTER_VERTICAL;
+            row.addView(pb, lp);
+        }
+        openingRow = row;
+        row.removeCallbacks(clearOpening);
+        row.postDelayed(clearOpening, 8000);
+    }
+
+    /** 恢复附件行：透明度与转圈。重复调用无副作用。 */
+    private void restoreOpeningRow() {
+        LinearLayout row = openingRow;
+        openingRow = null;
+        if (row == null) return;
+        row.setAlpha(1f);
+        View spin = row.findViewWithTag(OPENING_SPIN_TAG);
+        if (spin != null && spin.getParent() == row) row.removeView(spin);
     }
 
     private int dp(int value) {

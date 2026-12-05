@@ -480,10 +480,17 @@ public class AppearanceActivity extends ThemedActivity {
             }
         });
         scalePreviewBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Intent i = new Intent(AppearanceActivity.this, ThemePreviewActivity.class);
-                i.putExtra("percent", am.getDisplayPercent());
-                startActivity(i);
+            public void onClick(final View v) {
+                // 主题预览要先在整个页面铺一套配色样例，首帧较慢：
+                // 先把按钮按下去、这一帧画完再跳，点下去才看得到反馈
+                PressFeedback.openAfterTap(v, new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        Intent i = new Intent(AppearanceActivity.this, ThemePreviewActivity.class);
+                        i.putExtra("percent", am.getDisplayPercent());
+                        startActivity(i);
+                    }
+                });
             }
         });
         findViewById(R.id.follow_all).setOnClickListener(new View.OnClickListener() {

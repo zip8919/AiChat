@@ -302,7 +302,15 @@ final class RendererAssets {
             ".error-card.inline{display:block;margin:8px 0;max-width:100%;}" +
             "#older-hint{padding:10px 8px;text-align:center;color:#90a4ae;font-size:12px;" +
             "border-bottom:1px dashed #e0e0e0;margin-bottom:6px;" +
-            "-webkit-tap-highlight-color:rgba(100,180,255,0.2);}";
+            "-webkit-tap-highlight-color:rgba(100,180,255,0.2);}" +
+            // 打开查看器期间的「已点中」状态：页面在点击那一刻把被点元素换成转圈，
+            // 由脚本给外层元素挂 ac-opening（见 __acOpenBusy），不参与流式重绘。
+            ".ac-opening{opacity:.45;}" +
+            ".ac-spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(120,144,156,.35);" +
+            "border-top-color:#2196F3;border-radius:50%;margin-left:6px;vertical-align:middle;" +
+            "-webkit-animation:acspin .8s linear infinite;animation:acspin .8s linear infinite;}" +
+            "@-webkit-keyframes acspin{to{-webkit-transform:rotate(360deg);}}" +
+            "@keyframes acspin{to{transform:rotate(360deg);}}";
 
 
     /**
@@ -434,6 +442,9 @@ final class RendererAssets {
             "e.preventDefault();e.stopPropagation();" +
             "var wrap=tableEl.parentElement;" +
             "if(wrap&&wrap.className.indexOf('table-scroll')>=0)tableEl=wrap;" +
+            // 先给表格标上「打开中」，再序列化：序列化出来的是原表格，
+            // 页面上那张就地换成转圈（见 __acOpenBusy）
+            "window.__acOpenBusy(tableEl);" +
             "var html='';" +
             "try{html=new XMLSerializer().serializeToString(tableEl);}" +
             "catch(e3){html=tableEl.outerHTML||'';}" +
@@ -465,6 +476,7 @@ final class RendererAssets {
             "all.push({src:'',alt:items[i].getAttribute('aria-label')||'',type:'svg',svg:svgHtml});" +
             "}}}" +
             "if(ci>=0&&window.Android&&Android.showImageViewer){" +
+            "window.__acOpenBusy(items[ci]);" +
             "Android.showImageViewer(''+ci,JSON.stringify(all));}" +
             "return false;}" +
             "});" +
@@ -1665,6 +1677,68 @@ final class RendererAssets {
             "window.__HOLD_MAX_MS+400);};" +
             "window.__holdExpired=function(){return window.__holdRender&&window.__holdSince>0&&" +
             "(Date.now()-window.__holdSince)>window.__HOLD_MAX_MS;};" +
+            // ---- 点开查看器的等待反馈 ----
+            // 图片与表格在点击当下就换成转圈，整段等待（构建 HTML、建 WebView、
+            // 解码）都有反馈，而不是「点了没反应、于是又点一下」。
+            // 记住点击时间，原生侧据此判断要不要再补一次转场（见 ViewerController.pageBusy）。
+            //
+            // 恢复由宿主在查看器弹出后调 window.__acOpenDone()：不能靠页面自己定时，
+            // 大图解码在低配机上一秒以上很常见，提前恢复会先闪回原图再弹出查看器。
+            "window.__acOpenEl=null;window.__acOpenAt=0;" +
+            "window.__acOpenBusy=function(el){" +
+            "if(!el||el.nodeType!==1)return;" +
+            "if(el.getAttribute('data-ac-busy')==='1')return;" +
+            "window.__acOpenAt=Date.now();" +
+            "if(window.__acOpenEl&&window.__acOpenEl!==el&&window.__acOpenRestore){" +
+            "window.__acOpenRestore();}" +
+            // 暂停重绘：解码附件期间若赶上一帧流式重绘，换上去的转圈会被整棵换掉
+            "if(!window.__holdRender&&window.__armHold)window.__armHold();" +
+            // 点开查看器期间暂停正文重绘：流式每 200ms 整段重建 tail，会把刚换成
+            // 转圈的节点一起换掉，转圈也就没了。查看器弹出（或关掉）后由
+            // __acOpenDone 释放，补上暂停期间攒下的最后一帧。
+            "if(!window.__holdRender&&window.__armHold)window.__armHold();" +
+            "try{window.__acOpenEl=el;" +
+            "el.setAttribute('data-ac-busy','1');" +
+            "el.setAttribute('data-ac-busy-at',''+window.__acOpenAt);" +
+            "el.setAttribute('data-ac-busy-html',el.innerHTML);" +
+            "el.setAttribute('data-ac-busy-style',el.getAttribute('style')||'');" +
+            "if((''+el.className).indexOf('ac-opening')<0){" +
+            "el.className=(el.className||'')+' ac-opening';}" +
+            // 公式位图很小，换成转圈反而看不出点的是哪一条：只按下去
+            "if((''+el.className).indexOf('math-inline')>=0||" +
+            "(el.parentNode&&(''+el.parentNode.className).indexOf('math-block')>=0)){" +
+            "el.style.opacity='.45';return;}" +
+            "el.innerHTML='<span class=\"ac-spin\"></span>';}catch(e){}};" +
+            // 只恢复、不释放暂停：入口是附件的异步解码，结果回来时还要再写一次 DOM
+            "window.__acOpenRestore=function(){" +
+            "var el=window.__acOpenEl;window.__acOpenEl=null;" +
+            "if(!el||!el.getAttribute||el.getAttribute('data-ac-busy')!=='1')return;" +
+            "try{var h=el.getAttribute('data-ac-busy-html');" +
+            "if(h!==null){el.innerHTML=h;el.removeAttribute('data-ac-busy-html');}" +
+            "var st=el.getAttribute('data-ac-busy-style');" +
+            "if(st)el.setAttribute('style',st);else el.removeAttribute('style');" +
+            "el.removeAttribute('data-ac-busy-at');" +
+            "el.removeAttribute('data-ac-busy');" +
+            "el.className=(''+el.className).replace(/\\s*ac-opening/g,'');" +
+            "}catch(e){}};" +
+            "window.__acOpenBail=function(){" +
+            "window.__acOpenRestore();" +
+            "if(window.__endHold)window.__endHold();" +
+            "if(window.__flushPending)window.__flushPending();};" +
+            "window.__acOpenDone=function(){" +
+            "var el=window.__acOpenEl;window.__acOpenEl=null;window.__acOpenAt=0;" +
+            "if(!el)return;" +
+            "try{var h=el.getAttribute('data-ac-busy-html');" +
+            "if(h!==null){el.innerHTML=h;el.removeAttribute('data-ac-busy-html');}" +
+            "var st=el.getAttribute('data-ac-busy-style');" +
+            "if(st)el.setAttribute('style',st);else el.removeAttribute('style');" +
+            "el.removeAttribute('data-ac-busy-at');" +
+            "el.removeAttribute('data-ac-busy');" +
+            "el.className=(''+el.className).replace(/\\s*ac-opening/g,'');" +
+            "}catch(e){window.__acOpenEl=null;window.__acOpenAt=0;}" +
+            // 无论恢复与否都要放行重绘，否则一次异常会让正文永远停在旧帧
+            "if(window.__endHold)window.__endHold();" +
+            "if(window.__flushPending)window.__flushPending();};" +
             "window.__inHScroll=function(el){while(el&&el!==document.body){" +
             "var cn=''+(el.className||'');" +
             "if(cn.indexOf('table-scroll')>=0||cn.indexOf('svg-scroll')>=0||el.tagName==='PRE')return true;" +
@@ -2881,6 +2955,17 @@ final class RendererAssets {
     static final String READONLY_JS =
             "(function(){" +
             "function toView(qs){window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
+            // 打开查看器的等待反馈与聊天页同一套（见聊天页 __acOpenBusy）：点击当下
+            // 被点元素换成转圈并记时间，查看器据此判断要不要再补转场。
+            // 只读页只改本地 DOM，不动任何数据。
+            "function busy(el){" +
+            "try{if(!el||!el.parentNode)return;" +
+            "el.setAttribute('data-ac-busy','1');" +
+            "el.setAttribute('data-ac-busy-at',''+(new Date().getTime()));" +
+            "el.setAttribute('data-ac-busy-html',el.innerHTML);" +
+            "el.setAttribute('data-ac-busy-style',el.getAttribute('style')||'');" +
+            "el.className=(el.className||'')+' ac-opening';" +
+            "el.innerHTML='<span class=\"ac-spin\"></span>';}catch(e){}}" +
             "function preLang(pre){var t=pre.querySelector('.lang-tag');" +
             "return t?t.textContent.replace(/^[\\t\\n ]+|[\\t\\n ]+$/g,'').toLowerCase():'';}" +
             "function preText(pre){var c=pre.querySelector('code');" +
@@ -2980,7 +3065,7 @@ final class RendererAssets {
             "var html='';" +
             "try{html=new XMLSerializer().serializeToString(tableEl);}" +
             "catch(e3){html=tableEl.outerHTML||'';}" +
-            "if(html)toView('table:'+html);return false;}" +
+            "if(html){busy(tableEl);toView('table:'+html);}return false;}" +
             "if(imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
             "var all=[],items=document.querySelectorAll('.msg img, .msg svg'),ci=-1;" +
@@ -3006,7 +3091,11 @@ final class RendererAssets {
             "catch(e2){svgHtml=items[i].outerHTML||'';}" +
             "all.push({src:'',alt:items[i].getAttribute('aria-label')||'',type:'svg',svg:svgHtml,math:inMath});" +
             "}}}" +
-            "if(ci>=0)toView('image:'+ci+'|'+JSON.stringify(all));" +
+            "if(ci>=0){var hit=items[ci];" +
+            // 公式位图很小，换成转圈反而看不出点的是什么：只按下去
+            "if(inMath||((''+hit.className).indexOf('math-inline')>=0)){" +
+            "hit.style.opacity='.45';}else{busy(hit);}" +
+            "toView('image:'+ci+'|'+JSON.stringify(all));}" +
             "return false;}" +
             "},false);" +
             "window.__acAddCopy=addCopy;" +

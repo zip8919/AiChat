@@ -465,7 +465,8 @@ final class ConversationReader {
                 // 正文里的链接：与聊天页同一个出口，交给系统浏览器。
                 openExternally(data);
             } else if ("table".equals(kind)) {
-                viewer().showTable(data);
+                // 只读页在点击当下已把表格换成转圈，这里把页面与点击时间一并交出去
+                viewer().showTable(data, tapAt(), web);
             } else if ("image".equals(kind)) {
                 int bar = data.indexOf('|');
                 if (bar <= 0) return;
@@ -479,7 +480,7 @@ final class ConversationReader {
                 // 公式位图与普通图片走同一条路：交给图片查看器放大，
                 // 查看器自己按 math 标记决定要不要显示「源码」入口。
                 // 这里不再单独弹源码框——那是两套界面，用户点两处会得到两种结果。
-                viewer().showImage(idx, json);
+                viewer().showImage(idx, json, tapAt(), web);
             } else if ("save".equals(kind)) {
                 // 代码块「保存」：语言在第一个 | 之前，正文是之后全部。
                 // 正文里可能出现 |（位运算、管道、markdown 表格），所以只切第一刀。
@@ -493,6 +494,17 @@ final class ConversationReader {
         } catch (Throwable t) {
             LogUtil.w(TAG, "viewer url failed (%s): %s", kind, t.getMessage());
         }
+    }
+
+    /**
+     * 点击时间。
+     *
+     * <p>只读页拿不到 {@code evaluateJavascript} 的返回值，也不需要：{@code aichat-view:}
+     * 地址是页面在点击处理函数里同步跳出来的，{@code shouldOverrideUrlLoading} 紧接着执行，
+     * 与真正按下的时刻只差几毫秒。直接用「现在」，查看器按「刚点过」处理，与聊天页一致。
+     */
+    private long tapAt() {
+        return System.currentTimeMillis();
     }
 
     /** 懒建：只回看不下钻的用户不占这份开销。 */

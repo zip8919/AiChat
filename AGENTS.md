@@ -168,7 +168,8 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `CodeHighlighter` | 语言 token 规则与高亮 | 不做语法分析，只做词法匹配 |
 | `TextKit` / `Html` | 流式纯文本、标题截断、HTML 转义 | 无状态纯函数 |
 | `MarkdownPage` / `SourcePage` | `.md` 预览页 / 源码页的 HTML 壳 | 不做源码高亮（那是 `CodeHighlighter`） |
-| `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看 | 不持有会话状态 |
+| `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看；四类查看器共用的「打开中」提示条（点击那一刻出现，页面出画后淡出） | 不持有会话状态；页面已经换成转圈的不再重复提示（`pageBusy`），出画后负责通知页面收起（`__acOpenDone`） |
+| `PressFeedback` | 点击入口的即时反馈：按下态、隔一帧再跳转 | 不持有 Activity；只记最近一个被点控件 |
 | `ConversationReader` | 只查看模式下把一条会话按聊天页那套排版渲染出来（`MessageHtmlRenderer` + `buildPage(..., readOnly=true)`，markdown / 代码高亮 / 公式 / 表格 / 来源齐全）；可点的东西与聊天页同一套：公式 / 表格 / 图片点开放大、链接交系统浏览器、代码块可复制可保存、思考块与工具卡片与来源可折叠 | 不改会话；页面<b>绝不注册 JavascriptInterface</b>，点击走 `aichat-view:` 自定义地址经 `shouldOverrideUrlLoading` 回宿主再转 `ViewerController` / `ExportHelper`；该 scheme 的解析与 `RendererAssets.READONLY_JS` 的 `toView()` 是一对，改一边必须改另一边；<b>公式不要单独弹源码框</b>——与聊天页一致走图片查看器，源码入口由 `ViewerController` 按图片项上的 `math` 标记给，只读页只负责把 `math` 标对（`img.math-inline` 或父层 `.math-block`）；`STATIC_JS` 只清空「会改数据」的桥函数，`showTableViewer` / `showImageViewer` 必须保留（静态排版要用），`toggleThinking` / `toggleTool` / `toggleSources` 也不能清（折叠要用）；聊天页脚本建好的 `.copy-btn` / `.save-btn` 在只读页里是死的（onclick 调 `window.Android`），由 `READONLY_JS.addCopy` 接管 onclick，不能因为按钮已存在就跳过；WebView 只能挂进自己的 `bodyHolder`（重复挂载会抛 `IllegalStateException`，表现为点开就闪退）；公式引擎不可用时退化成源码文本 |
 | `ViewerBg` / `ViewerExport` | 查看器背景设置 / 导出 PNG·JPEG | 不做解码决策 |
 | `FullscreenInputActivity` | 全屏输入编辑，完成后回填主输入框 | 不做草稿持久化（主输入框是唯一数据源） |
@@ -264,6 +265,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 
 | 想改的东西 | 打开 |
 |---|---|
+| 查看器 / 主题预览「点了之后多久才有反应」 | `ViewerController.showOpening` / `pageBusy` + `RendererAssets` 的 `__acOpen*`（页面侧转圈）+ `ThemePreviewActivity.beginDemo` + `PressFeedback` |
 | 请求体字段 / 参数 | `ChatTransport.buildRequestBody` |
 | 支持新的流式事件格式 | `SseRound` |
 | 工具执行策略、上限、失败占位 | `ToolExecutor` |
@@ -474,6 +476,8 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 **构建环境**
 
 - 沙箱默认没有 Android SDK。用 Google 官方 commandlinetools，装 `platform-tools`、`platforms;android-34`、`build-tools;34.0.0`，装之前先 `--licenses` 接受协议。只装这三个，不要装模拟器和系统镜像。
+- `--licenses` 与 `sdkmanager <包名>` **不读同一个地址**：前者走 Google 源，下载失败时会打出「All SDK package licenses accepted」，其实一个许可文件都没写，随后 Gradle 报许可证未接受。装包时用 `SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/` 走镜像，许可在装包时一并写进 `licenses/`。
+- JDK 要 17（AGP 8.2 不接受 20）。沙箱默认的 JDK 20 起 Gradle 直接报版本不支持，改用清华 Adoptium 镜像取 17。
 - 沙箱自带的 `~/.gradle/init.gradle` **已损坏**（`mavelCentral()` 拼写错误，Gradle 一启动就报 `Unexpected input: '{'`）。那是共享文件，不要去改它；用独立的 `GRADLE_USER_HOME` 建一个干净的 Gradle 主目录。
 - 脱离那份 init 后，插件仓库会解析失败（`Plugin com.android.application ... not found`）。原因是它原本配了国内镜像。用 `-I <自己的 init 脚本>` 把 `pluginManagement` 和依赖仓库都指到阿里云镜像，再跑 Gradle。
 - `--init-script /dev/null` 不可用（Gradle 认为它不是文件），而且全局 init 仍会加载，换空文件解决不了问题。

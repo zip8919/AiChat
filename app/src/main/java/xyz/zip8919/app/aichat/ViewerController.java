@@ -30,6 +30,11 @@ import org.json.JSONObject;
  * Activity 的 onDestroy 完全不知道它们的存在，只能靠 WebView 自己回收。
  * 现在由本类独占持有，生命周期收敛到 {@link #destroy()} 一处。
  *
+ * <p>加载反馈统一在这里收口：四类查看器共用布局里的 {@code viewer_loading} 提示条（转圈 +
+ * 说明），首次打开在对话框弹出那一刻就显示，页面出画后淡出；图片翻页 / 旋转再显示一次。
+ * 页面（聊天页 / 只读页）自己已经把被点元素换成转圈的，这里不再重复闪一遍，见
+ * {@link #pageBusy}。提示条与遮罩的颜色取主题主色与页面底色，深色、浅色都不会糊成一块。
+ *
  * <p>注意：页面里的 CSS 类名（viewer-rot / preview-wrap / table-wrap / img-cell）
  * 和 JS 函数名（viewerZoom / viewerSetBg）被内联脚本与聊天页共享，改动会连带
  * 破坏已渲染消息里的按钮绑定，不要重命名。
@@ -43,6 +48,9 @@ final class ViewerController {
      * 预览 WebView 铺满整个 dialog，页面内容必须下移这么多，否则会被工具栏盖住。
      */
     private static final int TOOLBAR_INSET_PX = 52;
+
+    /** 点击到查看器执行之间超过这么久，就当作页面没有接管等待反馈（见 {@link #pageBusy}）。 */
+    private static final long PAGE_BUSY_WINDOW_MS = 1500;
 
     private final Activity activity;
 
@@ -98,6 +106,18 @@ final class ViewerController {
     private View imageLoading, tableLoading, codeLoading, docLoading;
     /** 首次加载完成后，旋转等重载不再重复弹提示。 */
     private boolean imageShownOnce, tableShownOnce, codeShownOnce, docShownOnce;
+    /**
+     * 这一次加载的提示起点。只认 {@code onPageFinished} 且晚于它的回调，
+     * 用来挡掉「上一次加载迟到的完成回调」把新加载的提示提前收掉。
+     */
+    private long imageLoadAt, tableLoadAt, codeLoadAt, docLoadAt;
+    /**
+     * 聊天页 / 只读页里点图片或表格的时间。页面在点击那一刻就已经切到「打开中」，
+     * 这里只用来判断第一张能否复用那段等待：点击到 Java 真正执行通常只差几毫秒。
+     */
+    private long imageTapAt, tableTapAt;
+    /** 发起点击的页面，对话框关闭时通知它收起「打开中」状态；不是从页面点进来的为 null。 */
+    private WebView imagePage, tablePage;
 
     ViewerController(Activity activity) {
         this.activity = activity;
@@ -116,6 +136,22 @@ final class ViewerController {
     // ==================== 图片 ====================
 
     void showImage(int index, String imagesJson) {
+        showImage(index, imagesJson, 0L);
+    }
+
+    /**
+     * @param tappedAt 用户在页面上点下图片的时间（{@link System#currentTimeMillis()}），
+     *                 不给则按「刚刚点过」处理
+     */
+    void showImage(int index, String imagesJson, long tappedAt) {
+        showImage(index, imagesJson, tappedAt, null);
+    }
+
+    /**
+     * @param page 发起点击的页面（聊天页 / 只读页）。非空时，第一张出画后通知它收起
+     *             「打开中」转圈；为空表示不是从页面点进来的，页面上没有要恢复的东西
+     */
+    void showImage(int index, String imagesJson, long tappedAt, final WebView page) {
         LogUtil.i(TAG, "showImage: idx=%d jsonLen=%d",
                 index, imagesJson == null ? -1 : imagesJson.length());
         if (imageDialog != null && imageDialog.isShowing()) {
@@ -137,11 +173,13 @@ final class ViewerController {
             }
         } catch (Exception e) {
             AcToast.show(activity, Strings.get(R.string.viewercontroller_001));
+            releasePageBusy(page);
             return;
         }
 
         if (images.isEmpty() || index < 0 || index >= images.size()) {
             AcToast.show(activity, Strings.get(R.string.viewercontroller_002));
+            releasePageBusy(page);
             return;
         }
 
@@ -170,7 +208,12 @@ final class ViewerController {
         // 不复用 viewer_preview：那是文件查看器专用的「预览 / 源码」切换位，改文案
         // 会串到另一条链路。
         configureWebView(imageWebView, bgColor);
-        bindLoadingDismiss(imageWebView, imageLoading);
+        bindLoadingDismiss(imageWebView, imageLoading, new LoadClock() {
+            public long at() { return imageLoadAt; }
+        }, new Runnable() {
+            // 第一张画出第一帧再恢复页面：用户从「缩略图转圈」直接进到全屏图，中间不闪
+            public void run() { releasePageBusy(imagePage); }
+        });
         final Button sourceBtn = (Button) view.findViewById(R.id.viewer_source);
         imageSourceBtn = sourceBtn;
         if (sourceBtn != null) {
@@ -183,7 +226,7 @@ final class ViewerController {
             public void onClick(View v) {
                 if (imageIndex > 0) {
                     imageIndex--;
-                    loadCurrentImage();
+                    reloadImageWithHint();
                 }
             }
         });
@@ -191,7 +234,7 @@ final class ViewerController {
             public void onClick(View v) {
                 if (imageList != null && imageIndex < imageList.size() - 1) {
                     imageIndex++;
-                    loadCurrentImage();
+                    reloadImageWithHint();
                 }
             }
         });
@@ -204,13 +247,13 @@ final class ViewerController {
         rotate.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 imageRotation = (imageRotation + 90) % 360;
-                loadCurrentImage();
+                reloadImageWithHint();
             }
         });
         reset.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 imageRotation = 0;
-                loadCurrentImage();
+                reloadImageWithHint();
             }
         });
         bgToggle.setOnClickListener(new View.OnClickListener() {
@@ -244,6 +287,9 @@ final class ViewerController {
                     imageList = null;
                     imageSourceBtn = null;
                     imageLoading = null;
+                    // 查看器已经关掉：页面上的转圈再没有后续，直接恢复成原内容
+                    releasePageBusy(imagePage);
+                    imagePage = null;
                 }
             }
         });
@@ -252,11 +298,25 @@ final class ViewerController {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
         imageDialog.getWindow().setBackgroundDrawable(new ColorDrawable(bgColor));
+        // 照片翻页、旋转都要重新解码整页，先给提示：点下去那一刻就有转圈，
+        // 翻到下一张也不会先闪一下空白。背景取自窗口底色，恰好盖住
+        // 「按钮压下去了、页面还没画」的这段空档。
+        imageLoading.setBackgroundDrawable(dimBackdrop());
+        setLoadingText(imageLoading, R.string.viewercontroller_014);
+        tintSpinner(imageLoading, 0xFFFFFFFF);
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) return;
+        if (activity.isFinishing()) {
+            releasePageBusy(page);
+            return;
+        }
         imageDialog.show();
+        imageTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
+        // 点击那一下的反馈。页面若不接管，转场由这里给出；页面已接管时，整段等待
+        // 早已有转圈，dialog 直接出第一张，不重复闪一下。
+        if (!pageBusy(imageTapAt, imageLoading)) pulseLoading(imageLoading);
+        imagePage = page;
         loadAfterLayout(imageWebView, new Runnable() {
             public void run() { loadCurrentImage(); }
         });
@@ -303,9 +363,8 @@ final class ViewerController {
                 if (imageWebView != null) imageWebView.setBackgroundColor(want);
             }
         }
-        boolean firstLoad = !imageShownOnce;
+        imageLoadAt = markLoadStart();
         imageShownOnce = true;
-        if (firstLoad) pulseLoading(imageLoading);
         imageCounter.setText((imageIndex + 1) + "/" + imageList.size());
         imagePrev.setEnabled(imageIndex > 0);
         imageNext.setEnabled(imageIndex < imageList.size() - 1);
@@ -372,7 +431,36 @@ final class ViewerController {
                     "</body></html>";
         }
 
+        imageLoadAt = markLoadStart();
         imageWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    /**
+     * 翻页 / 旋转后重新加载当前图片。
+     *
+     * <p>图片页在 API 19 上要重新解码整页再绘制，点下去到画出来之间会先闪一下空背景；
+     * 这里先抬起提示、下一帧再加载，转圈能抢在空白之前出现。
+     */
+    private void reloadImageWithHint() {
+        // 起点在真正发起加载时（loadCurrentImage）才记：这里提前记会让
+        // 上一张图片迟到的完成回调被误认成「本轮已完成」，提示一闪就没。
+        pulseLoading(imageLoading);
+        PressFeedback.postNextFrame(new Runnable() {
+            public void run() { loadCurrentImage(); }
+        });
+    }
+
+    /**
+     * 图片页的转场遮罩：顶部工具栏到圆角再往下到底部导航之间的整块区域压暗。
+     *
+     * <p>WebView 自身已经是窗口底色，遮罩只负责盖住「按钮已按下、画面还没画」的空档；
+     * 上下两头略透、中间不透明，转圈落在不动的那一段上，不会跟着边缘一起发灰。
+     * 盖住的是正在解码、还没画出来的那一帧，不存在半透明叠字的问题。
+     */
+    private android.graphics.drawable.Drawable dimBackdrop() {
+        return new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { 0xE6000000, 0xFF000000, 0xFF000000, 0xE6000000 });
     }
 
     /**
@@ -455,12 +543,23 @@ final class ViewerController {
     // ==================== 表格 ====================
 
     void showTable(String tableHtml) {
+        showTable(tableHtml, 0L);
+    }
+
+    /** @param tappedAt 页面上点下表格的时间，含义同 {@link #showImage(int, String, long)} */
+    void showTable(String tableHtml, long tappedAt) {
+        showTable(tableHtml, tappedAt, null);
+    }
+
+    /** @param page 同 {@link #showImage(int, String, long, WebView)} */
+    void showTable(String tableHtml, long tappedAt, final WebView page) {
         LogUtil.i(TAG, "showTable: htmlLen=%d", tableHtml == null ? -1 : tableHtml.length());
         if (tableDialog != null && tableDialog.isShowing()) {
             tableDialog.dismiss();
         }
         if (tableHtml == null || tableHtml.isEmpty()) {
             AcToast.show(activity, Strings.get(R.string.viewercontroller_003));
+            releasePageBusy(page);
             return;
         }
 
@@ -485,7 +584,11 @@ final class ViewerController {
         Button close = (Button) view.findViewById(R.id.viewer_close);
 
         configureWebView(tableWebView, bgColor);
-        bindLoadingDismiss(tableWebView, tableLoading);
+        bindLoadingDismiss(tableWebView, tableLoading, new LoadClock() {
+            public long at() { return tableLoadAt; }
+        }, new Runnable() {
+            public void run() { releasePageBusy(tablePage); }
+        });
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(tableWebView, "viewerZoom(0.8)"); }
@@ -530,6 +633,8 @@ final class ViewerController {
                 if (tableDialog == tDlg) {
                     tableDialog = null;
                     tableLoading = null;
+                    releasePageBusy(tablePage);
+                    tablePage = null;
                 }
             }
         });
@@ -540,11 +645,25 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) return;
+        if (activity.isFinishing()) {
+            releasePageBusy(page);
+            return;
+        }
+        tableTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
         tableDialog.show();
-
-        loadAfterLayout(tableWebView, new Runnable() {
-            public void run() { loadTableContent(tableHtml); }
+        tablePage = page;
+        // 点击提交后、加载开始前：提示与遮罩先铺好，用户立刻看到「正在打开表格」
+        // 表格与代码铺满整屏，遮罩用页面底色，只在中部浮出转圈与说明
+        showOpening(tableLoading, R.string.viewercontroller_015,
+                themeBackdrop(0xFF000000), spinnerColor(0xFFFFFFFF));
+        // 页面上已经切到「打开中」的，转圈和遮罩都不必再闪一次
+        if (pageBusy(tableTapAt, tableLoading)) tableLoading.setVisibility(View.GONE);
+        PressFeedback.postNextFrame(new Runnable() {
+            public void run() {
+                loadAfterLayout(tableWebView, new Runnable() {
+                    public void run() { loadTableContent(tableHtml); }
+                });
+            }
         });
     }
 
@@ -552,9 +671,7 @@ final class ViewerController {
         if (tableWebView == null) return;
 
         LogUtil.d(TAG, "loadTableContent: len=%d rot=%d", tableHtml.length(), tableRotation);
-        boolean firstLoad = !tableShownOnce;
         tableShownOnce = true;
-        if (firstLoad) pulseLoading(tableLoading);
         String rotateCss = "";
         String rotateJs = "";
         if (tableRotation != 0) {
@@ -603,6 +720,7 @@ final class ViewerController {
                 rotateJs +
                 "</body></html>";
 
+        tableLoadAt = markLoadStart();
         tableWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -640,7 +758,9 @@ final class ViewerController {
         Button close = (Button) view.findViewById(R.id.viewer_close);
 
         configureWebView(codeWebView, bgColor);
-        bindLoadingDismiss(codeWebView, codeLoading);
+        bindLoadingDismiss(codeWebView, codeLoading, new LoadClock() {
+            public long at() { return codeLoadAt; }
+        });
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(codeWebView, "viewerZoom(0.8)"); }
@@ -704,9 +824,14 @@ final class ViewerController {
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
         if (activity.isFinishing()) return;
         codeDialog.show();
-
-        loadAfterLayout(codeWebView, new Runnable() {
-            public void run() { loadCodePreview(); }
+        showOpening(codeLoading, R.string.viewercontroller_016,
+                themeBackdrop(0xFF000000), spinnerColor(0xFFFFFFFF));
+        PressFeedback.postNextFrame(new Runnable() {
+            public void run() {
+                loadAfterLayout(codeWebView, new Runnable() {
+                    public void run() { loadCodePreview(); }
+                });
+            }
         });
     }
 
@@ -715,9 +840,7 @@ final class ViewerController {
 
         LogUtil.d(TAG, "loadCodePreview: lang=%s len=%d rot=%d",
                 codeLang, codeText.length(), codeRotation);
-        boolean firstLoad = !codeShownOnce;
         codeShownOnce = true;
-        if (firstLoad) pulseLoading(codeLoading);
         String bgColor = ViewerBg.hex(ViewerController.this.bgColor);
 
         // 包裹层的真实盒子尺寸：旋转 90/270 时需要按交换后的轴给显式宽高
@@ -742,6 +865,7 @@ final class ViewerController {
                     sideways ? boxH : 0);
         }
 
+        codeLoadAt = markLoadStart();
         codeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -864,6 +988,14 @@ final class ViewerController {
      * @param lang {@link FileKinds#languageOf} 的结果，空串表示当纯文本
      */
     void showDocument(String name, String lang, String code) {
+        showDocument(name, lang, code, true);
+    }
+
+    /**
+     * @param showHint 打开时是否给「正在准备内容」提示。反馈详情里的配色样例一页铺开
+     *                 好几块，每块都转一次圈比内容本身还显眼，那边走这个版本关掉。
+     */
+    void showDocument(String name, String lang, String code, final boolean showHint) {
         LogUtil.i(TAG, "showDocument: name=%s lang=%s len=%d",
                 name, lang, code == null ? -1 : code.length());
         if (docDialog != null && docDialog.isShowing()) {
@@ -940,7 +1072,9 @@ final class ViewerController {
         }
 
         configureWebView(docWebView, bgColor);
-        bindLoadingDismiss(docWebView, docLoading);
+        bindLoadingDismiss(docWebView, docLoading, new LoadClock() {
+            public long at() { return docLoadAt; }
+        });
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { evalJs(docWebView, "viewerZoom(0.8)"); }
@@ -999,7 +1133,10 @@ final class ViewerController {
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
         if (activity.isFinishing()) return;
         docDialog.show();
-
+        // 附件正文要先在后台跑高亮 / Markdown，构建期间整页是空的：
+        // 提示必须在点击那一刻就出现，否则用户会以为「查看文件」没反应。
+        if (showHint) showOpening(docLoading, R.string.viewercontroller_017,
+                themeBackdrop(0xE6000000), spinnerColor(0xFFFFFFFF));
         loadAfterLayout(docWebView, new Runnable() {
             public void run() { loadDocument(); }
         });
@@ -1009,9 +1146,7 @@ final class ViewerController {
         if (docWebView == null || docCode == null) return;
 
         // 构建整页 HTML 在后台线程，可能要几百毫秒到数秒；先给提示，页面出来再收起。
-        boolean firstLoad = !docShownOnce;
         docShownOnce = true;
-        if (firstLoad) pulseLoading(docLoading);
 
         int boxW = docWebView.getWidth();
         int boxH = docWebView.getHeight();
@@ -1054,6 +1189,7 @@ final class ViewerController {
                         if (seq != docLoadSeq) return;
                         if (activity.isFinishing() || activity.isDestroyed()) return;
                         if (docWebView == null) return;
+                        docLoadAt = markLoadStart();
                         docWebView.loadDataWithBaseURL(null, out, "text/html", "UTF-8", null);
                     }
                 });
@@ -1088,9 +1224,74 @@ final class ViewerController {
 
     // ==================== 公共 ====================
 
+    /** 读取「这一次加载」的起点，供 WebView 完成回调判断是不是自己的那一轮。 */
+    private interface LoadClock {
+        long at();
+    }
+
     /**
-     * 显示「内容加载中」并用一次轻微放大把视线引过来：静态黑底文字在 258dp 的小屏上
-     * 很容易被当成页面没反应。提示条只做视觉反馈，不拦触摸。
+     * 首次加载的提示时机：表格与代码在点击的同一帧里灌页面，API 19 上最慢；
+     * 这里的提示必须由调用方在点击那一刻就挂上（{@link #showOpening}），
+     * 页面完成后再由 {@code onPageFinished} 收起。
+     */
+    private void showOpening(View loading, int textRes, android.graphics.drawable.Drawable backdrop,
+                             int spinColor) {
+        if (loading == null) return;
+        setLoadingText(loading, textRes);
+        if (backdrop != null) loading.setBackgroundDrawable(backdrop);
+        tintSpinner(loading, spinColor);
+        pulseLoading(loading);
+    }
+
+    /**
+     * 整屏遮罩：上下两头略透、中间不透明。
+     *
+     * <p>用页面底色而不是纯黑：浅色主题下铺一块黑，转圈出现前后会闪一下明显的黑框；
+     * 两头透出一点底色，转圈落在中间不动的那一段上，看起来像页面自己在「生成」。
+     */
+    private android.graphics.drawable.Drawable themeBackdrop(int solid) {
+        // 上下两端留六成不透明、中间完全不透明；只用四个停止点，API 18 的
+        // GradientDrawable 颜色表太长会静默截断，看起来像整屏一块死黑
+        int edge = solid & 0x99000000;
+        return new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { edge, solid, solid, edge });
+    }
+
+    /** 转圈颜色：明暗主题下都要在遮罩上看清，取不到主色时用调用方给的兜底色。 */
+    private int spinnerColor(int fallback) {
+        try {
+            return ThemeTokens.get(activity, ThemeTokens.AC_PRIMARY);
+        } catch (Throwable t) {
+            // 外观未初始化（极早期初始化路径）：用调用方给的兜底色
+            return fallback;
+        }
+    }
+
+    /** 遮罩里的转圈与说明按主题主色 / 正文色着色；说明固定用底色与遮罩的对比色。 */
+    private void tintSpinner(View loading, int color) {
+        if (loading == null) return;
+        android.widget.ProgressBar pb = (android.widget.ProgressBar)
+                loading.findViewById(R.id.viewer_loading_spin);
+        if (pb != null && android.os.Build.VERSION.SDK_INT >= 16) {
+            android.content.res.ColorStateList cs =
+                    android.content.res.ColorStateList.valueOf(color);
+            pb.setIndeterminateTintList(cs);
+        }
+    }
+
+    /** 提示条里的说明：每种查看器说清「正在打开什么」，比统一一句更容易对上刚才点的按钮。 */
+    private void setLoadingText(View loading, int textRes) {
+        if (loading == null) return;
+        TextView tv = (TextView) loading.findViewById(R.id.viewer_loading_text);
+        if (tv != null) tv.setText(textRes);
+    }
+
+    /**
+     * 淡入 + 轻微放大，把视线引到提示上。
+     *
+     * <p>静态黑底文字在 258dp 的小屏上很容易被当成页面没反应；先小一号半透明再放大
+     * 回原尺寸，眼睛能立刻注意到「这里是点击之后新出现的东西」。提示条不拦触摸。
      *
      * <p>不复用 {@link AcToast}：Toast 由系统排队、最长 3.5 秒自行消失，而构建何时结束
      * 无法预知；API 19 上 Toast 还容易落到全屏 dialog 窗口后面。
@@ -1098,36 +1299,99 @@ final class ViewerController {
     private void pulseLoading(View tv) {
         if (tv == null) return;
         tv.animate().cancel();
-        tv.setAlpha(1f);
-        tv.setScaleX(0.92f);
-        tv.setScaleY(0.92f);
+        tv.setAlpha(0f);
+        tv.setScaleX(0.9f);
+        tv.setScaleY(0.9f);
         tv.setVisibility(View.VISIBLE);
-        tv.animate().scaleX(1f).scaleY(1f).setDuration(220).start();
+        tv.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).start();
     }
 
     /**
      * 页面渲染完成后收起提示条。API 18 没有 {@code onPageCommitVisible}，
      * 统一用每次加载都会回调的 {@code onPageFinished}。
+     *
+     * <p>只认晚于本次加载起点的回调：旋转 / 翻页时上一次加载的完成回调可能迟到，
+     * 按它收起会把新一轮的转圈提前藏掉，用户又会看到「点了没反应」。
      */
-    private void bindLoadingDismiss(WebView wv, final View tv) {
+    private void bindLoadingDismiss(WebView wv, final View tv, final LoadClock clock) {
+        bindLoadingDismiss(wv, tv, clock, null);
+    }
+
+    /**
+     * @param done 页面出画后要做的事（例如通知聊天页收起「打开中」转圈），可为 null
+     */
+    private void bindLoadingDismiss(final WebView wv, final View tv, final LoadClock clock,
+                                    final Runnable done) {
         if (wv == null) return;
+        final WebViewClient plain = wv.getWebViewClient();
         wv.setWebViewClient(new WebViewClient() {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return true;
             }
 
             public void onPageFinished(WebView view, String url) {
-                hideLoading(tv);
+                long startedAt = clock.at();
+                hideLoading(tv, startedAt);
+                // 上一次加载迟到的回调不算：那时这一轮还没发起，页面上的转圈要继续留着
+                if (done != null && (startedAt <= 0 || System.currentTimeMillis() >= startedAt)) {
+                    done.run();
+                }
+                // 配置阶段的客户端（禁跳转）由这里代为执行，别让后绑的把它顶掉
+                if (plain != null) plain.onPageFinished(view, url);
             }
         });
     }
 
-    /** 淡出后置 GONE；同一预览里再次旋转 / 切换时若又需要提示，{@link #pulseLoading} 会恢复。 */
-    private void hideLoading(final View tv) {
+    /**
+     * 页面上是否已经接管了这次点击的等待反馈。
+     *
+     * <p>聊天页 / 只读页在点击图片、表格的那一刻就把被点元素换成转圈，并把这一页其余
+     * 地方按下去，整段等待已经有明确反馈；此时查看器再放一次转圈只会「闪一下」。
+     * 判据是点击到代码执行之间的间隔——页面是点击当下标记的，超过
+     * {@link #PAGE_BUSY_WINDOW_MS} 还没执行说明页面没接管（旧页面脚本或其它入口）。
+     */
+    private boolean pageBusy(long tappedAt, View loading) {
+        if (loading == null) return false;
+        long gap = System.currentTimeMillis() - tappedAt;
+        boolean busy = tappedAt > 0 && gap >= 0 && gap < PAGE_BUSY_WINDOW_MS;
+        LogUtil.d(TAG, "pageBusy: gap=%dms busy=%s", gap, busy);
+        return busy;
+    }
+
+    /**
+     * 通知页面「查看器已经弹出（或已关闭），可以收起打开中状态」。
+     *
+     * <p>聊天页与只读页在点击那一刻把被点元素（图片缩略、表格、附件卡片）换成转圈，
+     * 并记下原内容。恢复必须等查看器真弹出来之后，不能由页面自己定时：大图解码在
+     * 低配机上一秒以上很常见，提前恢复会先闪回原图再弹出查看器。页面里同时暂停了
+     * 正文重绘（{@code __holdRender}），由同一个恢复动作释放。
+     */
+    private static void releasePageBusy(WebView page) {
+        if (page == null) return;
+        evalJs(page, "window.__acOpenDone&&window.__acOpenDone()");
+    }
+
+    /** 取「页面上点下查看按钮」的时间；0 表示取不到，按刚点过处理。 */
+    interface TapAt {
+        void onAt(long at);
+    }
+
+    /** 记录这一次加载的起点，并抬起提示。 */
+    private long markLoadStart() {
+        return System.currentTimeMillis();
+    }
+
+    /**
+     * 淡出后置 GONE；同一预览里再次旋转 / 切换时若又需要提示，{@link #pulseLoading} 会恢复。
+     *
+     * @param startedAt 发起这次加载的时间；完成回调早于它说明是上一轮的迟到回调，直接忽略
+     */
+    private void hideLoading(final View tv, long startedAt) {
         if (tv == null || tv.getVisibility() != View.VISIBLE) return;
+        if (startedAt > 0 && System.currentTimeMillis() < startedAt) return;
         // 取消上一次未走完的淡出：否则先后两次加载的回调会把提示提前藏掉
         tv.animate().cancel();
-        tv.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+        tv.animate().alpha(0f).setDuration(160).withEndAction(new Runnable() {
             public void run() {
                 tv.setVisibility(View.GONE);
             }
