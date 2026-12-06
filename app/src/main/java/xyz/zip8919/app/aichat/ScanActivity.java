@@ -426,6 +426,7 @@ public class ScanActivity extends ThemedActivity {
     }
 
     private void copyToClipboard(String text) {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             try {
