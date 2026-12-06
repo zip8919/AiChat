@@ -6,6 +6,8 @@
 
 **提交与发版只用 `tools/release.sh`，构建只用 `./gradlew clean assembleDebug`。** 不用 `contents` 接口的多文件提交，不用沙箱默认的 Gradle 配置，不手工拼接口。绕开这一步，后面每一项都会在本机或仓库里留下一处对不上的东西，排查成本远高于照流程走（见 [§11.8](#118-环境准备与提交的-api-坑)）。
 
+**任务做完就发版，不要停在「未提交未推送」等指示。** 改动通过本地验证（`assembleDebug` 成功 + `regression_check.py` 零问题）后，直接用 `tools/release.sh` 提交并发版，这是默认收尾动作，不是需要额外批准的事。真机复核不是发版前置条件（§11.5）；确实要真机确认的，把待复核点写进提交正文，发版后再验。只有两类情况才停下来问：改动会动 §12 兼容性红线或 §1 里的架构取舍；改动范围本身没定（比如要不要连带修另一个问题）。详细流程见 [§11.7](#117-发布)。
+
 ## 1. 项目概览
 
 AiChat 是运行在 Android 词典笔上的 AI 对话客户端：传统原生 Android 应用（不用 Compose、不用 AndroidX），消息用 WebView + HTML/CSS 渲染，模型侧走任意 OpenAI 兼容端点。
@@ -380,12 +382,13 @@ ci: Release body 直接读 RELEASE_NOTES.md
 - 多个独立改动分多次提交；版本号变更单独一次或在 `release:` 提交里。
 - 涉及上限、协议、兼容性取舍的改动，在提交正文写**为什么**和**验证方式**。
 - 提交目标分支见 §11.4：仓库只有 `master` 一条分支，改动一律推到这里。
+- **提交即发版**：改完不要只提交不打 tag。默认收尾是 `./tools/release.sh` 一路跑到 CI 通过、Release 校验完成（§11.7）。停在「已提交未发版」等于任务没做完。
 
 ### 11.4 分支
 
 仓库只有 `master` 一条分支，它同时是 GitHub 默认分支。日常改动（功能、修复、文案、文档）一律提交并推送到 `master`；不要新增第二条长期分支，也不要再引入 `main`。
 
-发布在 `master` 当前提交上打 `v*` 标签，CI 在标签上构建（见 §11.7）。
+发布在 `master` 当前提交上打 `v*` 标签，CI 在标签上构建（见 §11.7）。**提交完就打 tag 发版**，不要只推提交不打标签——停在「已提交未发版」等于任务没做完。
 
 ### 11.5 测试
 
@@ -431,11 +434,15 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 
 ### 11.7 发布
 
+**发版是任务收尾的默认动作**，不是需要额外批准的事。本地验证通过（`assembleDebug` 成功、`regression_check.py` 零问题）后直接发正式版，不要停在「改动已在本地，未提交未推送」等用户开口。
+
 用 `tools/release.sh` 完成发版，不要手工拼接口调用：
 
 ```
 RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n### 修复\n- ..."
 ```
+
+**待提交文件不用手写 `-f`。** 脚本默认收集 `git status` 里全部改动（含新增文件），并在提交前打印清单。`--only <路径>` 可把范围收窄到指定文件（可多次），`--no-auto-files` 退回「只提交版本号文件」的旧行为。
 
 脚本按固定顺序做六件事，任一步失败即停，不会带着半成品发版：
 
@@ -443,8 +450,10 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 2. `versionCode` +1、`versionName` 修订号 +1（`-v` 可指定，`--no-bump` 表示已手改）。
 3. 写入 `.github/RELEASE_NOTES.md`，CI 用 `body_path` 把它当 Release 正文（写什么见下方「发布注记」）。整篇只保留本版说明，旧版条目留在各自的 Release 页面。
 4. 本地构建 debug，读包内 `versionCode` / `versionName`，与仓库不一致就停。
-5. 逐个文件读远端 blob `sha` 后 PUT 到 `master`，每个文件提交后立即回读比对；随后在最后一个提交上建 `vX.Y.Z` 标签。
+5. 逐个文件提交到 `master`：远端已有的带 blob `sha` 走更新，远端没有的（新增文件）不带 `sha` 走新建；每个文件提交后立即回读比对。随后在最后一个提交上建 `vX.Y.Z` 标签。
 6. 每 15 秒查一次 Actions 运行状态，`completed` 后取结论；再校验 Release 里 5 个 APK 与 `speedtest.txt` 齐全、正文是本版。
+
+发完必须**另起 `git clone --depth=1 --branch vX.Y.Z` 回读核对关键文件**。脚本自身的成功输出不能证明代码真的进了远端——v1.28.2 就是 CI 绿灯、Release 校验通过、但代码改动一个都没发出去的空壳版，靠回读才发现。
 
 标签的两条硬约束：
 
@@ -507,13 +516,25 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - 提交脚本只能读**刚改过的那个工作副本**。同时存在多份拷贝时，先确认路径，再用「文件里是否包含本次要写入的关键字」做断言；否则会把上一版内容再推一遍，看起来成功，实际什么都没变。
 - 每次提交后回读远端内容与本地比对。这一步花几秒，省掉的是「CI 跑完发现发的还是旧包」。
 - 接口返回 `200` 不代表内容进去了。判断依据是回读结果，不是状态码。
+- **新增文件不能按「更新已有文件」的方式提交。** `GET /contents/<path>` 对远端不存在的文件返回 `404`，拿不到 blob `sha`，带着空 `sha` 去 `PUT` 会得到 `422 sha wasn't supplied`。新增文件要**不带 `sha`** 直接 `PUT`（`content` + `message` + `branch`），接口返回 `201 Created`。`tools/release.sh` 已按「先探测 404 再决定带不带 `sha`」处理。
+- **`404` 之外的非 2xx 不能当成「文件不存在」。** `401` / `403` 是凭据或权限问题，`5xx` 是服务端故障；把它们误判成「远端没有这个文件」再走不带 `sha` 的新建，会撞出更难懂的错。脚本只在 `404` 时走新建，其余状态码一律停下。
+
+**发版脚本的三个历史缺口（已修，改脚本时不要改回去）**
+
+| 缺口 | 后果 | 现在的做法 |
+| --- | --- | --- |
+| 默认只提交版本号文件，代码要靠手写 `-f` | 漏传 `-f` 就发出只有版本号与发布说明的空壳版（v1.28.2），CI 全绿、Release 校验通过、代码一个没进远端 | 默认自动收集 `git status` 全部改动，提交前打印清单；`--only` 可收窄范围，`--no-auto-files` 退回旧行为 |
+| 一律按 `GET /contents` 取 blob `sha` | 新增文件必然 `404` 中断（v1.28.3 补发时踩到） | 探测到 `404` 走不带 `sha` 的新建；本地已删、远端仍在的走 `DELETE` |
+| 调用 `./gradlew` 时不带 init 镜像脚本 | 绕开镜像，依赖解析直连 `dl.google.com` 失败，发版在构建这一步就断 | 自动探测 `/opt/tools/init-mirror.gradle`，或用 `GRADLE_INIT_SCRIPT` 指定；`GRADLE_USER_HOME/init.d` 下已有镜像脚本时不重复带 |
+
+`GRADLE_OPTS` **不能**用来传 `-I`——那是 JVM 参数，Gradle 会报 `Unrecognized option: -I`。要么命令行带 `-I`，要么放进 `$GRADLE_USER_HOME/init.d/`（Gradle 会自动加载）。
 
 **这些做法已经收进脚本**
 
 | 环节 | 命令 | 覆盖的坑 |
 | --- | --- | --- |
 | 环境准备 | `./tools/setup_env.sh` 检查、`--apply` 补齐、`--apply --probe-nodes` 顺带探测依赖节点 | JDK 17、SDK 三个包、独立 Gradle 主目录、镜像 init 脚本；已有部分跳过 |
-| 只提交代码 | `RELEASE_TOKEN=xxx ./tools/release.sh --no-build -m "..." -f <文件>` | 读远端最新提交、带 blob sha 提交、逐个回读比对 |
+| 只提交代码 | `RELEASE_TOKEN=xxx ./tools/release.sh --no-build -m "..."` | 自动收集改动、读远端最新提交、带 blob sha 提交、新增文件走新建、逐个回读比对 |
 | 构建 | `./gradlew -I /opt/tools/init-mirror.gradle clean assembleDebug` 或 `tools/build_debug.sh` | `clean` 不能省、debug 与 release 同签名、必须带脚本生成的 init |
 | 发版 | `RELEASE_TOKEN=xxx ./tools/release.sh -m "..." -n "..."` | 版本号自增、Release 正文、tag 重建、等 CI、校验发布物 |
 
