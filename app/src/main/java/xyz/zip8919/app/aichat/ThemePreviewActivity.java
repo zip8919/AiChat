@@ -226,9 +226,10 @@ public class ThemePreviewActivity extends ThemedActivity {
         TextView pt = (TextView) findViewById(R.id.pv_progress_text);
         if (pt != null) pt.setTextColor(text2);
         View spin = findViewById(R.id.pv_progress_spin);
-        if (spin != null && android.os.Build.VERSION.SDK_INT >= 16) {
-            ((android.widget.ProgressBar) spin).setIndeterminateTintList(
-                    android.content.res.ColorStateList.valueOf(primary));
+        // setIndeterminateTintList 是 API 21+；API 19 上调它抛 NoSuchMethodError，
+        // 版本判断跟着方法走，统一交给 ThemeApplier 分支处理。
+        if (spin != null) {
+            ThemeApplier.tintIndeterminate((android.widget.ProgressBar) spin, primary);
         }
 
         renderWebView(bg, text, userBubble, codeBg, codeText, link);
