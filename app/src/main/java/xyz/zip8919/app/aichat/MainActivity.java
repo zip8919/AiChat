@@ -2951,11 +2951,12 @@ public class MainActivity extends ThemedActivity {
     }
 
     private void handleCodePreviewIntent(Intent intent) {
-        String code = intent.getStringExtra(EXTRA_PREVIEW_CODE);
+        String code = CodePayload.read(intent, EXTRA_PREVIEW_CODE);
         if (code == null || code.isEmpty()) {
             return;
         }
         intent.removeExtra(EXTRA_PREVIEW_CODE);
+        intent.removeExtra(EXTRA_PREVIEW_CODE + "_path");
         String lang = intent.getStringExtra(EXTRA_PREVIEW_LANG);
         if (lang == null || lang.isEmpty()) {
             lang = detectLang(code);
@@ -5644,7 +5645,9 @@ public class MainActivity extends ThemedActivity {
 
     static Intent newJsRunnerIntent(Context ctx, String code, String lang) {
         Intent it = new Intent(ctx, JsRunnerActivity.class);
-        it.putExtra(JsRunnerActivity.EXTRA_CODE, code);
+        // 大文件不能直接 putExtra：全文进 Binder 会抛 TransactionTooLargeException，
+        // 表现为点开预览 / 运行就闪退。CodePayload 超过阈值时改走临时文件。
+        CodePayload.put(ctx, it, JsRunnerActivity.EXTRA_CODE, code);
         if (lang != null && !lang.isEmpty()) {
             it.putExtra(JsRunnerActivity.EXTRA_LANG, lang);
         }
@@ -5664,7 +5667,8 @@ public class MainActivity extends ThemedActivity {
         Intent it = new Intent(ctx, MainActivity.class);
         it.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         it.putExtra(EXTRA_PREVIEW_LANG, lang);
-        it.putExtra(EXTRA_PREVIEW_CODE, code);
+        // 同 newJsRunnerIntent：大内容走临时文件，别把 Binder 撑爆
+        CodePayload.put(ctx, it, EXTRA_PREVIEW_CODE, code);
         return it;
     }
 
