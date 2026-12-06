@@ -1310,12 +1310,14 @@ final class RendererAssets {
             "if(window.Android&&Android.setScrollBubble)Android.setScrollBubble(false);};" +
             "window.runScripts=function(root){" +
             "if(!root||!root.querySelectorAll)return;" +
+            // 模型正文里的 <script> 一律不执行：HtmlSanitizer 只放行标记、不放行脚本，
+            // 这条路径对所有「换入消息 HTML」的地方共用（只读页、上滑加载、编辑后替换）。
+            // 先判 document.currentScript 再动 DOM：拿不到它就什么都不做——在这里重建
+            // 节点再写 text，遇到脚本抛错时会把整页后续的执行一起带走，表现为内容不显示。
+            // 只在真正的绑定页面上做这件事：isBoundPage 由页面实际运行时自己置位。
+            "var cs=document.currentScript;if(!cs)return;" +
             "var ss=root.querySelectorAll('script');" +
-            "for(var i=0;i<ss.length;i++){" +
-            "var o=ss[i],n=document.createElement('script');" +
-            "for(var j=0;j<o.attributes.length;j++){n.setAttribute(o.attributes[j].name,o.attributes[j].value);}" +
-            "if(!o.src)n.text=o.textContent;" +
-            "o.parentNode.replaceChild(n,o);}};" +
+            "for(var i=0;i<ss.length;i++){var o=ss[i];if(o.parentNode)o.parentNode.removeChild(o);}};" +
             // 空对话的欢迎语是铺满整屏的固定层：它只在「一条消息都没有」时有意义，
             // 一旦有消息进来必须立刻摘掉，否则会一直盖在气泡上（用户看到的
             // 「发了消息欢迎语不消失」）。整页重建时由 Java 侧决定不再插入，
@@ -2954,7 +2956,17 @@ final class RendererAssets {
      */
     static final String READONLY_JS =
             "(function(){" +
-            "function toView(qs){window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
+            "function toView(qs){" +
+            // 首选白名单桥：只读页把它注册成 AcReadonly 对象，只有 view(kind, data) 一个方法。
+            // 早先只走下面的自定义地址，靠 shouldOverrideUrlLoading 回调——那台词典笔的
+            // WebView 不触发，点了图片、表格、代码都没有反应。地址作为兜底保留。
+            "if(window.AcReadonly&&AcReadonly.view){" +
+            "var i=qs.indexOf(':');" +
+            // 载荷先按地址解码：桥拿到的是原文，与走地址时 handleViewerUrl 解出来的完全一致
+            "if(i>0){var k=qs.substring(0,i),pl=qs.substring(i+1);" +
+            "try{pl=decodeURIComponent(pl);}catch(e1){}" +
+            "try{AcReadonly.view(k,pl);return;}catch(e2){}}}" +
+            "window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
             // 打开查看器的等待反馈与聊天页同一套（见聊天页 __acOpenBusy）：点击当下
             // 被点元素换成转圈并记时间，查看器据此判断要不要再补转场。
             // 只读页只改本地 DOM，不动任何数据。
