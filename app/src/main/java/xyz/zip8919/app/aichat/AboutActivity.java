@@ -50,6 +50,13 @@ public class AboutActivity extends ThemedActivity {
         Button feedback = (Button) findViewById(R.id.about_feedback);
         Button licenses = (Button) findViewById(R.id.about_licenses);
         Button notices = (Button) findViewById(R.id.about_notice);
+        Button crash = (Button) findViewById(R.id.about_crash);
+
+        crash.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                openCrashRecords();
+            }
+        });
 
         notices.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -155,6 +162,18 @@ public class AboutActivity extends ThemedActivity {
                 })
                 .setNegativeButton(Strings.get(R.string.aboutactivity_013), null)
                 .show();
+    }
+
+    /**
+     * 闪退记录页。用户在关于页手动打开时没有待查看标记，
+     * 所以这里不清标记，页面只负责展示与上传。
+     */
+    private void openCrashRecords() {
+        try {
+            startActivity(new Intent(AboutActivity.this, CrashActivity.class));
+        } catch (Exception e) {
+            LogUtil.w(TAG, "openCrashRecords failed: %s", e.getMessage());
+        }
     }
 
     /**
