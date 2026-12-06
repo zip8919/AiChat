@@ -519,6 +519,7 @@ public class JsRunnerActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.jsrunneractivity_014));
             return;
         }
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("aichat", text));
@@ -527,6 +528,7 @@ public class JsRunnerActivity extends ThemedActivity {
     }
 
     private void pasteIntoInput() {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null
                 || cm.getPrimaryClip().getItemCount() == 0) {
