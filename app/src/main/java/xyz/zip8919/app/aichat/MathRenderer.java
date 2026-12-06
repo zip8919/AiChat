@@ -190,21 +190,45 @@ final class MathRenderer {
         }
         return out.toString();
     }
-    // Convert \ce{} formula content to jlatexmath-compatible LaTeX.
-    // - Subscripts: H2O → H_{2}O, C6H12O6 → C_{6}H_{12}O_{6}
-    // - Superscripts: Ca^2+ → Ca^{2+}
-    // - Isotopes: ^{227}_{90}Th → ^{227}_{90}Th (pass through)
-    // - Arrows: -> → \rightarrow, <- → \leftarrow
-    // - Arrow conditions: ->[above] → \xrightarrow{above}, ->[above][below] → \xrightarrow[below]{above}
-    // - <=> → \rightleftharpoons, <=>[above] → \xrightleftharpoons{above}
-    // - Bare \commands like \Delta pass through unchanged
+    /**
+     * {@code \ce{…}} 内容 → jlatexmath 能画的 LaTeX。
+     *
+     * <ul>
+     *   <li>下标：{@code H2O} → {@code H_{2}O}，{@code C6H12O6} → {@code C_{6}H_{12}O_{6}}；</li>
+     *   <li>上标：{@code Ca^2+} → {@code Ca^{2+}}；同位素 {@code ^{227}_{90}Th} 原样透传；</li>
+     *   <li>箭头：{@code ->} / {@code <-} 不带条件走 {@code \longrightarrow} / {@code \longleftarrow}；</li>
+     *   <li>带条件：{@code ->[上]} → {@code \xrightarrow{上}}，{@code ->[上][下]} →
+     *       {@code \xrightarrow[下]{上}}；</li>
+     *   <li>可逆：{@code <=>} → {@code \rightleftharpoons}，条件叠在箭头上下，见 {@link #appendCeArrow}；</li>
+     *   <li>汉字、空格：见 {@link #appendPlainText}；{@code \Delta} 这类裸命令原样透传。</li>
+     * </ul>
+     *
+     * <p><b>不要用 jlatexmath 里没有的宏</b>：{@code \xrightleftharpoons}、{@code \sffamily} 之类都会抛
+     * ParseException，整条公式退化成源码文本。这个库里没有可扩展的可逆箭头，条件只能叠在普通可逆箭头上。
+     *
+     * <p><b>不要用衬线字体</b>：{@code \text}、{@code \mathrm} 在 jlatexmath-android 里映射到默认文本字体，
+     * 4.4 设备上多半没有衬线字，汉字会画成空白或乱码。正文整体切 {@code \mathsf}、汉字再切一次
+     * {@code \sf}，两边用的是同一套无衬线字体。
+     */
     static String ceToLatex(String formula) {
-        StringBuilder out = new StringBuilder();
+        StringBuilder out = new StringBuilder(formula.length() * 2);
         int i = 0, len = formula.length();
         boolean justHadLetter = false;
 
+        // 正文整体切无衬线，收尾补右花括号
+        out.append("\\mathsf{");
+        int textRun = -1;
+
         while (i < len) {
             char c = formula.charAt(i);
+
+            // 空白与汉字紧挨在一起时并成一段文本：拆开就是「浓 硫酸」这种断词
+            boolean plainChar = isCjkChar(c) || Character.isWhitespace(c);
+            if (textRun < 0 && plainChar) textRun = i;
+            if (textRun >= 0 && !plainChar) {
+                appendPlainText(out, formula.substring(textRun, i));
+                textRun = -1;
+            }
 
             // Pass through LaTeX commands like \Delta, \text{...}, etc.
             if (c == '\\' && i + 1 < len && Character.isLetter(formula.charAt(i + 1))) {
@@ -226,7 +250,8 @@ final class MathRenderer {
                     // —— 模型输出的半截公式不应该让渲染线程崩掉进程。
                     String arg = formula.substring(bs, Math.max(bs, i - 1));
                     if (cmd.equals("\\text")) {
-                        out.append("\\text{").append(arg).append("}");
+                        // 文字模式下 \mathsf 不生效，汉字要显式切到无衬线
+                        out.append("\\text{\\sf ").append(arg).append("}");
                     } else {
                         out.append(cmd).append("{").append(arg).append("}");
                     }
@@ -248,20 +273,20 @@ final class MathRenderer {
                 arrowLen = 2;
                 int j = i + 2;
                 if (j < len && formula.charAt(j) == '[') arrowCmd = "\\xrightarrow";
-                else arrowCmd = "\\rightarrow";
+                else arrowCmd = "\\longrightarrow";
                 isArrow = true;
             } else if (c == '<' && i + 1 < len && formula.charAt(i + 1) == '-') {
                 // <-
                 arrowLen = 2;
                 int j = i + 2;
                 if (j < len && formula.charAt(j) == '[') arrowCmd = "\\xleftarrow";
-                else arrowCmd = "\\leftarrow";
+                else arrowCmd = "\\longleftarrow";
                 isArrow = true;
             } else if (c == '<' && i + 2 < len
                     && formula.charAt(i + 1) == '=' && formula.charAt(i + 2) == '>') {
-                // <=>  reversible reaction arrow
+                // <=> 可逆箭头
                 arrowLen = 3;
-                arrowCmd = "\\leftrightarrows";
+                arrowCmd = "\\rightleftharpoons";
                 isArrow = true;
                 isBidirectional = true;
             }
@@ -273,41 +298,16 @@ final class MathRenderer {
                     int end = bracketEnd(formula, i);
                     above = extractBracketArg(formula, i);
                     i = end;
-                    if (above.contains("\\")) above = ceToLatex(above);
+                    // 空方括号 <>[] 当作没写条件
+                    above = above.length() > 0 ? ceToLatex(above) : null;
                 }
                 if (i < len && formula.charAt(i) == '[') {
                     int end = bracketEnd(formula, i);
                     below = extractBracketArg(formula, i);
                     i = end;
-                    if (below.contains("\\")) below = ceToLatex(below);
+                    below = below.length() > 0 ? ceToLatex(below) : null;
                 }
-                if (isBidirectional) {
-                    // <=>: stack conditions above/below with stackrel/underset.
-                    // (X^{a}_{b} puts them as super/subscripts in inline mode.)
-                    if (above != null && below != null) {
-                        out.append("\\underset{\\text{").append(below)
-                           .append("}}{\\stackrel{\\text{").append(above)
-                           .append("}}{\\leftrightarrows}}");
-                    } else if (above != null) {
-                        out.append("\\stackrel{\\text{").append(above)
-                           .append("}}{\\leftrightarrows}");
-                    } else if (below != null) {
-                        out.append("\\underset{\\text{").append(below)
-                           .append("}}{\\leftrightarrows}");
-                    } else {
-                        out.append("\\leftrightarrows");
-                    }
-                } else {
-                    // -> or <-  — use extensible arrow with conditions
-                    if (above != null && below != null) {
-                        out.append(arrowCmd).append("[").append(below)
-                           .append("]{").append(above).append("}");
-                    } else if (above != null) {
-                        out.append(arrowCmd).append("{").append(above).append("}");
-                    } else {
-                        out.append(arrowCmd);
-                    }
-                }
+                appendCeArrow(out, arrowCmd, above, below, isBidirectional);
                 justHadLetter = false;
                 continue;
             }
@@ -363,16 +363,88 @@ final class MathRenderer {
             }
 
             if (Character.isLetter(c)) {
-                out.append(c);
-                justHadLetter = true;
+                // 汉字交给上面的文本段统一输出（textRun 已记下起点）
+                if (textRun < 0) {
+                    out.append(c);
+                    justHadLetter = true;
+                }
                 i++;
             } else {
-                out.append(c);
+                if (textRun < 0) out.append(c);
                 justHadLetter = false;
                 i++;
             }
         }
+        if (textRun >= 0) appendPlainText(out, formula.substring(textRun));
+        out.append('}');
         return out.toString();
+    }
+
+    /**
+     * 一步反应里的箭头。
+     *
+     * <p>{@code <=>} 的条件用 上面压、下面垫的写法叠上去：库里没有能挂条件的可逆箭头。
+     * 叠出来的宽度只跟箭头本身一样，公式整体短一截；换成 {@code \xrightarrow} 拼两行虽然更长，
+     * 但上下两条线在窄屏上更挤，一侧没条件时还会画成「长箭头挂着偏在一边的条件」。
+     * 宁可短一点，也不能把条件丢了——丢条件等于改写反应。
+     *
+     * <p>{@code ->} / {@code <-} 带条件时用 {@code \xrightarrow[下]{上}}，库里原生支持。
+     */
+    private static void appendCeArrow(StringBuilder out, String arrowCmd,
+                                      String above, String below, boolean bidirectional) {
+        if (bidirectional) {
+            String arrow = below != null
+                    ? "\\underset{" + below + "}{" + arrowCmd + "}" : arrowCmd;
+            out.append(above != null ? "\\overset{" + above + "}{" + arrow + "}" : arrow);
+            return;
+        }
+        if (above != null && below != null) {
+            out.append(arrowCmd).append('[').append(below).append("]{").append(above).append('}');
+        } else if (above != null) {
+            out.append(arrowCmd).append('{').append(above).append('}');
+        } else {
+            out.append(arrowCmd);
+        }
+    }
+
+    /**
+     * 正文里的汉字与空白 → {@code \text{\sf 浓硫酸}}；空白写 {@code \ }。
+     *
+     * <p>汉字不能直接进数学模式：jlatexmath 会拿 TeX 字体挨个找字形，找不到就是空白或乱码框。
+     * {@code \text{…}} 走文本字体，但默认是衬线，4.4 词典笔上一般没有，所以在里面切 {@code \sf}。
+     *
+     * <p>空白折成 {@code \ }：{@code "[浓硫酸, \Delta]"} 里的空格不这么写会被 TeX 吞掉。
+     * 但 {@code \text{\ }} 在库里解析不了，所以段首的空白写在文本模式外，后面有汉字再重新开一段。
+     */
+    private static void appendPlainText(StringBuilder out, String run) {
+        boolean open = false;
+        for (int k = 0; k < run.length(); k++) {
+            char ch = run.charAt(k);
+            if (Character.isWhitespace(ch)) {
+                if (open) out.append('}');
+                out.append("\\ ");
+                open = false;
+            } else {
+                if (!open) out.append("\\text{\\sf ");
+                out.append(ch);
+                open = true;
+            }
+        }
+        if (open) out.append('}');
+    }
+
+    /**
+     * 是否按汉字处理：CJK 统一表意文字、扩展 A、兼容表意文字，以及全角标点（，、。）等。
+     *
+     * <p>{@code isLetter} 对汉字也返回 true，不排除的话汉字会进数学模式按字母逐个排，
+     * 相邻汉字之间还会插数学间距。
+     */
+    private static boolean isCjkChar(char c) {
+        return (c >= '\u4E00' && c <= '\u9FFF')
+                || (c >= '\u3400' && c <= '\u4DBF')
+                || (c >= '\uF900' && c <= '\uFAFF')
+                || (c >= '\u3000' && c <= '\u303F')
+                || (c >= '\uFF00' && c <= '\uFFEF');
     }
     // Extract content inside [brackets], handling nested brackets
     private static String extractBracketArg(String s, int start) {
