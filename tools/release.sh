@@ -283,9 +283,14 @@ for f in "${BUILD_FILES[@]}"; do
   # 新文件必然 404 中断（v1.28.3 补发时踩到）。
   # 只有 404 才算「远端没有」；401/403/5xx 是凭据或网络问题，必须停下，
   # 否则会把「没权限读」误判成「文件不存在」，然后用不带 sha 的 PUT 撞出更难懂的错。
+  # 例外是 403：GitHub 对超过 1 MB 的文件不给 contents 接口的 base64 正文，
+  # 直接回 403「too_large」。这种文件本地内容就是要提交的内容，按更新处理即可，
+  # 不去读 sha（同样是 403）。不认这一条，包里带一段 HTML 脚本就永远发不出去。
   BLOB=""
   if api GET "/contents/$f?ref=$REF" > /dev/null 2>&1; then
     BLOB=$(field "d['sha']")
+  elif [ "$(last_code)" = "403" ] && grep -q "too_large" "$WORK/resp.json" 2>/dev/null; then
+    echo "   $f 超过 1 MB，按更新文件提交"
   elif [ "$(last_code)" = "404" ]; then
     echo "   $f 远端不存在，按新增文件提交"
   else
@@ -327,7 +332,22 @@ PY
   echo "== 7/10 回读校验 =="
   if [ -f "$ROOT/$f" ]; then
     api GET "/contents/$f?ref=$LAST_COMMIT" > /dev/null
-    python3 - "$ROOT/$f" "$WORK/resp.json" <<'PY'
+    if [ "$(last_code)" = "403" ] && grep -q "too_large" "$WORK/resp.json" 2>/dev/null; then
+      # 大文件回读同样不给正文：改按提交的 tree 取该文件 blob sha，
+      # 与「本地内容刚写成的 blob sha」比对，一致就说明远端存的就是这一份
+      WANT=$(git hash-object "$ROOT/$f")
+      api GET "/git/trees/$LAST_COMMIT?recursive=1" > /dev/null
+      GOT=$(python3 -c "
+import json
+for t in json.load(open('$WORK/resp.json')).get('tree',[]):
+    if t.get('path')=='$f':
+        print(t.get('sha','')); break
+")
+      echo "   大文件回读：本地 blob ${WANT:0:10}，远端 blob ${GOT:0:10}"
+      [ -n "$GOT" ] || { echo "   远端树里没有 $f，停下"; exit 1; }
+      [ "$WANT" = "$GOT" ] || { echo "   远端内容与本地不一致，停下"; exit 1; }
+    else
+      python3 - "$ROOT/$f" "$WORK/resp.json" <<'PY'
 import base64,json,sys
 local=open(sys.argv[1],'rb').read()
 remote=base64.b64decode(json.load(open(sys.argv[2]))['content'])
@@ -335,6 +355,7 @@ if local!=remote:
     print("   远端内容与本地不一致，停下"); sys.exit(1)
 print("   一致")
 PY
+    fi
   else
     # 删除操作回读：远端应该 404
     if api GET "/contents/$f?ref=$LAST_COMMIT" > /dev/null 2>&1; then
