@@ -2408,4 +2408,9 @@
     <string name="crashactivity_021">已上传</string>
     <string name="crashactivity_022">还有 %1$d 条崩溃记录没上传</string>
     <string name="crashactivity_023">这些崩溃记录都已经上传过了</string>
+    <string name="clippermission_001">剪贴板权限未开启</string>
+    <string name="clippermission_002">系统禁止了本应用的剪贴板权限，复制和粘贴都不会生效。\n\n在接下来的应用信息页里打开「权限」，找到剪贴板并改为允许，回到应用即可正常使用。</string>
+    <string name="clippermission_003">去开启</string>
+    <string name="clippermission_004">暂不开启</string>
+    <string name="clippermission_005">无法打开应用信息页，请在系统设置里手动开启剪贴板权限</string>
 </resources>
