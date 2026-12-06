@@ -26,6 +26,15 @@ final class CrashStore {
     private static final String KEY_PENDING = "crash_pending";
     /** 上次闪退的时间戳（毫秒）。0 表示没有过闪退。 */
     private static final String KEY_LAST_TIME = "crash_last_time";
+    /**
+     * 已上传过的崩溃日志指纹，用 {@code \n} 分隔。
+     *
+     * <p>存指纹而不是存崩溃时间：同一份日志可能被反复打开、反复点上传，
+     * 指纹能认出「这份和上次那份是同一份」，时间则认不出。
+     */
+    private static final String KEY_UPLOADED = "crash_uploaded";
+    /** 最多留多少个已上传指纹。设备上最多留 5 段崩溃，留 50 个足够覆盖反复上传。 */
+    private static final int MAX_UPLOADED = 50;
 
     private CrashStore() {
     }
@@ -85,6 +94,76 @@ final class CrashStore {
         } catch (Throwable ignored) {
             // 同上，写不进去也不影响后续流程
         }
+    }
+
+    /**
+     * 记下这些崩溃日志已经上传过。
+     *
+     * <p>上传成功后调用。下次再进闪退页，同一份日志就不会再发一遍。
+     */
+    static void markUploaded(Context ctx, List<CrashRecord> records) {
+        if (ctx == null || records == null || records.isEmpty()) return;
+        try {
+            java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
+            String old = prefs(ctx).getString(KEY_UPLOADED, "");
+            if (old != null && old.length() > 0) {
+                String[] parts = old.split("\n");
+                for (int i = 0; i < parts.length; i++) {
+                    if (parts[i].length() > 0) set.add(parts[i]);
+                }
+            }
+            for (int i = 0; i < records.size(); i++) {
+                set.add(records.get(i).fingerprint());
+            }
+            // 超出上限就丢最旧的：LinkedHashSet 按插入顺序迭代，尾部即最旧
+            while (set.size() > MAX_UPLOADED) {
+                java.util.Iterator<String> it = set.iterator();
+                it.next();
+                it.remove();
+            }
+            StringBuilder sb = new StringBuilder();
+            java.util.Iterator<String> it = set.iterator();
+            while (it.hasNext()) {
+                sb.append(it.next());
+                if (it.hasNext()) sb.append('\n');
+            }
+            prefs(ctx).edit().putString(KEY_UPLOADED, sb.toString()).commit();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "markUploaded failed: %s", t.getMessage());
+        }
+    }
+
+    /**
+     * 这条崩溃日志是不是已经上传过。
+     *
+     * <p>判断依据是内容指纹：同一份日志无论从哪个入口进、点几次上传，
+     * 都认得出是同一份。
+     */
+    static boolean isUploaded(Context ctx, CrashRecord record) {
+        if (ctx == null || record == null) return false;
+        try {
+            String fp = record.fingerprint();
+            String old = prefs(ctx).getString(KEY_UPLOADED, "");
+            if (old == null || old.length() == 0) return false;
+            String[] parts = old.split("\n");
+            for (int i = 0; i < parts.length; i++) {
+                if (fp.equals(parts[i])) return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 还没上传过的崩溃记录。用户真正要发的是这些。 */
+    static List<CrashRecord> pendingUpload(Context ctx, List<CrashRecord> records) {
+        List<CrashRecord> out = new ArrayList<CrashRecord>();
+        if (records == null) return out;
+        for (int i = 0; i < records.size(); i++) {
+            CrashRecord r = records.get(i);
+            if (!isUploaded(ctx, r)) out.add(r);
+        }
+        return out;
     }
 
     /**

@@ -33,8 +33,7 @@ final class CrashApi {
     private static final int READ_TIMEOUT = 60000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    /** 单条堆栈的上限。超长截断：服务端也会截，这里先截是为了不浪费流量。 */
-    private static final int MAX_STACK_CHARS = 16000;
+    /** 单条堆栈的上限在 {@link CrashKit#MAX_STACK_CHARS}：指纹按它裁剪后的值算。 */
 
     interface Callback {
         void onSuccess(int count);
@@ -105,15 +104,25 @@ final class CrashApi {
         for (int i = 0; i < records.size(); i++) {
             CrashRecord r = records.get(i);
             JSONObject o = new JSONObject();
-            o.put("appVersion", r.appVersion.length() > 0 ? r.appVersion : appVersion(ctx));
-            o.put("device", r.device.length() > 0 ? r.device : SystemInfo.deviceModel());
-            o.put("os", r.os.length() > 0 ? r.os : androidVersionText());
-            o.put("thread", r.thread);
-            o.put("errorType", r.errorType);
-            o.put("message", r.message);
-            o.put("location", r.location);
-            o.put("stack", r.stack.length() > MAX_STACK_CHARS
-                    ? r.stack.substring(0, MAX_STACK_CHARS) : r.stack);
+            // 字段先裁剪再发：指纹是按裁剪后的值算的，
+            // 这里发出去的和本地算指纹用的必须一模一样。
+            o.put("appVersion", CrashKit.clip(
+                    r.appVersion.length() > 0 ? r.appVersion : appVersion(ctx),
+                    CrashKit.MAX_APP_VERSION));
+            o.put("device", CrashKit.clip(
+                    r.device.length() > 0 ? r.device : SystemInfo.deviceModel(),
+                    CrashKit.MAX_DEVICE));
+            o.put("os", CrashKit.clip(
+                    r.os.length() > 0 ? r.os : androidVersionText(),
+                    CrashKit.MAX_OS));
+            o.put("thread", CrashKit.clip(r.thread, CrashKit.MAX_THREAD));
+            // 崩溃发生的时刻。不是上传时刻：用户可能过几天才上传，
+            // 服务端按这个字段算指纹去重，也要拿它排序看问题。
+            o.put("crashTime", CrashKit.clip(r.time, CrashKit.MAX_CRASH_TIME));
+            o.put("errorType", CrashKit.clip(r.errorType, CrashKit.MAX_ERROR_TYPE));
+            o.put("message", CrashKit.clip(r.message, CrashKit.MAX_MESSAGE));
+            o.put("location", CrashKit.clip(r.location, CrashKit.MAX_LOCATION));
+            o.put("stack", CrashKit.clip(r.stack, CrashKit.MAX_STACK_CHARS));
             arr.put(o);
         }
         JSONObject root = new JSONObject();

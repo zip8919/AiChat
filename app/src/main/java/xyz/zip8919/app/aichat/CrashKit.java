@@ -1,5 +1,6 @@
 package xyz.zip8919.app.aichat;
 
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -149,6 +150,78 @@ final class CrashKit {
             String[] deepest = blocks.get(blocks.size() - 1);
             String frame = firstFrame(deepest, false);
             if (frame.length() > 0) rec.location = shortFrame(frame);
+        }
+    }
+
+    /**
+     * 堆栈正文上限，与 {@link CrashApi} 发包时的截断长度一致。
+     *
+     * <p>放在这里而不是各自写死：两边一旦不一致，去重就失效了。
+     */
+    static final int MAX_STACK_CHARS = 16000;
+
+    /**
+     * 各字段的长度上限，与服务端 {@code crashlogs.js} 的 {@code FIELD_MAX} 一致。
+     *
+     * <p>为什么要对齐：指纹是按上报出去的值算的，两端裁剪规则不同，
+     * 同一份日志会算出两个指纹，去重就成了摆设。
+     */
+    static final int MAX_APP_VERSION = 40;
+    static final int MAX_DEVICE = 120;
+    static final int MAX_OS = 60;
+    static final int MAX_THREAD = 60;
+    static final int MAX_CRASH_TIME = 40;
+    static final int MAX_ERROR_TYPE = 160;
+    static final int MAX_MESSAGE = 500;
+    static final int MAX_LOCATION = 200;
+
+    /** 按上限裁剪。超长的部分丢掉，不报错。 */
+    static String clip(String value, int max) {
+        String s = value == null ? "" : value;
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    /**
+     * 记录的内容指纹。
+     *
+     * <p>用来认出「这是同一份日志」：崩溃时刻、版本、机型、系统、线程、异常、
+     * 位置、堆栈全一样，才算同一份。少了崩溃时刻这一项就不行——同一个版本在
+     * 同一个位置反复崩，是多次不同的崩溃，得当成多条记录。
+     *
+     * <p><b>算的是裁剪后的值</b>：上报时超长的字段会被截断，指纹必须按截断后
+     * 的内容算，两端才对得上。拼接顺序与分隔符也必须与服务端一致，
+     * 改这里就要同步改 {@code src/crashlogs.js} 里的 {@code crashFingerprint}。
+     */
+    static String fingerprint(CrashRecord rec) {
+        String raw = clip(rec.time, MAX_CRASH_TIME) + "\n"
+                + clip(rec.appVersion, MAX_APP_VERSION) + "\n"
+                + clip(rec.device, MAX_DEVICE) + "\n"
+                + clip(rec.os, MAX_OS) + "\n"
+                + clip(rec.thread, MAX_THREAD) + "\n"
+                + clip(rec.errorType, MAX_ERROR_TYPE) + "\n"
+                + clip(rec.message, MAX_MESSAGE) + "\n"
+                + clip(rec.location, MAX_LOCATION) + "\n"
+                + clip(rec.stack, MAX_STACK_CHARS);
+        return sha256Hex(raw);
+    }
+
+    private static String sha256Hex(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(text.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (int i = 0; i < digest.length; i++) {
+                int v = digest[i] & 0xff;
+                if (v < 16) sb.append('0');
+                sb.append(Integer.toHexString(v));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            // 算不出哈希就退化成按长度与字符和近似：仍能区分绝大多数不同的日志，
+            // 且结果里不含换行，能安全存进偏好设置
+            int sum = 0;
+            for (int i = 0; i < text.length(); i++) sum = sum * 31 + text.charAt(i);
+            return "len" + text.length() + "-" + Integer.toHexString(sum);
         }
     }
 

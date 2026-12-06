@@ -2405,4 +2405,7 @@
     <string name="crashactivity_018">完整堆栈</string>
     <string name="crashactivity_019">复制堆栈</string>
     <string name="crashactivity_020">已复制堆栈</string>
+    <string name="crashactivity_021">已上传</string>
+    <string name="crashactivity_022">还有 %1$d 条崩溃记录没上传</string>
+    <string name="crashactivity_023">这些崩溃记录都已经上传过了</string>
 </resources>

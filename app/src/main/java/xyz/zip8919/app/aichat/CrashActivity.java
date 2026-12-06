@@ -94,8 +94,13 @@ public class CrashActivity extends ThemedActivity {
             public void onLoaded(List<CrashRecord> records) {
                 items.clear();
                 if (records != null) items.addAll(records);
+                // 标出哪些已经上传过，界面上才能给出不同的说法
+                for (int i = 0; i < items.size(); i++) {
+                    items.get(i).uploaded = CrashStore.isUploaded(CrashActivity.this, items.get(i));
+                }
                 adapter.notifyDataSetChanged();
                 emptyView.setText(Strings.get(R.string.crashactivity_004));
+                refreshHint();
                 LogUtil.d(TAG, "loaded %d crash records", items.size());
             }
         });
@@ -108,14 +113,29 @@ public class CrashActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.crashactivity_004));
             return;
         }
+        // 只发还没发过的那几份。用户可能连点两次，也可能从「关于 → 闪退记录」
+        // 重新进一次，同一份日志不该再发一遍。
+        final List<CrashRecord> pending = CrashStore.pendingUpload(this, items);
+        if (pending.isEmpty()) {
+            hintView.setText(Strings.get(R.string.crashactivity_023));
+            AcToast.show(this, Strings.get(R.string.crashactivity_023));
+            return;
+        }
         uploading = true;
         uploadBtn.setEnabled(false);
         hintView.setText(Strings.get(R.string.crashactivity_010));
-        final int count = items.size();
-        CrashApi.upload(this, items, new CrashApi.Callback() {
+        final int count = pending.size();
+        CrashApi.upload(this, pending, new CrashApi.Callback() {
             public void onSuccess(int uploaded) {
                 uploading = false;
                 uploadBtn.setEnabled(true);
+                // 记下这几份已上传，下次同样的日志就不再发了
+                CrashStore.markUploaded(CrashActivity.this, pending);
+                for (int i = 0; i < pending.size(); i++) {
+                    pending.get(i).uploaded = true;
+                }
+                adapter.notifyDataSetChanged();
+                refreshHint();
                 hintView.setText(Strings.get(R.string.crashactivity_011, uploaded));
                 AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_011, uploaded));
                 LogUtil.i(TAG, "uploaded %d/%d crash records", uploaded, count);
@@ -124,10 +144,27 @@ public class CrashActivity extends ThemedActivity {
             public void onError(String message) {
                 uploading = false;
                 uploadBtn.setEnabled(true);
+                refreshHint();
                 hintView.setText(Strings.get(R.string.crashactivity_012, message));
                 AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_012, message));
             }
         });
+    }
+
+    /**
+     * 底部提示语随「还有没有没发过的」变。
+     *
+     * <p>全部发过时不再让用户以为还有东西要发——按钮点下去只会得到一句「已上传过」。
+     */
+    private void refreshHint() {
+        List<CrashRecord> pending = CrashStore.pendingUpload(this, items);
+        if (items.isEmpty()) {
+            hintView.setText(Strings.get(R.string.crashactivity_005));
+        } else if (pending.isEmpty()) {
+            hintView.setText(Strings.get(R.string.crashactivity_023));
+        } else {
+            hintView.setText(Strings.get(R.string.crashactivity_022, pending.size()));
+        }
     }
 
     /** 导出成文本文件，用户自己拿去发。 */
@@ -227,10 +264,13 @@ public class CrashActivity extends ThemedActivity {
         TextView title = (TextView) row.findViewById(R.id.item_crash_title);
         TextView location = (TextView) row.findViewById(R.id.item_crash_location);
         TextView meta = (TextView) row.findViewById(R.id.item_crash_meta);
+        TextView uploaded = (TextView) row.findViewById(R.id.item_crash_uploaded);
 
         title.setText(r.errorTypeShort());
         location.setText(r.location.length() > 0
                 ? r.location : Strings.get(R.string.crashactivity_017));
+        // 已经发出去的那份标一下，用户不用猜哪几条还欠着
+        uploaded.setVisibility(r.uploaded ? View.VISIBLE : View.GONE);
 
         StringBuilder sb = new StringBuilder();
         if (r.time.length() > 0) sb.append(r.time);

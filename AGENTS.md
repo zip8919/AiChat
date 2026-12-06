@@ -212,8 +212,8 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `Limits` | 运行期上限与配额（volatile 静态字段） | 不持久化，不碰 UI |
 | `SystemInfo` | 系统 / WebView 信息与占位符填充 | 不做 IO，不持有 Context |
 | `CrashCatcher` | 未捕获异常落盘 | 不吞异常，不弹窗 |
-| `CrashKit` | 解析 `crash.log`，抽出异常类型、消息与崩溃位置 | 纯逻辑，不碰 Android API；位置取最深根因里第一个属于本应用的帧 |
-| `CrashStore` | 「上次崩过没」的标记与闪退日志读取 | 标记同步 `commit` 写，进程要死了；日志读取在后台线程 |
+| `CrashKit` | 解析 `crash.log`，抽出异常类型、消息与崩溃位置；也算内容指纹 | 纯逻辑，不碰 Android API；位置取最深根因里第一个属于本应用的帧 |
+| `CrashStore` | 「上次崩过没」的标记、闪退日志读取、已上传指纹的存取 | 标记同步 `commit` 写，进程要死了；日志读取在后台线程 |
 | `CrashApi` | 崩溃记录上报到反馈中心 `/api/crash` | 不在 APK 里放 API key，走公开的按 IP 限流接口 |
 | `CrashActivity` | 闪退记录页：列表、上传、导出 | 只展示与上传，不删本地日志 |
 | `FeedbackFileSource` | 反馈附件的应用内来源：会话 / 文件 / 图片 / 日志 / 主题 / 配置的分类枚举，配置打码副本 | 不碰 UI，不改原文件，不打乱原目录 |
@@ -693,6 +693,7 @@ adb logcat -s "AiChat/*"
 - **什么时候出现**：崩溃时进程已经死了，弹不出任何界面。`CrashCatcher` 只能写一个「崩过」的标记（`CrashStore.markCrash`，同步 `commit`），下次启动时 `MainActivity` 看到这个标记就把用户引到闪退记录页。用户在「关于 → 闪退记录」也能随时手动进。
 - **界面要显示什么**：崩溃位置（`类名.方法(文件:行号)`）是主角，异常类型与时间、机型次之，完整堆栈按需才看。位置由 `CrashKit` 解析：从最深的根因往回找，第一个属于 `xyz.zip8919.app.aichat.` 的帧；整条链都没有应用帧才退回最深层的首帧。
 - **一键上传**：`CrashApi` 打到反馈中心的公开接口 `/api/crash`，不在 APK 里放 API key，靠服务端按 IP 限流。崩溃是机器自动重试的，服务端给它单独的额度桶，不与人写的反馈混算。
+- **同一份日志不重复上传**：两端各有一道。APP 端用 `CrashKit.fingerprint`（崩溃时刻 + 版本 + 机型 + 系统 + 线程 + 异常 + 位置 + 堆栈）算出指纹，`CrashStore` 把已上传的指纹记在偏好设置里，再进来时那些行标成「已上传」、不再重发；服务端也按同一套算法算指纹存进 `crash_logs.fingerprint` 并加唯一索引，清过应用数据、重装后重传同样挡得住。**两端的字段裁剪规则与拼接顺序必须一致**（`CrashKit` 的 `MAX_*` 与 `crashlogs.js` 的 `FIELD_MAX`），改一边就要同步改另一边，`test/crashlogs.test.mjs` 里有断言钉住具体指纹值。老版本客户端不带崩溃时刻，这类记录不参与去重——那种情况下同一处崩溃在不同时刻堆栈完全一样，去了重会把真实的崩溃合并掉。
 - **导出成文件**：`StorageManager.saveExport` 写到导出目录，再走系统分享，用户自己拿去发。日志文件本身不删，用户回访时还在。
 
 ### 14.3 请求诊断记录
