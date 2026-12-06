@@ -463,6 +463,11 @@ public class MainActivity extends ThemedActivity {
         initViews();
         loadSystemPrompt();
         initConversation();
+        // 上次闪退过的话先把用户引到闪退记录页——闪退本身是用户最想看到的东西，
+        // 排在首启引导和公告前面。
+        if (CrashStore.hasPending(this)) {
+            startActivity(new Intent(this, CrashActivity.class));
+        }
         // 首启先让用户读完说明与免责声明，再处理外部传入的 prompt。
         // 否则从别的应用「发送到 AiChat」时，消息会在引导弹窗背后被发出去。
         if (prefs.getBoolean(KEY_FIRST_LAUNCH_DONE, false)) {
