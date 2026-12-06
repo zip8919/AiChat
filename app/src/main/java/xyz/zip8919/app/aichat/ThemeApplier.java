@@ -175,6 +175,35 @@ final class ThemeApplier implements AppearanceManager.Applier {
         return sp * tv.getResources().getDisplayMetrics().scaledDensity;
     }
 
+    /**
+     * 给不确定态转圈（ProgressBar）按主题主色着色。
+     *
+     * <p>{@code setIndeterminateTintList} 是 API 21 才有的方法，API 19 上调用会直接抛
+     * {@code NoSuchMethodError}（不是能 try/catch 的异常，是链接期错误），表现为
+     * 「一点开带 loading 的预览就闪退」。这里按 {@code SDK_INT} 分支，低版本退回到
+     * 对 drawable 做 PorterDuff 着色，视觉效果一致。
+     */
+    static void tintIndeterminate(android.widget.ProgressBar pb, int color) {
+        if (pb == null) return;
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            try {
+                pb.setIndeterminateTintList(
+                        android.content.res.ColorStateList.valueOf(color));
+                return;
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "setIndeterminateTintList failed: " + t.getMessage());
+            }
+        }
+        try {
+            android.graphics.drawable.Drawable d = pb.getIndeterminateDrawable();
+            if (d != null) {
+                d.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "tintIndeterminate fallback failed: " + t.getMessage());
+        }
+    }
+
     private static boolean isMonoTagged(View v) {
         Object tag = v.getTag(R.id.ac_token_tag);
         return "mono".equals(tag);
