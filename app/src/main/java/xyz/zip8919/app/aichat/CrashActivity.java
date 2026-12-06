@@ -214,7 +214,7 @@ public class CrashActivity extends ThemedActivity {
                 .setPositiveButton(Strings.get(R.string.crashactivity_019),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
-                                if (ClipUtil.copy(CrashActivity.this, r.stack)) {
+                                if (ClipUtil.copyGuarded(CrashActivity.this, r.stack)) {
                                     AcToast.show(CrashActivity.this,
                                             Strings.get(R.string.crashactivity_020));
                                 }
