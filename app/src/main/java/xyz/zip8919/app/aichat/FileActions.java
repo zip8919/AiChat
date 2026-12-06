@@ -395,6 +395,7 @@ final class FileActions {
                 .setView(wv)
                 .setPositiveButton(Strings.get(R.string.fileactions_020), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
+                        if (!ClipPermission.ensureOrGuide(a)) return;
                         android.content.ClipboardManager cm =
                                 (android.content.ClipboardManager) a.getSystemService(
                                         android.content.Context.CLIPBOARD_SERVICE);
