@@ -513,6 +513,7 @@ final class ViewerController {
                 .setNegativeButton(Strings.get(R.string.conversationmanageractivity_064),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
+                                if (!ClipPermission.ensureOrGuide(activity)) return;
                                 try {
                                     Object svc = activity.getSystemService(
                                             android.content.Context.CLIPBOARD_SERVICE);
