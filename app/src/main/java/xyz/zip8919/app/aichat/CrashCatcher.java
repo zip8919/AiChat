@@ -108,9 +108,10 @@ final class CrashCatcher implements Thread.UncaughtExceptionHandler {
     private static synchronized void write(Thread thread, Throwable ex) {
         StringWriter sw = new StringWriter(2048);
         PrintWriter pw = new PrintWriter(sw);
+        long now = System.currentTimeMillis();
         pw.println();
         pw.println("========== CRASH " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-                .format(new Date()) + " ==========");
+                .format(new Date(now)) + " ==========");
         pw.println("thread : " + (thread == null ? "?" : thread.getName()));
         pw.println("device : " + Build.MANUFACTURER + " " + Build.MODEL);
         pw.println("android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
@@ -157,6 +158,9 @@ final class CrashCatcher implements Thread.UncaughtExceptionHandler {
             }
         }
         LogUtil.e(TAG, "crash captured -> " + f.getAbsolutePath());
+        // 记下「上次崩过」：进程马上就死了，弹不出界面，
+        // 只能靠这个标记在下次启动时把用户引到闪退记录页。
+        CrashStore.markCrash(appCtx, now);
     }
 
     private static String readHead(File f) {
