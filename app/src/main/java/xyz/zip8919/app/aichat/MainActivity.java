@@ -614,8 +614,9 @@ public class MainActivity extends ThemedActivity {
                     .setMessage(url)
                     .setPositiveButton(Strings.get(R.string.mainactivity_179), new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface d, int w) {
-                            ClipUtil.copy(MainActivity.this, url);
-                            AcToast.show(MainActivity.this, Strings.get(R.string.noticeactivity_010));
+                            if (ClipUtil.copyGuarded(MainActivity.this, url)) {
+                                AcToast.show(MainActivity.this, Strings.get(R.string.noticeactivity_010));
+                            }
                         }
                     })
                     .show();
@@ -5169,6 +5170,7 @@ public class MainActivity extends ThemedActivity {
             LogUtil.d(TAG, "JsBridge.copyCode: len=%s", code == null ? "null" : code.length());
             handler.post(new Runnable() {
                 public void run() {
+                    if (!ClipPermission.ensureOrGuide(MainActivity.this)) return;
                     try {
                         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         cm.setPrimaryClip(ClipData.newPlainText("code", code));
@@ -5910,6 +5912,9 @@ public class MainActivity extends ThemedActivity {
 
     /** 写剪贴板。API 18 上有设备返回的是旧版 android.text.ClipboardManager，需要分支。 */
     private void copyToClipboard(String text) {
+        // 权限被拒时写入会被系统静默丢弃，setPrimaryClip 不抛异常，
+        // 不先查 appop 就会照常提示「已复制」，剪贴板里其实什么都没有。
+        if (!ClipPermission.ensureOrGuide(this)) return;
         try {
             Object svc = getSystemService(Context.CLIPBOARD_SERVICE);
             if (svc instanceof ClipboardManager) {
