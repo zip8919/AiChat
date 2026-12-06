@@ -1,0 +1,176 @@
+package xyz.zip8919.app.aichat;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.List;
+
+/**
+ * 崩溃日志上报。
+ *
+ * <p>走反馈中心的公开接口 {@code POST /api/crash}：不需要 API key，
+ * 应用里不放任何凭据——这是老设备用户装到的包里不该有的东西。
+ * 服务端按来源 IP 限流，挡住的是批量灌数据，不是正常使用。
+ *
+ * <p>一次上报整批：设备上最多留 5 段崩溃，一起传比一条一条传省事，
+ * 也省得用户点多次。
+ */
+final class CrashApi {
+
+    private static final String TAG = "CrashApi";
+
+    private static final int CONNECT_TIMEOUT = 20000;
+    private static final int READ_TIMEOUT = 60000;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** 单条堆栈的上限。超长截断：服务端也会截，这里先截是为了不浪费流量。 */
+    private static final int MAX_STACK_CHARS = 16000;
+
+    interface Callback {
+        void onSuccess(int count);
+
+        void onError(String message);
+    }
+
+    private CrashApi() {
+    }
+
+    /**
+     * 上报一批崩溃记录。
+     *
+     * @param records 本机解析出的崩溃记录，为空时直接回调成功 0 条
+     */
+    static void upload(final Context context, final List<CrashRecord> records,
+                       final Callback callback) {
+        if (records == null || records.isEmpty()) {
+            postSuccess(callback, 0);
+            return;
+        }
+        final Context app = context == null ? null : context.getApplicationContext();
+        new Thread(new Runnable() {
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    String payload = buildPayload(app, records);
+                    conn = (HttpURLConnection) new URL(FeedbackApi.BASE + "/api/crash").openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setConnectTimeout(CONNECT_TIMEOUT);
+                    conn.setReadTimeout(READ_TIMEOUT);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    conn.setRequestProperty("Accept", "application/json");
+                    conn.setRequestProperty("User-Agent", "AiChat-Android");
+                    byte[] body = payload.getBytes("UTF-8");
+                    conn.setFixedLengthStreamingMode(body.length);
+                    OutputStream out = conn.getOutputStream();
+                    try {
+                        out.write(body);
+                    } finally {
+                        out.close();
+                    }
+                    int code = conn.getResponseCode();
+                    String text = readAll(code >= 200 && code < 300
+                            ? conn.getInputStream() : conn.getErrorStream());
+                    JSONObject data = new JSONObject(text);
+                    if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
+                        postError(callback, data.optString("message",
+                                Strings.get(R.string.crashactivity_012, "HTTP " + code)));
+                        return;
+                    }
+                    postSuccess(callback, data.optInt("count", records.size()));
+                } catch (Exception e) {
+                    LogUtil.w(TAG, "upload failed: %s", e.getMessage());
+                    postError(callback, Strings.get(R.string.crashactivity_012,
+                            Strings.get(R.string.feedbackactivity_012)));
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }, "crash-upload").start();
+    }
+
+    /** 把记录拼成上报用的 JSON。字段名与服务端 {@code crashlogs.js} 对齐。 */
+    private static String buildPayload(Context ctx, List<CrashRecord> records) throws Exception {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < records.size(); i++) {
+            CrashRecord r = records.get(i);
+            JSONObject o = new JSONObject();
+            o.put("appVersion", r.appVersion.length() > 0 ? r.appVersion : appVersion(ctx));
+            o.put("device", r.device.length() > 0 ? r.device : SystemInfo.deviceModel());
+            o.put("os", r.os.length() > 0 ? r.os : androidVersionText());
+            o.put("thread", r.thread);
+            o.put("errorType", r.errorType);
+            o.put("message", r.message);
+            o.put("location", r.location);
+            o.put("stack", r.stack.length() > MAX_STACK_CHARS
+                    ? r.stack.substring(0, MAX_STACK_CHARS) : r.stack);
+            arr.put(o);
+        }
+        JSONObject root = new JSONObject();
+        root.put("crashes", arr);
+        return root.toString();
+    }
+
+    private static String appVersion(Context ctx) {
+        try {
+            return SystemInfo.appVersion(ctx);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String androidVersionText() {
+        try {
+            return SystemInfo.androidVersion() + " (API " + SystemInfo.apiLevel() + ")";
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String readAll(InputStream in) {
+        if (in == null) return "";
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        } finally {
+            if (br != null) {
+                try {
+                    br.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static void postSuccess(final Callback callback, final int count) {
+        MAIN.post(new Runnable() {
+            public void run() {
+                callback.onSuccess(count);
+            }
+        });
+    }
+
+    private static void postError(final Callback callback, final String message) {
+        MAIN.post(new Runnable() {
+            public void run() {
+                callback.onError(message);
+            }
+        });
+    }
+}

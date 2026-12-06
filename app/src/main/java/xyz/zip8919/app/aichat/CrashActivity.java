@@ -1,0 +1,252 @@
+package xyz.zip8919.app.aichat;
+
+import android.content.DialogInterface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 闪退记录页。
+ *
+ * <p><b>什么时候出现</b>：上一次运行崩溃了，下次启动时弹出来。
+ * 崩溃发生时进程已经死了，弹不出任何界面——这是唯一能提示到用户的时机。
+ *
+ * <p><b>这一屏要解决的事</b>：让用户知道「上次崩在哪」，并决定要不要把
+ * 记录交给开发者。所以位置是主角，堆栈是按需才看的细节。
+ *
+ * <p><b>为什么不让用户自己找日志</b>：崩溃日志躺在 {@code files/crash.log}，
+ * 用户不会连 adb 也不会翻目录。把路径告诉他等于没给。
+ */
+public class CrashActivity extends ThemedActivity {
+
+    private static final String TAG = "CrashActivity";
+
+    private final List<CrashRecord> items = new ArrayList<CrashRecord>();
+    private CrashAdapter adapter;
+    private TextView emptyView;
+    private TextView hintView;
+    private Button uploadBtn;
+    private boolean uploading;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_crash);
+        setTitle(Strings.get(R.string.crashactivity_001));
+
+        ListView list = (ListView) findViewById(R.id.crash_list);
+        emptyView = (TextView) findViewById(R.id.crash_empty);
+        hintView = (TextView) findViewById(R.id.crash_hint);
+        uploadBtn = (Button) findViewById(R.id.crash_upload);
+        adapter = new CrashAdapter();
+        list.setAdapter(adapter);
+        list.setEmptyView(emptyView);
+
+        uploadBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                upload();
+            }
+        });
+        Button export = (Button) findViewById(R.id.crash_export);
+        export.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                exportFile();
+            }
+        });
+        Button dismiss = (Button) findViewById(R.id.crash_dismiss);
+        dismiss.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                finish();
+            }
+        });
+
+        load();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 看过就算处理过了：下次启动不再打扰。日志文件本身留着，
+        // 用户可以从「关于 → 闪退记录」再翻出来看。
+        CrashStore.clearPending(this);
+    }
+
+    private void load() {
+        CrashStore.loadAsync(this, new CrashStore.Callback() {
+            public Handler handler() {
+                return new Handler(Looper.getMainLooper());
+            }
+
+            public void onLoaded(List<CrashRecord> records) {
+                items.clear();
+                if (records != null) items.addAll(records);
+                adapter.notifyDataSetChanged();
+                emptyView.setText(Strings.get(R.string.crashactivity_004));
+                LogUtil.d(TAG, "loaded %d crash records", items.size());
+            }
+        });
+    }
+
+    /** 一键把本机的崩溃记录交给开发者。 */
+    private void upload() {
+        if (uploading) return;
+        if (items.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_004));
+            return;
+        }
+        uploading = true;
+        uploadBtn.setEnabled(false);
+        hintView.setText(Strings.get(R.string.crashactivity_010));
+        final int count = items.size();
+        CrashApi.upload(this, items, new CrashApi.Callback() {
+            public void onSuccess(int uploaded) {
+                uploading = false;
+                uploadBtn.setEnabled(true);
+                hintView.setText(Strings.get(R.string.crashactivity_011, uploaded));
+                AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_011, uploaded));
+                LogUtil.i(TAG, "uploaded %d/%d crash records", uploaded, count);
+            }
+
+            public void onError(String message) {
+                uploading = false;
+                uploadBtn.setEnabled(true);
+                hintView.setText(Strings.get(R.string.crashactivity_012, message));
+                AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_012, message));
+            }
+        });
+    }
+
+    /** 导出成文本文件，用户自己拿去发。 */
+    private void exportFile() {
+        if (items.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_004));
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            CrashRecord r = items.get(i);
+            sb.append("========== CRASH ").append(r.time).append(" ==========\n");
+            sb.append("thread : ").append(r.thread).append('\n');
+            sb.append("device : ").append(r.device).append('\n');
+            sb.append("android: ").append(r.os).append('\n');
+            sb.append("abi    : ").append(r.abi).append('\n');
+            sb.append("app    : ").append(r.appVersion).append('\n');
+            sb.append("trace  :\n").append(r.stack).append("\n\n");
+        }
+        String name = "crash_log_"
+                + new SimpleDateFormat("MMdd_HHmm", Locale.US).format(new Date()) + ".log";
+        String path = StorageManager.getInstance(getApplicationContext()).saveExport(name, sb.toString());
+        if (path == null) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_014));
+            return;
+        }
+        AcToast.showLong(this, Strings.get(R.string.crashactivity_013, path));
+        FileActions.share(this, new File(path));
+    }
+
+    /** 完整堆栈。放在弹窗里，不占着列表。 */
+    private void showStack(final CrashRecord r) {
+        String text = r.stack;
+        if (text == null || text.length() == 0) {
+            text = Strings.get(R.string.crashactivity_017);
+        }
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(11);
+        view.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+        view.setPadding(16, 16, 16, 16);
+        view.setTextIsSelectable(true);
+
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.crashactivity_018))
+                .setView(view)
+                .setPositiveButton(Strings.get(R.string.crashactivity_019),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                if (ClipUtil.copy(CrashActivity.this, r.stack)) {
+                                    AcToast.show(CrashActivity.this,
+                                            Strings.get(R.string.crashactivity_020));
+                                }
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.crashactivity_008), null)
+                .show();
+    }
+
+    private final class CrashAdapter extends BaseAdapter {
+
+        public int getCount() {
+            return items.size();
+        }
+
+        public Object getItem(int position) {
+            // 4.4 的 AbsListView 在数据清空后仍会按旧行号要视图，这里必须兜住
+            if (position < 0 || position >= items.size()) return null;
+            return items.get(position);
+        }
+
+        public long getItemId(int position) {
+            return position;
+        }
+
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View row = convertView;
+            if (row == null) {
+                row = LayoutInflater.from(CrashActivity.this)
+                        .inflate(R.layout.item_crash, parent, false);
+            }
+            if (position < 0 || position >= items.size()) return row;
+            final CrashRecord r = items.get(position);
+            try {
+                bind(row, r);
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "bind row %d failed: %s", position, t.getMessage());
+                ((TextView) row.findViewById(R.id.item_crash_location))
+                        .setText(Strings.get(R.string.crashactivity_017));
+            }
+            return row;
+        }
+    }
+
+    /** 一行：异常类型 + 位置 + 时间与机型。位置用醒目色，它是最有用的信息。 */
+    private void bind(View row, CrashRecord r) {
+        TextView title = (TextView) row.findViewById(R.id.item_crash_title);
+        TextView location = (TextView) row.findViewById(R.id.item_crash_location);
+        TextView meta = (TextView) row.findViewById(R.id.item_crash_meta);
+
+        title.setText(r.errorTypeShort());
+        location.setText(r.location.length() > 0
+                ? r.location : Strings.get(R.string.crashactivity_017));
+
+        StringBuilder sb = new StringBuilder();
+        if (r.time.length() > 0) sb.append(r.time);
+        if (r.device.length() > 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(r.device);
+        }
+        meta.setText(sb.toString());
+
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showStack(r);
+            }
+        });
+        // 列表行是 LayoutInflater 出来的，不在 Activity 的 inflater 上，
+        // ThemeApplier 刷不到，要自己着色一次
+        ThemeRecolor.applyTo(row);
+    }
+}
