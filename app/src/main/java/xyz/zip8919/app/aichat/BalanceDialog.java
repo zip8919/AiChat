@@ -141,8 +141,9 @@ final class BalanceDialog {
         });
         dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                ClipUtil.copy(act, plain.toString());
-                AcToast.show(act, "已复制查询结果");
+                if (ClipUtil.copyGuarded(act, plain.toString())) {
+                    AcToast.show(act, "已复制查询结果");
+                }
             }
         });
     }
@@ -174,8 +175,9 @@ final class BalanceDialog {
                 .setPositiveButton("关闭", null)
                 .setNegativeButton("复制", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
-                        ClipUtil.copy(act, body);
-                        AcToast.show(act, "已复制原始返回");
+                        if (ClipUtil.copyGuarded(act, body)) {
+                            AcToast.show(act, "已复制原始返回");
+                        }
                     }
                 })
                 .show();
