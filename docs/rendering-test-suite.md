@@ -241,6 +241,18 @@ $$
 
 \ce{^{14}_{6}C -> ^{14}_{7}N + ^{0}_{-1}e}
 
+### 可逆反应的中文条件
+\ce{CH3COOH + C2H5OH <=>[浓硫酸][\Delta] CH3COOC2H5 + H2O}
+
+\ce{N2 + 3H2 <=>[高温、高压][催化剂] 2NH3}
+
+\ce{CH3COOH <=>[碱性条件][\Delta] CH3COO- + H+}
+
+### 箭头上方中文、下方符号
+\ce{2H2O2 ->[MnO2] 2H2O + O2 ^}
+
+行内写法：酯化反应 \ce{CH3COOH + C2H5OH <=>[浓硫酸][\Delta] CH3COOC2H5 + H2O}，需要加热与浓硫酸。
+
 ### 复杂示例
 \ce{C6H5OH + 3Br2 -> C6H2Br3OH (白色沉淀) + 3HBr}
 
