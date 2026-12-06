@@ -985,6 +985,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
 
     private void copyMirror(UpdateManager.Mirror m) {
         String text = m.template.length() > 0 ? m.template : Strings.get(R.string.updateactivity_090);
+        if (!ClipPermission.ensureOrGuide(this)) return;
         try {
             android.content.ClipboardManager cm = (android.content.ClipboardManager)
                     getSystemService(CLIPBOARD_SERVICE);
