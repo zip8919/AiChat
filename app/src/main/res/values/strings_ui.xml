@@ -2391,21 +2391,16 @@
 
     <!-- 闪退记录：崩溃位置是这一屏的主角，堆栈是按需才看的东西 -->
     <string name="crashactivity_001">闪退记录</string>
-    <string name="crashactivity_002">上次闪退</string>
-    <string name="crashactivity_003">发生在 %1$s</string>
     <string name="crashactivity_004">没有闪退记录</string>
     <string name="crashactivity_005">上传后开发者才能看到这些记录，内容只有机型与堆栈。</string>
     <string name="crashactivity_006">上传崩溃日志</string>
     <string name="crashactivity_007">导出为文件</string>
     <string name="crashactivity_008">关闭</string>
-    <string name="crashactivity_009">查看完整堆栈</string>
     <string name="crashactivity_010">正在上传…</string>
     <string name="crashactivity_011">已上传 %1$d 条崩溃记录</string>
     <string name="crashactivity_012">上传失败：%1$s</string>
     <string name="crashactivity_013">已导出到 %1$s</string>
     <string name="crashactivity_014">导出失败</string>
-    <string name="crashactivity_015">%1$s</string>
-    <string name="crashactivity_016">%1$s · %2$s</string>
     <string name="crashactivity_017">位置未知</string>
     <string name="crashactivity_018">完整堆栈</string>
     <string name="crashactivity_019">复制堆栈</string>
