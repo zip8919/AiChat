@@ -383,7 +383,16 @@ final class AttachmentViewer {
                         if (cut) {
                             AcToast.show(activity, Strings.get(R.string.feedbackdetailactivity_025));
                         }
-                        viewer.showDocument(it.name, FileKinds.languageOf(it.name), body);
+                        String fileLang = FileKinds.languageOf(it.name);
+                        if (FileKinds.isRunnable(fileLang)) {
+                            // 脚本文件：直接进运行器，带控制台与报错，功能与聊天页代码块的「运行」一致
+                            activity.startActivity(MainActivity.newJsRunnerIntent(
+                                    activity, body, fileLang));
+                            return;
+                        }
+                        // HTML / SVG 带上可预览标记：查看器默认看源码，右上角切到渲染效果，
+                        // 渲染时也支持 JS 与外部 https 资源（与聊天页预览同一条路径）
+                        viewer.showDocument(it.name, fileLang, body);
                     }
                 });
             }
