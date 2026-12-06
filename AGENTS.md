@@ -66,7 +66,7 @@ Java 源码**单包平铺**，不按功能拆 package。这是既有结构：角
 | **界面与交互** | 主界面、查看器、输入、排队、附件、裁剪、扫描、小工具 | `MainActivity` `ViewerController` `ViewerBg` `ViewerExport` `FullscreenInputActivity` `MessageQueue` `AttachmentText` `AttachmentFiles` `ImageTokens` `CropActivity` `CropView` `FileKinds` `FileIcons` `FileIconBinder` `FileActions` `ScanActivity` `ToolsActivity` `JsRunnerActivity` |
 | **外观与主题** | 显示大小、字号、字体、明暗、4 套内置主题与自定义主题 | `AppearanceManager` `AppearanceStore` `AppearanceState` `ThemeApplier` `ThemeRecolor` `ThemeTokens` `ThemeResolver` `ThemeCssBuilder` `ThemeRepository` `ThemeValidator` `BuiltinThemes` `ThemeText` `ScalePolicy` `FontRepository` `WebViewRefresher` `ThemedActivity` `AcDialog` `AcToast` + 7 个页面 |
 | **配置与模型** | 提供商、模型、提示词预设、连通性测试 | `ConfigManager` `ProviderInfo` `ModelInfo` `Endpoint` `PresetStore` `ProviderTester` `CapabilityProbe` `VisionJudge` `ThinkingLevels` `ReasoningProfiles` `SettingsActivity` `ModelConfigActivity` `ProviderEditActivity` `ModelEditActivity` `PresetManagerActivity` `ModelSpinnerAdapter` `ConfigRowAdapter` |
-| **数据与平台** | 会话落盘、存储治理、上限、日志、崩溃、TLS | `ConversationManager` `ConversationIndex` `Conversation` `Message` `StorageManager` `StorageRefs` `StorageScanner` `StorageReport` `StorageCleaner` `Limits` `SystemInfo` `LogUtil` `CrashCatcher` `TlsCompat` `ConvTime` `TitleGenerator` `HelpText` `ExportHelper` |
+| **数据与平台** | 会话落盘、存储治理、上限、日志、崩溃、TLS | `ConversationManager` `ConversationIndex` `Conversation` `Message` `StorageManager` `StorageRefs` `StorageScanner` `StorageReport` `StorageCleaner` `Limits` `SystemInfo` `LogUtil` `CrashCatcher` `CrashKit` `CrashStore` `CrashApi` `CrashActivity` `TlsCompat` `ConvTime` `TitleGenerator` `HelpText` `ExportHelper` |
 
 三个子系统需要额外说明：
 
@@ -212,6 +212,10 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `Limits` | 运行期上限与配额（volatile 静态字段） | 不持久化，不碰 UI |
 | `SystemInfo` | 系统 / WebView 信息与占位符填充 | 不做 IO，不持有 Context |
 | `CrashCatcher` | 未捕获异常落盘 | 不吞异常，不弹窗 |
+| `CrashKit` | 解析 `crash.log`，抽出异常类型、消息与崩溃位置 | 纯逻辑，不碰 Android API；位置取最深根因里第一个属于本应用的帧 |
+| `CrashStore` | 「上次崩过没」的标记与闪退日志读取 | 标记同步 `commit` 写，进程要死了；日志读取在后台线程 |
+| `CrashApi` | 崩溃记录上报到反馈中心 `/api/crash` | 不在 APK 里放 API key，走公开的按 IP 限流接口 |
+| `CrashActivity` | 闪退记录页：列表、上传、导出 | 只展示与上传，不删本地日志 |
 | `FeedbackFileSource` | 反馈附件的应用内来源：会话 / 文件 / 图片 / 日志 / 主题 / 配置的分类枚举，配置打码副本 | 不碰 UI，不改原文件，不打乱原目录 |
 | `PickPager` | 反馈附件选择页的左右翻页容器：`HorizontalScrollView` 子类，一页一个分类，关闭 fling 后按拖动方向 + 滚动位置取整吸附 | 只管滚动与页码回调，不认识分类内容；`swipeEnabled=false` 时完全不碰触摸事件 |
 | `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
@@ -324,6 +328,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 版本更新与镜像测速 | `UpdateManager` + `UpdateActivity` |
 | 反馈建议的三个入口 | `AboutActivity.showFeedback`（邮件 / Issue / 应用内反馈中心） |
 | 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource` |
+| 闪退记录页的入口 | 两条路：启动时 `MainActivity` 查 `CrashStore.hasPending` 自动跳 `CrashActivity`；用户在「关于 → 闪退记录」手动进。崩溃发生时进程已死，弹不出界面，只能靠下次启动的标记提示用户 |
 | 反馈附件选择页的分类切换 | 六个分类**各有一套** `ListView` / `items` / `adapter` / 加载状态（`Page` 内部类），切分类是 `PickPager` 滑到另一页，**不要改回共用一个列表 + `items.clear()`**：4.4 的 `AbsListView` 在数据清空后、重新布局前仍会按旧行号回调 `getView`，`items.get(position)` 直接抛 `IndexOutOfBoundsException`（表现为点顶部类型就闪退，首次进页面列表是空的所以不崩）。`PickAdapter.getView` 另有一层越界兜底（越界返回占位行）与单行 `bind()` 的 `try/catch` 降级，不要删。翻页与页签高亮统一走 `applyPage(index)`；`ensureLoaded` 按页惰性扫描，`scheduleLoad` 有 140ms 防抖，快速滑过中间页不会连带扫好几个目录 |
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页（`buildConversationHtml(..., readOnly=true)` 生成的只读页面，明暗切换时整块重建，改字号只走 textZoom）；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用。`ConversationReader.create()` 只搭控件、不挂父容器，挂载与 `LayoutParams` 由调用页负责——两边各 `addView` 一次会让同一个 View 有两个父容器，`onCreate` 直接抛 `IllegalStateException`，表现为「点开就闪退」 |
 | 反馈详情里的 `.actheme` | 标题与简介取「附件原文 → 本机同名主题 → 反馈正文里的主题全文 → 正文文字里的名字/作者/说明」，四步都取不到才只显示文件名；预览页接收 `EXTRA_TITLE` / `EXTRA_DESCRIPTION`，进来先看到是哪一套 |
@@ -388,7 +393,7 @@ ci: Release body 直接读 RELEASE_NOTES.md
 
 1. `./gradlew clean assembleDebug` 必须成功，无新增 warning 级别的资源/清单错误。
 2. 改动涉及的功能在真机上手动过一遍，结论写进提交信息。真机确认不是发版的前置条件：修复、功能、版本更新在本地验证通过后直接发正式版；确实需要真机复核的（涉及硬件、系统版本差异、无法在本地复现的场景）在提交里写明待复核点，发版后进行。
-3. 纯逻辑类优先在本地 JVM 桩工程里断言（`.test/`，不入库）：`SseRound`、`ToolExecutor`、`StreamRenderer`、`ChatHistory`、`MarkdownPipeline`、`FileKinds`、`ThemeText`、`TextKit`、`Endpoint`、`MessageSanitizer`、`VisionJudge` 都不依赖 Android 运行时，三个桩（`android.util.Log`、`Context`、`Bitmap`）就能跑。`ChatStreamRunner` 依赖 HTTP，不做单测，靠真机回归。
+3. 纯逻辑类优先在本地 JVM 桩工程里断言（`.test/`，不入库）：`SseRound`、`ToolExecutor`、`StreamRenderer`、`ChatHistory`、`MarkdownPipeline`、`FileKinds`、`ThemeText`、`TextKit`、`Endpoint`、`MessageSanitizer`、`VisionJudge`、`CrashKit` 都不依赖 Android 运行时，三个桩（`android.util.Log`、`Context`、`Bitmap`）就能跑。`ChatStreamRunner` 依赖 HTTP，不做单测，靠真机回归。
 
 新增纯逻辑类时，尽量让它不碰 `Bitmap` / `Context`，这样才留得住可测性。
 
@@ -682,6 +687,13 @@ adb logcat -s "AiChat/*"
 ### 14.2 崩溃
 
 未捕获异常由 `CrashCatcher` 追加到 `Android/data/xyz.zip8919.app.aichat/files/crash.log`（含 `Caused by` 链、机型、系统版本、ABI）。用户不连 adb 也能用文件管理器取出。
+
+闪退记录页（`CrashActivity`）把这件事做完整：
+
+- **什么时候出现**：崩溃时进程已经死了，弹不出任何界面。`CrashCatcher` 只能写一个「崩过」的标记（`CrashStore.markCrash`，同步 `commit`），下次启动时 `MainActivity` 看到这个标记就把用户引到闪退记录页。用户在「关于 → 闪退记录」也能随时手动进。
+- **界面要显示什么**：崩溃位置（`类名.方法(文件:行号)`）是主角，异常类型与时间、机型次之，完整堆栈按需才看。位置由 `CrashKit` 解析：从最深的根因往回找，第一个属于 `xyz.zip8919.app.aichat.` 的帧；整条链都没有应用帧才退回最深层的首帧。
+- **一键上传**：`CrashApi` 打到反馈中心的公开接口 `/api/crash`，不在 APK 里放 API key，靠服务端按 IP 限流。崩溃是机器自动重试的，服务端给它单独的额度桶，不与人写的反馈混算。
+- **导出成文件**：`StorageManager.saveExport` 写到导出目录，再走系统分享，用户自己拿去发。日志文件本身不删，用户回访时还在。
 
 ### 14.3 请求诊断记录
 
