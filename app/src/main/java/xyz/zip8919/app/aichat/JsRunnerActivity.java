@@ -132,7 +132,8 @@ public class JsRunnerActivity extends ThemedActivity {
         statusView = (TextView) findViewById(R.id.js_output_title);
 
         Intent intent = getIntent();
-        String code = intent == null ? null : intent.getStringExtra(EXTRA_CODE);
+        // 大文件走 CodePayload 的临时文件通道；小段代码仍是内联 extra
+        String code = CodePayload.read(intent, EXTRA_CODE);
         String extraLang = intent == null ? null : intent.getStringExtra(EXTRA_LANG);
         if (extraLang != null && !extraLang.isEmpty()) {
             lang = extraLang.toLowerCase(Locale.US);
