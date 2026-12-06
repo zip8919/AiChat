@@ -655,9 +655,11 @@
     <string name="mainactivity_153">这个模型的服务商已不存在，重新选一个模型</string>
     <string name="mainactivity_154">从这里重新开始</string>
     <string name="mainactivity_155">已在最新位置</string>
-    <string name="mainactivity_156">将删除本条之后共 %1$s 条消息（保留本条），确定？</string>
+    <string name="mainactivity_156">将删除本条之后共 %1$s 条消息，本条保留。删除后不能恢复，确定？</string>
     <string name="mainactivity_158">已回到这里</string>
     <string name="mainactivity_159">将前 %1$s 条消息复制到新对话，确定？</string>
+    <!-- 复制分支的确认弹窗：说清原对话不受影响，和「从这里重新开始」分开 -->
+    <string name="mainactivity_160">将前 %1$s 条消息复制到新对话，原对话不变。确定？</string>
     <string name="mainactivity_161">没有可复制的消息</string>
     <string name="mainactivity_162">-副本</string>
     <string name="mainactivity_163">已复制为新对话：%1$s</string>

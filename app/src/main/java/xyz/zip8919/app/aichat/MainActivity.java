@@ -5762,7 +5762,8 @@ public class MainActivity extends ThemedActivity {
                 msg.content == null ? "null" : msg.content.length());
 
         // 「从这里重新开始」与「复制为新对话」字面上都在说「从这条消息分出去」，
-        // 列表项塞不下说明，所以把两者的区别放在弹窗标题下面一行，其余项不加。
+        // 列表项塞不下说明。两者的区别各自放在确认弹窗里（mainactivity_156 / _160），
+        // 不挂在菜单上：菜单里那段正文不属于任何一项，还会把小屏上的前几项挤出去。
         AlertDialog.Builder builder = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.mainactivity_110))
                 .setItems(items, new DialogInterface.OnClickListener() {
@@ -5787,7 +5788,8 @@ public class MainActivity extends ThemedActivity {
                     }
                 })
                 .setNegativeButton(Strings.get(R.string.mainactivity_112), null);
-        builder.setMessage(Strings.get(R.string.mainactivity_185));
+        // 这里不能再 setMessage：本弹窗用 setItems 列出操作项，再挂一段正文会挤在
+        // 列表和「取消」之间，既不属于任何一项，也会把前两项顶出可视区域。
         builder.show();
     }
 
@@ -6468,7 +6470,7 @@ public class MainActivity extends ThemedActivity {
     // 7. 创建分支
     private void branchAt(final int pos) {
         final int n = pos + 1;
-        showConfirmDialog(Strings.get(R.string.mainactivity_159, n), new Runnable() {
+        showConfirmDialog(Strings.get(R.string.mainactivity_160, n), new Runnable() {
             public void run() {
                 // 与新建/切换会话同一套收口：排队消息属于旧会话，在途请求会继续往
                 // messages 里写。不先停掉，分支切过去后收尾逻辑会按旧下标写到新列表。
