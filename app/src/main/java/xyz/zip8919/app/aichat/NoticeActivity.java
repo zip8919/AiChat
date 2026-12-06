@@ -116,7 +116,7 @@ public class NoticeActivity extends ThemedActivity {
                     .setMessage(url)
                     .setPositiveButton(Strings.get(R.string.noticeactivity_008), new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface d, int w) {
-                            if (ClipUtil.copy(NoticeActivity.this, url)) {
+                            if (ClipUtil.copyGuarded(NoticeActivity.this, url)) {
                                 AcToast.show(NoticeActivity.this, Strings.get(R.string.noticeactivity_010));
                             }
                         }
