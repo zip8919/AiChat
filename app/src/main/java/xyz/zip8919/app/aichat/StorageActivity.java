@@ -625,6 +625,7 @@ public class StorageActivity extends ThemedActivity {
     }
 
     private void copy(String text) {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("path", text));
