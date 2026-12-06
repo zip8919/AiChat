@@ -296,8 +296,7 @@ public class AboutActivity extends ThemedActivity {
         FileActions.share(this, new File(path));
     }
 
-    private void shareMail() {
-        Intent send = new Intent(Intent.ACTION_SEND);
+    private void shareMail() {        Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_EMAIL, new String[]{DEV_EMAIL});
         send.putExtra(Intent.EXTRA_SUBJECT, Strings.get(R.string.aboutactivity_014));
@@ -334,6 +333,7 @@ public class AboutActivity extends ThemedActivity {
     }
 
     private void copyText(String text) {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return;
         cm.setPrimaryClip(ClipData.newPlainText("aichat", text));
