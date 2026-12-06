@@ -758,6 +758,9 @@ public class ToolsActivity extends ThemedActivity {
     }
 
     private void pasteIntoInput() {
+        // 权限被拒时 getPrimaryClip 返回 null，表现与「剪贴板为空」完全一样，
+        // 不先查 appop 用户只会看到「剪贴板为空」，不知道该去哪开权限。
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null) {
             AcToast.show(this, Strings.get(R.string.toolsactivity_050));
@@ -807,6 +810,7 @@ public class ToolsActivity extends ThemedActivity {
     }
 
     private void copyToClipboard(String text) {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("aichat", text));
