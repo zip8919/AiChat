@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -51,6 +52,12 @@ final class ViewerController {
 
     /** 点击到查看器执行之间超过这么久，就当作页面没有接管等待反馈（见 {@link #pageBusy}）。 */
     private static final long PAGE_BUSY_WINDOW_MS = 1500;
+
+    /**
+     * 打开提示的兜底时长。页面出画正常时 {@code onPageFinished} 早就把它收掉了，
+     * 这个值只对「页面没出来 / 回调没来」生效；给到 8 秒是为了不误伤大文件与慢机。
+     */
+    private static final long LOADING_WATCHDOG_MS = 8000;
 
     private final Activity activity;
 
@@ -116,6 +123,23 @@ final class ViewerController {
      * 这里只用来判断第一张能否复用那段等待：点击到 Java 真正执行通常只差几毫秒。
      */
     private long imageTapAt, tableTapAt;
+    /**
+     * 这一轮加载「开始构建页面」的时刻。重载（旋转、切换预览）时 {@code onPageFinished}
+     * 只认晚于它的回调，而这个时间戳同时是 {@link #armLoadingWatchdog} 的起点。
+     */
+    /** 加载兜底：页面迟迟不出画就把转圈收掉，免得一直转下去。 */
+    private final Runnable imageWatchdog = new Runnable() {
+        public void run() { endLoading(imageLoading); }
+    };
+    private final Runnable tableWatchdog = new Runnable() {
+        public void run() { endLoading(tableLoading); }
+    };
+    private final Runnable codeWatchdog = new Runnable() {
+        public void run() { endLoading(codeLoading); }
+    };
+    private final Runnable docWatchdog = new Runnable() {
+        public void run() { endLoading(docLoading); }
+    };
     /** 发起点击的页面，对话框关闭时通知它收起「打开中」状态；不是从页面点进来的为 null。 */
     private WebView imagePage, tablePage;
 
@@ -267,6 +291,8 @@ final class ViewerController {
                 if (imageDialog != null) imageDialog.dismiss();
             }
         });
+        // 转圈兜底：图片没解码出来、页面也没能出画时，到点把转圈收掉（见 armLoadingWatchdog）
+        armLoadingWatchdog(imageLoading, imageWatchdog);
 
         final AlertDialog dlg = AcDialog.builder(activity)
                 .setView(view)
@@ -363,7 +389,7 @@ final class ViewerController {
                 if (imageWebView != null) imageWebView.setBackgroundColor(want);
             }
         }
-        imageLoadAt = markLoadStart();
+        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
         imageShownOnce = true;
         imageCounter.setText((imageIndex + 1) + "/" + imageList.size());
         imagePrev.setEnabled(imageIndex > 0);
@@ -431,7 +457,7 @@ final class ViewerController {
                     "</body></html>";
         }
 
-        imageLoadAt = markLoadStart();
+        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
         imageWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -652,6 +678,8 @@ final class ViewerController {
         }
         tableTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
         tableDialog.show();
+        // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
+        armLoadingWatchdog(tableLoading, tableWatchdog);
         tablePage = page;
         // 点击提交后、加载开始前：提示与遮罩先铺好，用户立刻看到「正在打开表格」
         // 表格与代码铺满整屏，遮罩用页面底色，只在中部浮出转圈与说明
@@ -721,7 +749,7 @@ final class ViewerController {
                 rotateJs +
                 "</body></html>";
 
-        tableLoadAt = markLoadStart();
+        tableLoadAt = markLoadBegin(tableLoading, tableWatchdog);
         tableWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -825,6 +853,8 @@ final class ViewerController {
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
         if (activity.isFinishing()) return;
         codeDialog.show();
+        // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
+        armLoadingWatchdog(codeLoading, codeWatchdog);
         showOpening(codeLoading, R.string.viewercontroller_016,
                 themeBackdrop(0xFF000000), spinnerColor(0xFFFFFFFF));
         PressFeedback.postNextFrame(new Runnable() {
@@ -866,7 +896,7 @@ final class ViewerController {
                     sideways ? boxH : 0);
         }
 
-        codeLoadAt = markLoadStart();
+        codeLoadAt = markLoadBegin(codeLoading, codeWatchdog);
         codeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -1134,6 +1164,8 @@ final class ViewerController {
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
         if (activity.isFinishing()) return;
         docDialog.show();
+        // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
+        armLoadingWatchdog(docLoading, docWatchdog);
         // 附件正文要先在后台跑高亮 / Markdown，构建期间整页是空的：
         // 提示必须在点击那一刻就出现，否则用户会以为「查看文件」没反应。
         if (showHint) showOpening(docLoading, R.string.viewercontroller_017,
@@ -1190,7 +1222,7 @@ final class ViewerController {
                         if (seq != docLoadSeq) return;
                         if (activity.isFinishing() || activity.isDestroyed()) return;
                         if (docWebView == null) return;
-                        docLoadAt = markLoadStart();
+                        docLoadAt = markLoadBegin(docLoading, docWatchdog);
                         docWebView.loadDataWithBaseURL(null, out, "text/html", "UTF-8", null);
                     }
                 });
@@ -1343,6 +1375,36 @@ final class ViewerController {
     }
 
     /**
+     * 装载「出不来也要收」的兜底。
+     *
+     * <p>页面出画靠 {@code onPageFinished}。转圈一直不停，只有两种可能：页面根本没画出来，
+     * 或者页面画出来了但 {@code onPageFinished} 没来。两种情况下用户看到的都是「点了
+     * 一直在转」，所以这里不去分辨，到点先把转圈收掉，页面本身照常留在对话框里。
+     *
+     * <p>计时放在当前线程的 Looper 上：发起加载的要么是主线程，要么是 {@link #loadAfterLayout}
+     * 的布局回调，两者都有 Looper。
+     */
+    private void armLoadingWatchdog(final View tv, final Runnable token) {
+        Handler h = new Handler();
+        h.removeCallbacks(token);
+        h.postDelayed(token, LOADING_WATCHDOG_MS);
+    }
+
+    /** 这一轮开始构建页面：记下时刻，让完成回调只认晚于它的那一次，并重新计时兜底。 */
+    private long markLoadBegin(View tv, Runnable token) {
+        long now = System.currentTimeMillis();
+        armLoadingWatchdog(tv, token);
+        return now;
+    }
+
+    /** 收起某一处转圈（兜底或正常结束都走这里）。 */
+    private void endLoading(View tv) {
+        if (tv == null) return;
+        if (tv.getVisibility() != View.VISIBLE) return;
+        hideLoading(tv, 0L);
+    }
+
+    /**
      * 页面上是否已经接管了这次点击的等待反馈。
      *
      * <p>聊天页 / 只读页在点击图片、表格的那一刻就把被点元素换成转圈，并把这一页其余
@@ -1376,11 +1438,6 @@ final class ViewerController {
         void onAt(long at);
     }
 
-    /** 记录这一次加载的起点，并抬起提示。 */
-    private long markLoadStart() {
-        return System.currentTimeMillis();
-    }
-
     /**
      * 淡出后置 GONE；同一预览里再次旋转 / 切换时若又需要提示，{@link #pulseLoading} 会恢复。
      *
@@ -1407,9 +1464,20 @@ final class ViewerController {
         wv.getSettings().setLoadWithOverviewMode(true);
         wv.getSettings().setSupportZoom(true);
         wv.setBackgroundColor(background);
+        // 页面来自 loadDataWithBaseURL(null, …)，默认会被当成本地页面：
+        // 附件里的 HTML 自己引的 https 样式和图片会被拦掉，预览只剩一块白。
+        wv.getSettings().setAllowFileAccess(false);
+        wv.getSettings().setAllowFileAccessFromFileURLs(false);
+        wv.getSettings().setAllowUniversalAccessFromFileURLs(false);
         wv.setWebViewClient(new WebViewClient() {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                // 页面里点链接不动这一页；表单提交同样拦掉（GET 表单会直接替换掉整个文档）
                 return true;
+            }
+
+            public void onReceivedHttpAuthRequest(WebView view,
+                    android.webkit.HttpAuthHandler handler, String host, String realm) {
+                if (handler != null) handler.cancel();
             }
         });
     }
