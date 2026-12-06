@@ -368,7 +368,13 @@ final class ConversationReader {
         v.setFocusable(false);
         v.setFocusableInTouchMode(false);
 
-        // 注意：这里绝不 registerJavascriptInterface。
+        // 白名单桥：只认 view(动作, 载荷)，页面拿不到其它入口（见 ReadonlyBridge）。
+        // 名称被 {@link RendererAssets#READONLY_JS} 的 toView() 引用，改名要同步。
+        try {
+            v.addJavascriptInterface(new ReadonlyBridge(), "AcReadonly");
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "addJavascriptInterface failed: %s", t.getMessage());
+        }
         v.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -458,8 +464,14 @@ final class ConversationReader {
         }
         int cut = payload.indexOf(':');
         if (cut <= 0) return;
-        String kind = payload.substring(0, cut);
-        String data = payload.substring(cut + 1);
+        dispatch(payload.substring(0, cut), payload.substring(cut + 1));
+    }
+
+    /**
+     * 按 {@code 动作:载荷} 分派。地址通道与 JS 桥通道最后都落到这里，
+     * 两条路的行为必须一致，改一处即改两处。
+     */
+    private void dispatch(String kind, String data) {
         try {
             if ("url".equals(kind)) {
                 // 正文里的链接：与聊天页同一个出口，交给系统浏览器。
@@ -499,9 +511,8 @@ final class ConversationReader {
     /**
      * 点击时间。
      *
-     * <p>只读页拿不到 {@code evaluateJavascript} 的返回值，也不需要：{@code aichat-view:}
-     * 地址是页面在点击处理函数里同步跳出来的，{@code shouldOverrideUrlLoading} 紧接着执行，
-     * 与真正按下的时刻只差几毫秒。直接用「现在」，查看器按「刚点过」处理，与聊天页一致。
+     * <p>点击时间直接用「现在」：桥与 {@code aichat-view:} 地址都是页面在点击处理函数里
+     * 同步交出来的，与真正按下的时刻只差几毫秒。查看器按「刚点过」处理，与聊天页一致。
      */
     private long tapAt() {
         return System.currentTimeMillis();
@@ -511,6 +522,30 @@ final class ConversationReader {
     private ViewerController viewer() {
         if (viewer == null) viewer = new ViewerController(activity);
         return viewer;
+    }
+
+    /**
+     * 只读页回到原生侧的唯一通道。
+     *
+     * <p>早先走的是 {@code window.location.href='aichat-view:…'} 交给
+     * {@code shouldOverrideUrlLoading}，在那台词典笔的 WebView 上根本不触发：
+     * 图片、表格、代码点击全靠这条地址，结果是「只读页点了没反应」。只读页原本
+     * 不挂 JS 桥是为了让页面碰不到 Java，现在改成白名单桥——只在
+     * {@link #handleViewerUrl} 的四类动作里挑，页面拿不到别的入口。
+     *
+     * <p>四类动作都与聊天页同一个实现（{@link ViewerController} / {@link ExportHelper}），
+     * 只是调用方不同，语义上仍然改不动会话数据。
+     */
+    private final class ReadonlyBridge {
+        @android.webkit.JavascriptInterface
+        public void view(final String viewKind, final String data) {
+            if (viewKind == null || data == null) return;
+            ui.post(new Runnable() {
+                public void run() {
+                    dispatch(viewKind, data);
+                }
+            });
+        }
     }
 
     /** 拆掉当前正文 WebView：先停止加载再摘父、destroy，一步都不能省。 */
