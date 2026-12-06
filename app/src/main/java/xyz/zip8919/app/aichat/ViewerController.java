@@ -1274,11 +1274,9 @@ final class ViewerController {
         if (loading == null) return;
         android.widget.ProgressBar pb = (android.widget.ProgressBar)
                 loading.findViewById(R.id.viewer_loading_spin);
-        if (pb != null && android.os.Build.VERSION.SDK_INT >= 16) {
-            android.content.res.ColorStateList cs =
-                    android.content.res.ColorStateList.valueOf(color);
-            pb.setIndeterminateTintList(cs);
-        }
+        // setIndeterminateTintList 是 API 21+；API 19 上直接调会抛 NoSuchMethodError，
+        // 版本判断必须跟着方法走而不是跟着「有没有这个控件」走。
+        ThemeApplier.tintIndeterminate(pb, color);
     }
 
     /** 提示条里的说明：每种查看器说清「正在打开什么」，比统一一句更容易对上刚才点的按钮。 */
@@ -1324,7 +1322,10 @@ final class ViewerController {
     private void bindLoadingDismiss(final WebView wv, final View tv, final LoadClock clock,
                                     final Runnable done) {
         if (wv == null) return;
-        final WebViewClient plain = wv.getWebViewClient();
+        // 不要用 wv.getWebViewClient() 取「原客户端」再代为回调：那是 API 26 才有的方法，
+        // API 19 上调用会抛 NoSuchMethodError，点开任何带 loading 的预览都直接闪退。
+        // 而且这里也不需要它——configureWebView 装的客户端只覆写了 shouldOverrideUrlLoading，
+        // onPageFinished 是空实现，委托出去等于什么都不做。
         wv.setWebViewClient(new WebViewClient() {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return true;
@@ -1337,8 +1338,6 @@ final class ViewerController {
                 if (done != null && (startedAt <= 0 || System.currentTimeMillis() >= startedAt)) {
                     done.run();
                 }
-                // 配置阶段的客户端（禁跳转）由这里代为执行，别让后绑的把它顶掉
-                if (plain != null) plain.onPageFinished(view, url);
             }
         });
     }
