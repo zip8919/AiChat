@@ -180,9 +180,9 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `CodeHighlighter` | 语言 token 规则与高亮 | 不做语法分析，只做词法匹配 |
 | `TextKit` / `Html` | 流式纯文本、标题截断、HTML 转义 | 无状态纯函数 |
 | `MarkdownPage` / `SourcePage` | `.md` 预览页 / 源码页的 HTML 壳 | 不做源码高亮（那是 `CodeHighlighter`） |
-| `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看；四类查看器共用的「打开中」提示条（点击那一刻出现，页面出画后淡出） | 不持有会话状态；页面已经换成转圈的不再重复提示（`pageBusy`），出画后负责通知页面收起（`__acOpenDone`） |
+| `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看；四类查看器共用的「打开中」提示条（点击那一刻出现，页面出画后淡出，`LOADING_WATCHDOG_MS` 到点兜底收起） | 不持有会话状态；页面已经换成转圈的不再重复提示（`pageBusy`），出画后负责通知页面收起（`__acOpenDone`） |
 | `PressFeedback` | 点击入口的即时反馈：按下态、隔一帧再跳转 | 不持有 Activity；只记最近一个被点控件 |
-| `ConversationReader` | 只查看模式下把一条会话按聊天页那套排版渲染出来（`MessageHtmlRenderer` + `buildPage(..., readOnly=true)`，markdown / 代码高亮 / 公式 / 表格 / 来源齐全）；可点的东西与聊天页同一套：公式 / 表格 / 图片点开放大、链接交系统浏览器、代码块可复制可保存、思考块与工具卡片与来源可折叠 | 不改会话；页面<b>绝不注册 JavascriptInterface</b>，点击走 `aichat-view:` 自定义地址经 `shouldOverrideUrlLoading` 回宿主再转 `ViewerController` / `ExportHelper`；该 scheme 的解析与 `RendererAssets.READONLY_JS` 的 `toView()` 是一对，改一边必须改另一边；<b>公式不要单独弹源码框</b>——与聊天页一致走图片查看器，源码入口由 `ViewerController` 按图片项上的 `math` 标记给，只读页只负责把 `math` 标对（`img.math-inline` 或父层 `.math-block`）；`STATIC_JS` 只清空「会改数据」的桥函数，`showTableViewer` / `showImageViewer` 必须保留（静态排版要用），`toggleThinking` / `toggleTool` / `toggleSources` 也不能清（折叠要用）；聊天页脚本建好的 `.copy-btn` / `.save-btn` 在只读页里是死的（onclick 调 `window.Android`），由 `READONLY_JS.addCopy` 接管 onclick，不能因为按钮已存在就跳过；WebView 只能挂进自己的 `bodyHolder`（重复挂载会抛 `IllegalStateException`，表现为点开就闪退）；公式引擎不可用时退化成源码文本 |
+| `ConversationReader` | 只查看模式下把一条会话按聊天页那套排版渲染出来（`MessageHtmlRenderer` + `buildPage(..., readOnly=true)`，markdown / 代码高亮 / 公式 / 表格 / 来源齐全）；可点的东西与聊天页同一套：公式 / 表格 / 图片点开放大、链接交系统浏览器、代码块可复制可保存、思考块与工具卡片与来源可折叠 | 不改会话；点击首选白名单 JS 桥 `AcReadonly.view(动作, 载荷)`（`ConversationReader.ReadonlyBridge`，只认 `url:` / `table:` / `image:` / `save:` 四类），`aichat-view:` 自定义地址经 `shouldOverrideUrlLoading` 只作兜底——那台词典笔的 WebView 不触发 `shouldOverrideUrlLoading`，纯靠地址时只读页点了没反应；两条通道最后都进 `ConversationReader.dispatch`，`READONLY_JS` 的 `toView()` 负责先解码再交桥，改一边必须改另一边；<b>公式不要单独弹源码框</b>——与聊天页一致走图片查看器，源码入口由 `ViewerController` 按图片项上的 `math` 标记给，只读页只负责把 `math` 标对（`img.math-inline` 或父层 `.math-block`）；`STATIC_JS` 只清空「会改数据」的桥函数，`showTableViewer` / `showImageViewer` 必须保留（静态排版要用），`toggleThinking` / `toggleTool` / `toggleSources` 也不能清（折叠要用）；聊天页脚本建好的 `.copy-btn` / `.save-btn` 在只读页里是死的（onclick 调 `window.Android`），由 `READONLY_JS.addCopy` 接管 onclick，不能因为按钮已存在就跳过；WebView 只能挂进自己的 `bodyHolder`（重复挂载会抛 `IllegalStateException`，表现为点开就闪退）；公式引擎不可用时退化成源码文本 |
 | `ViewerBg` / `ViewerExport` | 查看器背景设置 / 导出 PNG·JPEG | 不做解码决策 |
 | `FullscreenInputActivity` | 全屏输入编辑，完成后回填主输入框 | 不做草稿持久化（主输入框是唯一数据源） |
 | `MessageQueue` | 排队发送（每条带原话与附件快照） | 不知道消息内容怎么发 |
@@ -220,7 +220,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `CrashActivity` | 闪退记录页：列表、上传、导出 | 只展示与上传，不删本地日志 |
 | `FeedbackFileSource` | 反馈附件的应用内来源：会话 / 文件 / 图片 / 日志 / 主题 / 配置的分类枚举，配置打码副本 | 不碰 UI，不改原文件，不打乱原目录 |
 | `PickPager` | 反馈附件选择页的左右翻页容器：`HorizontalScrollView` 子类，一页一个分类，关闭 fling 后按拖动方向 + 滚动位置取整吸附 | 只管滚动与页码回调，不认识分类内容；`swipeEnabled=false` 时完全不碰触摸事件 |
-| `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
+| `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`（HTML / SVG 可切渲染预览，`.js` 直接进运行器）、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
 | `TlsCompat` | 老设备 TLS 兼容 | 不改变证书校验策略（风险见 §13） |
 
 ## 7. 配置约定
