@@ -283,13 +283,14 @@ public class ThemeEditActivity extends ThemedActivity {
     }
 
     private void pasteFromClipboard() {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm == null || cm.getPrimaryClip() == null
-                || cm.getPrimaryClip().getItemCount() == 0) {
+        ClipData clip = cm == null ? null : cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) {
             toast(Strings.get(R.string.themeeditactivity_026));
             return;
         }
-        CharSequence cs = cm.getPrimaryClip().getItemAt(0).getText();
+        CharSequence cs = clip.getItemAt(0).getText();
         if (cs == null) { toast(Strings.get(R.string.themeeditactivity_027)); return; }
         // 保留原始文本：解析失败时「作为 CSS 填入」应回填用户真正粘贴的内容。
         // 围栏/解释文字/注释等的统一清洗交给 ThemeValidator → ThemeText.clean()。
@@ -483,6 +484,7 @@ public class ThemeEditActivity extends ThemedActivity {
     }
 
     private void copyToClipboard(String text) {
+        if (!ClipPermission.ensureOrGuide(this)) return;
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("actheme-prompt", text));
