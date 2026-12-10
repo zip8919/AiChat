@@ -34,6 +34,8 @@ final class ProviderTester {
     static final int FAIL = 1;
 
     private static final int TIMEOUT_MS = 15000;
+    /** 等响应体的上限：要容纳思考型模型的首字节延迟（见 {@link #request}）。 */
+    private static final int READ_TIMEOUT_MS = 120000;
     private static final int MAX_BODY = 256 * 1024;
 
     /** 一次检测的结果。{@code message} 永远是给人看的一句话，UI 直接显示。 */
@@ -240,7 +242,10 @@ final class ProviderTester {
             }
             conn.setRequestMethod(method);
             conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
+            // 读超时单独放宽：思考型模型的首字节往往要 30~60 秒，15 秒读超时会让
+            // 「连通性测试」在聊天正常时也报失败，用户就会把本来能用的模型换掉。
+            // 连接阶段仍按 TIMEOUT_MS 卡死，不受影响。
+            conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("Accept-Encoding", "identity");
             if (apiKey != null && apiKey.trim().length() > 0) {
