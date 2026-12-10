@@ -145,6 +145,12 @@ final class StreamRenderer {
     /** 最近一次投递出去的正文片段；收尾时要把它交给渐显放完，而不是直接甩出去。 */
     private String lastTailHtml = "";
 
+    /**
+     * 成功下发到页面的帧数。收尾时和「实际到达的正文长度」一起判断：
+     * 有正文、却一帧都没落地，说明断在渲染或页面层（见 {@link StreamTrace}）。
+     */
+    private int landedFrames;
+
     StreamRenderer(Ui ui, int aiIndex, int generation, boolean realtime) {
         this.ui = ui;
         this.aiIndex = aiIndex;
@@ -156,6 +162,11 @@ final class StreamRenderer {
     /** 帧速率统计，请求结束时写一行日志，便于对着「越写越慢」的反馈查是哪一段开始掉速。 */
     String frameSummary() {
         return guard.summary();
+    }
+
+    /** 成功交给页面的正文帧数（含 flushAndWait 的那一帧）。 */
+    int landedFrames() {
+        return landedFrames;
     }
 
     /**
@@ -234,6 +245,7 @@ final class StreamRenderer {
                             // 气泡整段重画，这里甩出去只会多闪一下
                             if (tailHtml != null) {
                                 lastTailHtml = tailHtml;
+                                landedFrames++;
                                 ui.renderTailHtml(base, tailHtml);
                             }
                         } catch (Throwable t) {
@@ -346,6 +358,7 @@ final class StreamRenderer {
                             ui.evalJsHtml("streamBase", baseHtml, aiIndex);
                             ui.noteBaseRendered(baseNow, baseHtml, ui.currentSeq());
                         }
+                        landedFrames++;
                         ui.renderTailHtml(baseNow, tailHtml);
                         guard.landed(System.currentTimeMillis(), queuedRef[0]);
                     }
@@ -383,6 +396,7 @@ final class StreamRenderer {
                     if (ui.currentSeq() != mySeq) return;
                     if (!ui.isCurrent(generation)) return;
                     ui.setContent(aiIndex, baseNow + roundNow);
+                    landedFrames++;
                     ui.renderTailText(baseNow, tailPlain);
                     guard.landed(System.currentTimeMillis(), 0);
                 }
@@ -415,6 +429,7 @@ final class StreamRenderer {
                             ui.evalJsHtml("streamBase", baseHtml, aiIndex);
                             ui.noteBaseRendered(baseNow, baseHtml, ui.currentSeq());
                         }
+                        landedFrames++;
                         ui.renderTailText(baseNow, tailPlain);
                         guard.landed(System.currentTimeMillis(), queuedRef[0]);
                     }
