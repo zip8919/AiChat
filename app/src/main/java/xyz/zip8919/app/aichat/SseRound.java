@@ -328,6 +328,21 @@ final class SseRound {
 
         /** 读流结束。[DONE] 与 EOF 分开标记。 */
         void onEnd(long now, int chunks, boolean doneMark);
+
+        /**
+         * 这一轮的接收结果报告口（见 {@link #traceShape}）。默认返回 null，表示不记录。
+         *
+         * <p>用带默认实现的方法而不是新增抽象方法，是为了让只关心进度的调用方
+         * （离线校验里的假实现）不必跟着补方法。
+         */
+        default Shape shape() {
+            return null;
+        }
+    }
+
+    /** 一轮接收结果的记录口（只有 {@link StreamTrace#mark} 一个动作）。 */
+    interface Shape {
+        void mark(String key, Object value);
     }
 
     private SseRound() {
@@ -379,7 +394,26 @@ final class SseRound {
         // ToolExecutor.parseArgs 解析失败会静默返回空对象照常执行，等于把半截参数
         // 当完整参数跑工具。落库/执行前统一校验，不完整整轮按错误走错误卡片链路。
         if (r.error == null && r.toolCalls.length() > 0) validateToolArguments(r);
+        traceShape(trace == null ? null : trace.shape(), r);
         return r;
+    }
+
+    /**
+     * 把「这一轮到底收到了什么」报给调用方。
+     *
+     * <p>只报数字：分片数、正文长度、思考长度、工具调用数、错误与空回复标记。
+     * 这组数字就是「气泡空白」问题的分水岭——正文长度大于 0 而屏幕上没有，
+     * 问题在渲染，不在协议。
+     */
+    private static void traceShape(Shape shape, Result r) {
+        if (shape == null) return;
+        shape.mark("round-shape", "chunks=" + r.chunks
+                + " content=" + r.content.length()
+                + " display=" + r.display.length()
+                + " thinking=" + r.reasoning.length()
+                + " tools=" + r.toolCalls.length()
+                + " empty=" + r.emptyReply
+                + " err=" + (r.error == null ? "-" : "y"));
     }
 
     /**
