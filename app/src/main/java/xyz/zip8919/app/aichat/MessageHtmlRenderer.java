@@ -645,6 +645,17 @@ public class MessageHtmlRenderer {
             sb.append(extra);
         }
         String s = sb.toString();
+        if (s.length() == 0) {
+            // 详情也可能只有一句人话，没有任何标签（手动中断、回复没上屏这类）。
+            // 以前一律换成「请求未完成」，用户点开也看不到到底发生了什么。
+            for (int i = 0; i < lines.length; i++) {
+                String l = lines[i].trim();
+                if (l.length() > 0) {
+                    s = l;
+                    break;
+                }
+            }
+        }
         if (s.length() > 120) s = s.substring(0, 120) + "…";
         return s.length() == 0 ? Strings.get(R.string.messagehtmlrenderer_024) : s;
     }
