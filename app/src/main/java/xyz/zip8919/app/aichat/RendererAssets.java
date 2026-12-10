@@ -1303,6 +1303,13 @@ final class RendererAssets {
             "var topY=maxY-ch+200;" +
             "if(topY<maxY)topY=maxY;" +
             "var st=window.__posTop();" +
+            // 位置已经不是自己上次写下的落点，而且更靠上：只能是用户在往回翻。
+            // 此时他的 scroll 事件可能还没派发（同一帧里我们先到了），等事件
+            // 就来不及了——那一下已经把他拽回底部。这里提前认下来并让位。
+            // 内容变短被夹取时位置同样会更靠上，所以带上和事件判定一样的排除条件。
+            "if(!force&&window.__pgTop>=0&&st<window.__pgTop-0.5&&" +
+            "!(window.__lastSh>0&&maxY<window.__lastSh-4)){" +
+            "window.__follow=false;window.__pgTop=-1;return;}" +
             // 已经贴底、目标也没变：不写 scrollTo。同一次任务里值没变时写一次
             // 也会触发排版；而且每次写都产生 scroll 事件，白白多一轮判定。
             "if(window.__smLastTop===topY&&st>=maxY-ch-60)return;" +
