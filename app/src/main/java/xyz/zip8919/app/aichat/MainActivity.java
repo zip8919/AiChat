@@ -6350,7 +6350,9 @@ public class MainActivity extends ThemedActivity {
                 // 渲染起点跟着前移，否则上滑加载会按旧下标取到错位的消息
                 if (pos < renderedFrom) renderedFrom--;
                 removeDomFrom(pos);
-                // Reindex DOM: update data-idx of remaining messages after pos
+                // 剩下的气泡整体前移一位。消息菜单、附件卡片、长按都在点的当下按
+                // data-idx 现取（见 RendererAssets 的 __msgIdxOf），改完属性即生效，
+                // 不需要再回头改写哪个按钮的内联 onclick。
                 webViewEvalJs("reindexFrom(" + pos + ")");
                 conversationManager.saveCurrentConversation();
                 AcToast.show(MainActivity.this, Strings.get(R.string.mainactivity_139));
