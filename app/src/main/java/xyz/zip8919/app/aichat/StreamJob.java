@@ -120,6 +120,15 @@ final class StreamJob {
      */
     final RequestDiag.Recorder diag;
 
+    /**
+     * 这次回复的轨迹（见 {@link StreamTrace}）。
+     *
+     * <p>由宿主建好传进来，而不是请求线程自己 new：宿主要在收尾时用同一份轨迹
+     * 判断「内容到达了却没有上屏」，并在这种情况下给出可见的结果。
+     * 为空时请求线程自己造一份，只用于日志。
+     */
+    final StreamTrace traceLog;
+
     StreamJob(Builder b) {
         this.provider = b.provider;
         this.modelName = b.modelName;
@@ -152,6 +161,7 @@ final class StreamJob {
         this.retryPolicy = b.retryPolicy == null
                 ? new RetryPolicy(false, 0, 2000L, true, 30000L) : b.retryPolicy;
         this.diag = b.diag;
+        this.traceLog = b.traceLog == null ? new StreamTrace() : b.traceLog;
     }
 
     /** 续跑时沿用原来的消息与轮次，否则从头开始。 */
@@ -202,6 +212,7 @@ final class StreamJob {
         Continue cont;
         RetryPolicy retryPolicy;
         RequestDiag.Recorder diag;
+        StreamTrace traceLog;
 
         Builder provider(ProviderInfo v) { provider = v; return this; }
         Builder modelName(String v) { modelName = v; return this; }
@@ -234,6 +245,7 @@ final class StreamJob {
         Builder cont(Continue v) { cont = v; return this; }
         Builder retryPolicy(RetryPolicy v) { retryPolicy = v; return this; }
         Builder diag(RequestDiag.Recorder v) { diag = v; return this; }
+        Builder traceLog(StreamTrace v) { traceLog = v; return this; }
 
         StreamJob build() {
             return new StreamJob(this);
