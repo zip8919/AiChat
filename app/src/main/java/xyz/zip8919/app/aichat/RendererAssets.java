@@ -1489,22 +1489,34 @@ final class RendererAssets {
             // markdown 会被打回纯文本，看起来像「又变回没渲染的样子」。
             // 把 tail 里的临时卡片容器并进 base：base 里已有的按 key 跳过，
             // 既不丢卡片，也不会「base 一份、tail 一份」地重复。
-            "window.__absorbLive=function(t,b){" +
+            "window.__absorbLive=function(t,b,keepPending){" +
             "var live=t.querySelector?t.querySelector('.tool-live'):null;" +
             "if(!live)return;" +
             // 每次都重新取：上面每搬一张卡片，b 的子树都在变
             "var have=b.getElementsByClassName('tool-card');" +
+            // 正在调用的占位卡片（无 key）不能跟着一起清：整段重建 base 只动 base 层，
+            // 占位卡在 tail 上，此时结果卡片还没进 base，删掉就没有任何东西能补回来。
+            // 一轮对话的第一张卡片必然中招——那一刻 baseShown 还是空的，
+            // renderTraceAsync 判成「整段重建」，而重建的渲染比 onToolLive 慢，
+            // 卡片刚挂上就被这里抹掉；后续轮次 baseShown 已推进，走增量追加，
+            // 不再经过这里，所以只有第一张卡「正在调用」时不显示。
+            "var keep=[];" +
             "while(live.firstChild){" +
             "var card=live.firstChild;" +
             "var key=card.getAttribute?card.getAttribute('data-tool-key'):null;" +
             // 占位卡片（正在调用，无 key）不搬：结果卡片已在 base 里，
-            // 搬过去就是两份；调用被中止时更不能把「正在调用」留在历史里
-            "if(!key){live.removeChild(card);continue;}" +
+            // 搬过去就是两份；调用被中止时更不能把「正在调用」留在历史里。
+            // keepPending 时先留在容器里，等 onToolLive("") 自己摘。
+            "if(!key){live.removeChild(card);if(keepPending)keep.push(card);continue;}" +
             "var dup=false;" +
             "for(var hi=0;hi<have.length;hi++){" +
             "if(have[hi].getAttribute('data-tool-key')===key){dup=true;break;}}" +
             "if(dup){live.removeChild(card);continue;}" +
             "b.appendChild(card);}" +
+            // 还有在执行的占位卡：容器与卡片一起留在 tail，删了容器等于删卡片
+            "if(keep.length){" +
+            "for(var ki=0;ki<keep.length;ki++)live.appendChild(keep[ki]);" +
+            "return;}" +
             "if(live.parentNode)live.parentNode.removeChild(live);};" +
             "window.streamBase=function(html,idx,note){" +
             // 指定了目标气泡就按 data-idx 精确取，见 __msgAi
@@ -1534,7 +1546,8 @@ final class RendererAssets {
             // 本轮正文不会因为 base 重建而消失；轮次收尾由 streamCommitTail 整棵搬移。
             // 若这里再搬一份纯文本，屏幕上就是「base 一份 + tail 一份」——正是
             // 生成过程中同一段正文/思考重复出现、定稿后又消失的那个现象。
-            "window.__absorbLive(t,b);" +
+            // 整段重建只动 base 层，tail 上「正在调用」的占位卡必须留着（见 __absorbLive）
+            "window.__absorbLive(t,b,1);" +
             "applyToolStates(b);addCopyBtns(b);clearStatus();" +
             // 落地回执，语义与 streamAppendBase 相同（见 __landNote）
             "if(note)window.__landNote(note[0],note[1],idx);return 1;};" +
