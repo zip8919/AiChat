@@ -1188,14 +1188,14 @@ final class RendererAssets {
             "msgs.insertBefore(frag,msgs.firstChild);" +
             "var after=doc.scrollHeight||document.body.scrollHeight;" +
             "var delta=after-before;" +
-            // 这是程序性补偿，要打上「程序滚动」时间戳，否则紧接着的 scroll 事件
-            // 会被当成用户操作，把跟随状态改掉
-            "if(delta>0){window.__progRoll=Date.now()+400;" +
-            "window.scrollTo(0,(window.pageYOffset||doc.scrollTop||0)+delta);}" +
+            // 这是程序性补偿：落下后把落点记进 __pgTop，紧接着的 scroll 事件按值
+            // 比对就知道是自己滚的，不会把跟随状态改掉（判定见下方「跟随状态」）
+            "if(delta>0){window.scrollTo(0,(window.pageYOffset||doc.scrollTop||0)+delta);" +
+            "window.__pgTop=window.__posTop();window.__lastSt=window.__pgTop;}" +
             "addCopyBtns();applyToolStates(document);" +
             "window.__loadingOlder=false;setOlderHint(remaining);};" +
             "var __olderTicking=false;" +
-            "window.__lastSt=null;window.__lastSh=0;" +
+            "window.__lastSt=null;window.__lastSh=0;window.__pgTop=-1;" +
             // ---- 跟随状态 ----
             //
             // 只用一个状态：__follow = 用户最近一次操作后是否还贴着底部。
@@ -1206,10 +1206,20 @@ final class RendererAssets {
             // scrollTo —— 每一种只要骗过一次，记忆位就变成「用户在底部」，之后这
             // 一整轮都把视口往下拽。长内容每更新一次就掉到底，就是这么来的。
             //
-            // 现在改成两条硬规则：
-            //   ① 只有「不是程序滚的」且「内容没有变短」的 scroll 事件才采信；
-            //   ② 采信时按位置直接算出跟不跟随，不做记忆、不做推断。
-            "window.__follow=true;window.__progRoll=0;" +
+            // 再上一版改用「400ms 时间窗内不采信 scroll」来避开程序滚动。时间窗在
+            // 这里本身就是错的：生成中每 100ms 就自己滚一次，窗口被连续续期，实际
+            // 永远是「刚滚过」。用户的滚动事件统统落进窗口被丢弃，跟随状态一直开着，
+            // 于是往上翻得越远、下一帧被拽回底部的距离越大——「生成时自动回到底部、
+            // 离底越远拽得越狠」就是这么来的，跟触摸方向判得准不准无关。
+            //
+            // 现在按位置认领程序滚动，不再看时间：
+            //   ① __pgTop 记下自己写下去的那个 scrollTop；事件里的位置与它一致
+            //      （浏览器夹到上限后的值也一致，所以写的是读回的落点）才算自己滚的，
+            //      认领后立即作废，同一次滚动只认一个事件；
+            //   ② 位置比上一次更靠上、且内容没有变短，就是用户在往回看，关掉跟随；
+            //   ③ 位置贴底则重新打开跟随。
+            // 三条都不依赖触摸事件是否送达，也不依赖「多久算刚滚过」。
+            "window.__follow=true;" +
             "window.__posTop=function(){" +
             "return document.documentElement.scrollTop||document.body.scrollTop||window.pageYOffset||0;};" +
             "window.__posH=function(){" +
@@ -1222,12 +1232,16 @@ final class RendererAssets {
             "var st0=window.__posTop();var sh0=window.__posH();" +
             // 内容变短会把 scrollTop 夹到新上限，浏览器行为，不是用户操作
             "var shrank0=(window.__lastSh>0&&sh0<window.__lastSh-4);" +
-            // 程序滚动窗口内不采信；但「视口明显往上跳」一定是用户干的
-            // （程序滚动只会往下），这条让手指上滑不必等窗口过期
-            "var up0=(window.__lastSt!=null&&st0<window.__lastSt-40);" +
-            "if((Date.now()>window.__progRoll||up0)&&!shrank0){" +
+            // 自己刚滚到的落点：位置对得上就认领。只有这一个事件不参与判定——
+            // 认领后立刻作废，同一个落点上不会反复骗过判定
+            "var own0=(window.__pgTop>=0&&Math.abs(st0-window.__pgTop)<=3);" +
+            "if(own0)window.__pgTop=-1;" +
+            "else if(!shrank0&&window.__lastSt!=null){" +
+            // 0.5px 只为吃掉低端机的取整抖动：程序滚动只会往下，内容变短已被
+            // shrank0 挡掉，剩下的「更靠上」只能是用户自己在往回翻
+            "if(st0<window.__lastSt-0.5)window.__follow=false;" +
             // 48px：比输入栏矮一截，正常阅读不会恰好停在这根线上
-            "window.__follow=(sh0-window.__posCh()-st0<48);}" +
+            "else if(sh0-window.__posCh()-st0<48)window.__follow=true;}" +
             "window.__lastSt=st0;window.__lastSh=sh0;" +
             "if(__olderTicking)return;__olderTicking=true;" +
             "setTimeout(function(){" +
@@ -1245,6 +1259,11 @@ final class RendererAssets {
             "var sh=Math.max(document.documentElement.scrollHeight||0,document.body.scrollHeight||0);" +
             "var ch=document.documentElement.clientHeight||document.body.clientHeight||window.innerHeight||0;" +
             "if(window.Android&&Android.setScrollBubble)Android.setScrollBubble(st+ch<sh-160);},400);" +
+            // 手指 / 滚轮一动就作废「自己滚的落点」：用户操作永远优先于自己刚做的
+            // 那次滚动，不该被认领成程序滚动。触摸事件万一没送达，也只是退回按
+            // 位置判断——最坏多滚一帧，不会把已经上翻的视口拽回底部。
+            "document.addEventListener('touchstart',function(){window.__pgTop=-1;},true);" +
+            "window.addEventListener('wheel',function(){window.__pgTop=-1;},true);" +
             "window.markUserFailed=function(idx,cardHtml){" +
             "var all=document.querySelectorAll('.msg.user');" +
             "for(var i=0;i<all.length;i++){" +
@@ -1259,25 +1278,10 @@ final class RendererAssets {
             // 用户消息失败：这条是他自己刚发的，必须滚到能看见，不能等用户去找
             "smartScrollToBottom(true);" +
             "return;}}};" +
-            "window.__touchY=null;" +
-            // 手指一碰就作废「程序滚动」时间戳：用户操作永远优先于自己刚做的滚动。
-            // 触摸方向只作为提前量，真正的判据是 scroll 事件里的位置。
-            // 只认「手指下滑 = 往回看」：反方向（上滑）在生成中常只是想把被
-            // 输入栏挡住的行推上来，不该被当成「我要回到底部」。
-            "document.addEventListener('touchstart',function(e){" +
-            "window.__progRoll=0;" +
-            "window.__touchY=(e.touches&&e.touches.length)?e.touches[0].clientY:null;},true);" +
-            "document.addEventListener('touchmove',function(e){" +
-            "if(!e.touches||!e.touches.length)return;" +
-            "var y=e.touches[0].clientY;" +
-            "if(window.__touchY!=null&&y-window.__touchY>10)window.__follow=false;},true);" +
-            "document.addEventListener('touchend',function(){window.__touchY=null;},true);" +
-            "document.addEventListener('touchcancel',function(){window.__touchY=null;},true);" +
-            // 滚轮、拖滚动条、方向键：都不产生 touch 事件，同样要作废时间戳，
-            // 否则一次程序滚动之后的 400ms 里，用户的滚动会被当成自己滚的而忽略
-            "window.addEventListener('wheel',function(){window.__progRoll=0;},true);" +
-            "window.addEventListener('mousedown',function(){window.__progRoll=0;},true);" +
-            "window.addEventListener('keydown',function(){window.__progRoll=0;},true);" +
+            // 跟随判定不看手指方向：手指方向只有在「页面真的滚了」之后才有意义，
+            // 而 scroll 事件里的位置差已经把它说清楚了。旧版拿 touchmove 的位移兜底，
+            // 可触摸事件被 WebView 吞掉、延迟或换成 touchcancel（接管滚动之后就不再
+            // 派发）时这一层等于不存在，判定退回时间窗——也就是上一版失败的那条路。
             "window.smartScrollToBottom=function(force){" +
             // 手指按在可横滑容器上：不要拽视口，否则表格被滚出屏幕，看起来就是「滑不动」
             "if(window.__holdRender)return;" +
@@ -1303,9 +1307,11 @@ final class RendererAssets {
             // 也会触发排版；而且每次写都产生 scroll 事件，白白多一轮判定。
             "if(window.__smLastTop===topY&&st>=maxY-ch-60)return;" +
             "window.__smLastTop=topY;" +
-            "window.__progRoll=Date.now()+400;" +
             "window.scrollTo(0,topY);" +
-            "window.__lastSh=maxY;window.__lastSt=window.__posTop();" +
+            // 记下落点：浏览器会把 topY 夹到真实上限，所以要读回实际位置。
+            // 紧接着的 scroll 事件按这个值认领，不会被当成用户上翻。
+            "window.__pgTop=window.__posTop();" +
+            "window.__lastSh=maxY;window.__lastSt=window.__pgTop;" +
             // 滚到底了，气泡立刻收起来，不用等下一次 scroll 事件（force 滚动不一定触发）
             "if(window.Android&&Android.setScrollBubble)Android.setScrollBubble(false);};" +
             "window.runScripts=function(root){" +
