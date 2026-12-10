@@ -225,13 +225,13 @@ public class MessageHtmlRenderer {
             if (text.length() > 0) {
                 sb.append("<div class=\"bubble\">").append(esc(text)).append("</div>");
             }
-            sb.append(renderAttachmentCards(msg.attachments, index));
+            sb.append(renderAttachmentCards(msg.attachments));
             // 失败卡片：摘要 + 查看详情 + 重试，紧跟在气泡下方
             if (msg.sendFailed) sb.append(renderErrorCard(msg, index));
             sb.append(renderMeta(msg));
-            sb.append("<div class=\"user-menu-wrap\"><button class=\"msg-menu-btn\" onclick=\"if(window.Android)Android.messageMenu('")
-              .append(idx)
-              .append("');event.stopPropagation();return false;\">")
+            // 菜单按钮不带下标：删除一条消息后 reindexFrom 只改 data-idx，烤在
+            // onclick 里的旧下标会让按钮指向别的消息、或者越界后什么都不弹。
+            sb.append("<div class=\"user-menu-wrap\"><button class=\"msg-menu-btn\" onclick=\"if(window.__msgMenu)window.__msgMenu(this);event.stopPropagation();return false;\">")
               .append(MENU_DOTS)
               .append("</button></div></div>\n");
             return sb.toString();
@@ -244,7 +244,7 @@ public class MessageHtmlRenderer {
                // 工具轮次中途失败：保留已展示的思考/工具卡片，卡片提供「从出错处重试」
                (msg.sendFailed ? renderAssistantErrorCard(msg, index) : "") +
                renderMeta(msg) +
-               "<div class=\"ai-menu-wrap\"><button class=\"msg-menu-btn\" onclick=\"if(window.Android)Android.messageMenu('" + idx + "');event.stopPropagation();return false;\">" + MENU_DOTS + "</button></div></div>\n";
+               "<div class=\"ai-menu-wrap\"><button class=\"msg-menu-btn\" onclick=\"if(window.__msgMenu)window.__msgMenu(this);event.stopPropagation();return false;\">" + MENU_DOTS + "</button></div></div>\n";
     }
 
     /**
@@ -256,9 +256,11 @@ public class MessageHtmlRenderer {
      *
      * <p>整张卡片可点，点开走 {@code Android.openAttachment(msgIndex, attIndex)}：
      * 传下标而不是内容——10 MB 的正文过一次 JsBridge 要复制两遍字符串，
-     * 而且 WebView 里根本没有存它的必要。
+     * 而且 WebView 里根本没有存它的必要。消息下标由页面在点击当下从 {@code .msg}
+     * 的 data-idx 现取（{@code __openAttach}），不在这里拼进 HTML：删除一条消息后
+     * 下标会整体前移，烤进去的旧值会打开隔壁那条消息的附件。
      */
-    static String renderAttachmentCards(List<AttachmentText.File> files, int msgIndex) {
+    static String renderAttachmentCards(List<AttachmentText.File> files) {
         if (files == null || files.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"attach-list\">");
@@ -268,8 +270,7 @@ public class MessageHtmlRenderer {
             // 打开前先把卡片换成转圈（附件要先解码 / 读全文），失败由宿主调用
             // __acOpenBail 恢复；不换的话解码那几百毫秒里卡片毫无变化
             sb.append("<div class=\"attach-item\" onclick=\"if(window.__acOpenBusy)window.__acOpenBusy(this);")
-              .append("if(window.Android)Android.openAttachment('")
-              .append(msgIndex).append("','").append(i).append("');event.stopPropagation();return false;\">");
+              .append("if(window.__openAttach)window.__openAttach(this,").append(i).append(");event.stopPropagation();return false;\">");
             if (f.isImage()) {
                 // 缩略图当背景图用：Chromium 30 上 object-fit 不可靠，background-size:cover 稳
                 sb.append("<span class=\"attach-thumb\"");
