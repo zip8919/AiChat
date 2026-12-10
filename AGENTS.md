@@ -279,7 +279,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 - 「有到达、`landedFrames==0`」即 `Settled.neverLanded`：不再按成功收尾，改为挂说明卡并带续写入口（`markUndisplayed`），随后重灌一次页面（`offerRenderFix`）。
 - 首轮失败但已经画过东西（思考块、半截正文）时保留 AI 消息挂重试卡，不能随空占位一起回滚——否则就是「写了半截突然消失」。
 - 页面整页重建期间（`onPageStarted` 到版本号确认）一律 `pageLoading=true`，脚本只排队不下发；`evaluateJavascript` 不报错不等于执行了。
-- 新回复一开始就挂一行状态（「已连上服务器，仍在等回复」）：首字节可能等几十秒，空气泡与「没有响应」在界面上无从区分。
+- 新回复一开始就挂一行状态（「正在回复…」）：首字节可能等几十秒，空气泡与「没有响应」在界面上无从区分。状态只说正在做的事，不报连接细节。
 - 排查依据是 `StreamTrace`：`ChatStreamRunner` 收尾时写进日志（`settle: ... trace=`）与诊断记录的 `renderTrace` 字段，只含数字与时间。
 
 ## 9. 动态视图着色
