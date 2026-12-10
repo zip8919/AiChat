@@ -263,6 +263,14 @@ public class MainActivity extends ThemedActivity {
      * 两帧之间前缀没落地就追加，屏幕上会少一整段（工具卡片「消失」的成因）。
      */
     private volatile int renderLandedSeq = 0;
+    /**
+     * 页面真正落地的 base 次数。
+     *
+     * <p>与 {@link #renderLandedSeq} 配成一对：两者相等说明本次页面里一次 base 都没写进去。
+     * 收尾时用它判断「屏幕上到底有没有东西」（见 {@link #replyShown}），
+     * 序号本身会被重置到当前值，单看它分不出「刚对齐」和「从未落地」。
+     */
+    private volatile int renderLandCount = 0;
 
     /**
      * 屏幕上那份 base 到底是哪一段文本，以及它属于哪条消息。
@@ -274,6 +282,8 @@ public class MainActivity extends ThemedActivity {
      */
     private volatile String baseShown = "";
     private volatile int baseShownIdx = -1;
+    /** 发请求那一刻的落地次数：之后涨了，说明本次回复确实有过一帧画到屏幕上。 */
+    private volatile int traceLandBaseline = 0;
 
     /**
      * 屏幕真值之外还有多少字已经在渐显缓冲里。
@@ -858,6 +868,14 @@ public class MainActivity extends ThemedActivity {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 // 链接一律不跳转：聊天页里的外链由消息卡片自己处理
                 return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                // 从这一行起旧文档开始被替换：之后下发的脚本会落到行将销毁的页面上，
+                // 执行不报错却什么也没画出来（「气泡空白、请求成功」的常见成因之一）。
+                // 立刻暂停追加类脚本，等 onPageFinished + 版本号确认再重放。
+                pageLoading = true;
             }
 
             @Override
@@ -3343,6 +3361,12 @@ public class MainActivity extends ThemedActivity {
         smoothRunning = false;
         handler.removeCallbacks(smoothTick);
         handler.removeCallbacks(smoothHintTask);
+        // 上屏判定的基准清零：之后的帧/回执都算「这一次回复画到屏幕上」
+        smoothFrameMark = "";
+        smoothDisplayedHtml = "";
+        smoothProgressAt = 0;
+        smoothArrivedSince = 0;
+        traceLandBaseline = renderLandCount;
         setRequestInProgress(true);
         LogUtil.i(TAG, ">>> request START: gen=%d url=%s model=%s thinking=%s webSearch=%s backend=%s",
                 generation, Endpoint.chatUrl(provider), currentModel, thinkingLevel,
@@ -3378,6 +3402,7 @@ public class MainActivity extends ThemedActivity {
                 .resume(resume)
                 .cont(cont)
                 .diag(RequestDiag.isEnabled(this) ? new RequestDiag.Recorder(this) : null)
+                .traceLog(streamTrace)
                 .build();
 
         final Channel channel = new Channel();
@@ -3554,6 +3579,7 @@ public class MainActivity extends ThemedActivity {
             }
             if (!smoothRunning || smoothGeneration != gen) beginSmoothRound(gen);
             feedSmoothText(plain, gen);
+            smoothMayBeStuck(gen, smoothTail.hasPending());
         }
 
         public void smoothFinished(int generation) {
@@ -3710,6 +3736,10 @@ public class MainActivity extends ThemedActivity {
         smoothPendingHtml = "";
         // 收尾是否要等渐显追平：等的话，队列的放行权也一起押后到定稿之后
         final boolean[] deferred = new boolean[] { false };
+        // 这次回复在屏幕上到底有没有东西（三条通道任一有内容即可，见 replyShown）
+        final boolean shown = replyShown(settled);
+        LogUtil.d(TAG, "settle: gen=%d failed=%s shown=%s neverLanded=%s trace=%s",
+                settled.generation, failed, shown, settled.neverLanded, streamTrace.summary());
         // 收尾也要放行「发送」按钮：完整正文的渲染在后台线程里，低端机上可能要几百毫秒，
         // 期间按钮一直是「停止」，用户点了只会打断一条已经结束的请求，看起来就像
         // 「消息发出去了，什么都没有」。排队消息仍由定稿后的 drain 放行。
@@ -3734,9 +3764,29 @@ public class MainActivity extends ThemedActivity {
                                     settled.partialStart);
                             return;
                         }
+                        // 首轮就失败、但屏幕上已经画过东西（思考块、半截正文）：这些内容
+                        // 是用户已经看到的，不能随占位一起删掉——否则就是「回答写了半截
+                        // 突然消失，只剩一张报错卡」。保留这条 AI 消息，在它下面挂重试卡。
+                        if (shown) {
+                            markAssistantFailed(finalIdx, settled.errorDetail, settled.trace,
+                                    settled.toolHistory, settled.apiText, settled.generation,
+                                    settled.partialStart);
+                            return;
+                        }
                         // 首轮就失败：移除空 assistant 占位，避免空气泡落盘/进入后续请求体
                         rollbackEmptyAssistantPlaceholder(finalIdx, settled.generation);
                         markSendFailed(finalIdx, settled.errorDetail, settled.generation);
+                        return;
+                    }
+
+                    // 正文到了，却没有任何一帧交给页面：屏幕上必然是空气泡。
+                    // 不按成功收尾（那会把空占位当成已完成的回答落盘），
+                    // 改按失败处理，让用户看到原因并能重试（见 markUndisplayed）。
+                    if (!shown && settled.neverLanded) {
+                        LogUtil.w(TAG, "reply content never reached the page (gen=%d, trace=%s)",
+                                settled.generation, streamTrace.summary());
+                        markUndisplayed(finalIdx, settled.generation);
+                        stopSmooth(settled.generation);
                         return;
                     }
 
@@ -3890,6 +3940,53 @@ public class MainActivity extends ThemedActivity {
                 });
             }
         }) {{ setName("aichat-render-" + System.currentTimeMillis()); }}.start();
+    }
+
+    /**
+     * 请求「成功」了，但屏幕上一个字都没有：挂一张说明，并给出继续写的入口。
+     *
+     * <p>为什么不能只记日志：用户看到的是空气泡，没有任何可点的东西，只能反复重发。
+     * 这里保留这条 AI 消息（带着已到达的 trace，通常是空的），挂一张说明卡，
+     * 「从出错处重试」会走续跑，重新请求这一轮。
+     */
+    private void markUndisplayed(final int aiIndex, final int generation) {
+        if (aiIndex < 0 || aiIndex >= messages.size()) return;
+        Message am = messages.get(aiIndex);
+        if (am == null || !am.isAssistant()) return;
+        am.sendFailed = true;
+        am.errorDetail = Strings.get(R.string.mainactivity_314);
+        am.retryTrim = -1;
+        // 内容已经落在这里、只是没画到屏幕上：重试要复用这段内容重新上屏，
+        // 不能当作「首轮失败」去删空占位（那会连正文一起丢掉）
+        am.content = am.content == null ? "" : am.content;
+        final int idx = aiIndex;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (requestGeneration.get() != generation) return;
+                if (idx >= messages.size()) return;
+                webViewEvalJs("finalizeLast(" + idx + ")");
+                String card = MessageHtmlRenderer.renderAssistantErrorCard(messages.get(idx), idx);
+                webViewEvalJs("markAssistantFailed(" + idx + ",'" + jsEscape(card) + "')");
+                if (conversationManager != null) conversationManager.saveCurrentConversation();
+                offerRenderFix();
+            }
+        });
+    }
+
+    /**
+     * 屏幕一片空白时的补救动作：重新取一次页面并把这整段对话画到屏幕上。
+     *
+     * <p>空白最常见的成因是「脚本落在了一版即将被替换、或已经被系统丢掉的页面上」。
+     * 重灌一次页面就能把这些内容按落盘状态整体画出来，内容不会丢；对话与设置都在本机，
+     * 这一步不发起任何网络请求。只在收尾仍判定为空白时才用，不影响正常显示。
+     */
+    private void offerRenderFix() {
+        if (isFinishing()) return;
+        LogUtil.w(TAG, "reply not visible, redraw conversation once");
+        lastStreamTrace = "";
+        baseShown = "";
+        baseShownIdx = -1;
+        refreshWebView();
     }
 
     /**
@@ -4065,6 +4162,7 @@ public class MainActivity extends ThemedActivity {
         // 不能据此认为「这一版已经画好」
         if (listId != 0 && listId != curMsgListId) return;
         renderLandedSeq = Math.max(renderLandedSeq, seq);
+        renderLandCount++;
         // 屏幕真值以「这一帧期望的文本」为准。JavascriptInterface 的回调是异步的，
         // 期间可能有更新的帧已经记账，所以只取更长的那个，绝不回退——
         // 回退会让下一帧把已经画上去的内容再追加一遍。
@@ -4224,6 +4322,9 @@ public class MainActivity extends ThemedActivity {
                         // 「已落盘的消息」，没有正在写的那条。不补建的话，这一轮的字
                         // 会被写进即将被冲掉的旧文档，屏幕上停在半截。补建由页面在
                         // 脚本就绪时按 __needLastAi 完成，紧接着的增量帧就能落进去。
+                        // 从这一行起旧文档开始被替换：onPageStarted 会设一次，这里也先设上，
+                        // 免得脚本在新页解析完之前被下发到即将销毁的旧页面上
+                        pageLoading = true;
                         conversationWebView.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null);
                         // 从现在起开始确认这一版有没有上屏。onPageFinished 一般会来，
                         // 但程序化写 DOM 时它不保证触发，所以另起一个短周期探测兜底。
@@ -4499,6 +4600,7 @@ public class MainActivity extends ThemedActivity {
                 return;
             }
             smoothTail.step();
+            noteSmoothProgress();
             pushSmoothFrame();
             if (smoothTail.hasPending()) {
                 handler.postDelayed(this, 1000L / SmoothTail.STEPS_PER_SECOND);
@@ -4680,6 +4782,8 @@ public class MainActivity extends ThemedActivity {
     /** 把这一帧已到达的正文交给渐显：只记账，显示多少由定时器决定。 */
     private void feedSmooth(final String html, final int generation) {
         if (!smoothStream || requestGeneration.get() != generation) return;
+        // 每一次「内容到达」都要留痕：上屏判定与卡死自愈都看它
+        smoothFrameArrived(html, false);
         if (!smoothRunning) {
             // 上一段已经放完（定时器退出）或还没起步：内容到了就得把节奏拉起来，
             // 否则这一段会压在缓冲里，直到收尾才一次性冒出来
@@ -4696,6 +4800,7 @@ public class MainActivity extends ThemedActivity {
     /** 把这一帧已到达的纯文本交给渐显：口径与 {@link #feedSmooth} 相同。 */
     private void feedSmoothText(final String text, final int generation) {
         if (!smoothStream || requestGeneration.get() != generation) return;
+        smoothFrameArrived(text, true);
         if (!smoothRunning) {
             smoothRunning = true;
             handler.removeCallbacks(smoothTick);
@@ -4826,6 +4931,8 @@ public class MainActivity extends ThemedActivity {
         smoothShownChars = -1;
         smoothDrainingGeneration = -1;
         smoothAfterDrain = null;
+        smoothProgressAt = 0;
+        smoothArrivedSince = 0;
         setRevealBubble(false);
         webViewEvalJs("__smoothStop()");
     }
@@ -4837,6 +4944,8 @@ public class MainActivity extends ThemedActivity {
      * 打上「已收尾」）。用户点「继续」时发的是新一代请求，渐显自然重新打开。
      */
     private void stopSmooth(final int generation) {
+        // 记下停下时屏幕上已有的内容：收尾要据此判断「这条回复到底有没有显示出来」
+        smoothDisplayedHtml = smoothTail.arrivedHtml();
         cancelSmoothTimers();
         smoothSettledGeneration = generation;
     }
@@ -4844,6 +4953,7 @@ public class MainActivity extends ThemedActivity {
     /** 收尾：剩下的全部放完，随后由完整渲染接管这条气泡。 */
     private void finishSmooth(final int generation) {
         if (!smoothStream) return;
+        smoothDisplayedHtml = smoothTail.arrivedHtml();
         handler.removeCallbacks(smoothTick);
         handler.removeCallbacks(smoothHintTask);
         smoothRunning = false;
@@ -4860,6 +4970,88 @@ public class MainActivity extends ThemedActivity {
     private int smoothIdx() {
         Channel c = activeChannel;
         return c == null ? -1 : c.uiIdx;
+    }
+
+    // ============ 渐显卡住的自愈 ============
+
+    /** 本代回复逐字渐显「已到达」的最新一份片段（HTML 或纯文本）。 */
+    private volatile String smoothDisplayedHtml = "";
+    /** 到达标记：{@code gen:长度:是否纯文本}，只用来判断「收尾时屏幕上有没有东西」。 */
+    private volatile String smoothFrameMark = "";
+
+    /**
+     * 记一次「新内容到达」。
+     *
+     * <p>用标记串而不是布尔：收尾时比较「发请求时的标记」与「收尾时的标记」，
+     * 就能知道这条回复在渐显通道里有没有真的进过内容，不需要再猜。
+     */
+    private void smoothFrameArrived(final String text, final boolean plain) {
+        final String s = text == null ? "" : text;
+        smoothDisplayedHtml = s;
+        if (s.length() > 0) {
+            smoothFrameMark = requestGeneration.get() + ":" + s.length() + ":" + (plain ? "t" : "h");
+        }
+    }
+
+    /** 宿主侧的一次回复轨迹，由 Channel 与 settleStream 共用（见 StreamTrace）。 */
+    private final StreamTrace streamTrace = new StreamTrace();
+
+    /**
+     * 收尾时判断「这条回复在屏幕上有没有东西」。
+     *
+     * <p>三条通道任意一条有内容就算显示过：渐显到达过非空片段、页面回报过 base 落地、
+     * 请求线程交过任何一帧。都不满足时不再把空气泡留在屏幕上——要么写定稿正文，
+     * 要么挂一张说明「内容没能显示出来」并带续写入口的卡片。
+     */
+    private boolean replyShown(final ChatStreamRunner.Settled settled) {
+        if (smoothFrameMark.length() > 0) return true;
+        if (baseShown != null && baseShown.length() > 0) return true;
+        if (renderLandCount > Math.max(0, traceLandBaseline)) return true;
+        String t = settled.trace == null ? "" : settled.trace;
+        // trace 里只有工具卡片/思考块，也说明屏幕上曾经画过东西
+        return t.length() > 0;
+    }
+
+    /**
+     * 渐显推进的看门狗：显示进度不再前进，且短时间里连续有新内容到达，就最后兜底一次。
+     *
+     * <p>「气泡出来了、字一直不出现」有几条已知成因：定时器被系统掐掉、
+     * 页面侧 __sm 状态与 DOM 脱节、上一次「直接显示」的残留状态把新一帧当成已收尾。
+     * 它们都表现为「内容一直在到，显示进度一直不动」，而用户看到的只是空白。
+     *
+     * <p>做法：每次纯文本帧到达时记下一次「到达」，若距上次进度变化已超过
+     * {@value #SMOOTH_STUCK_MS} 且期间至少到达两帧，就按「直接显示」处理——
+     * 剩下的一次性放完并进入定稿。宁可少一段逐字效果，也不能让用户对着空气泡等。
+     * 只在纯文本帧上判断：实时渲染的帧更密，定时器与渲染线程天然会推进。
+     */
+    private void smoothMayBeStuck(final int generation, final boolean pending) {
+        if (!smoothStream || pending) return;
+        if (generation != requestGeneration.get() || smoothSettledGeneration == generation) return;
+        final long now = System.currentTimeMillis();
+        if (smoothProgressAt <= 0) {
+            smoothProgressAt = now;
+            return;
+        }
+        final int arrived = ++smoothArrivedSince;
+        if (arrived < 3 || now - smoothProgressAt < SMOOTH_STUCK_MS) return;
+        LogUtil.w(TAG, "smooth stuck: %d frames in %d ms without progress, reveal all (gen=%d)",
+                arrived, now - smoothProgressAt, generation);
+        smoothArrivedSince = 0;
+        smoothProgressAt = now;
+        revealCurrentSmooth();
+    }
+
+    /** 距重新开始计时的时长上限：超过就重新计时，避免长时间无进展被反复触发。 */
+    private static final long SMOOTH_STUCK_MS = 1500L;
+    /** 上次显示进度有变化（或开始计时）的时刻。 */
+    private volatile long smoothProgressAt;
+    /** 自上次进度变化以来到达的纯文本帧数。 */
+    private int smoothArrivedSince;
+
+    /** 显示进度真的前进了：重置卡死计数（由推进定时器每拍调用）。 */
+    private void noteSmoothProgress() {
+        smoothProgressAt = System.currentTimeMillis();
+        smoothArrivedSince = 0;
     }
 
     private void appendHtml(String msgHtml) {
