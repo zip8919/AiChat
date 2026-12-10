@@ -48,6 +48,13 @@ build_and_run ThinkingFixCheck \
     "$APP/UsageView.java" "$APP/ToolCalls.java" "$APP/SseRound.java"
 
 echo
+echo "== 流式接收结果的报告（区分「服务端没回」与「没画出来」）"
+build_and_run StreamTraceCheck \
+    "$T/StreamTraceCheck.java" "$T/Stubs.java" \
+    "$APP/UsageView.java" "$APP/ToolCalls.java" "$APP/SseRound.java" \
+    "$APP/StreamTrace.java" "$APP/Html.java"
+
+echo
 echo "== 旧配置迁移（档位结论清空）"
 # 共享桩里有一份精简 ProviderInfo，与真实实现同名：拼一份去掉它的临时桩
 python3 - "$OUT/StubsNoProv.java" "$T/Stubs.java" <<'PY'
