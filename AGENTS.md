@@ -62,7 +62,7 @@ Java 源码**单包平铺**，不按功能拆 package。这是既有结构：角
 
 | 模块 | 职责 | 关键类 |
 |---|---|---|
-| **请求链路** | 一次回复的编排：组请求体、读 SSE、跑工具轮次、失败分类、收尾 | `ChatStreamRunner` `StreamJob` `ChatTransport` `SseRound` `ToolExecutor` `ChatHistory` `ToolHistoryRecovery` `ToolCalls` `MessageSanitizer` `TraceKit` `StreamRenderer` `RetryPolicy` `ErrorReport` `ApiClient` `RequestDiag` |
+| **请求链路** | 一次回复的编排：组请求体、读 SSE、跑工具轮次、失败分类、收尾 | `ChatStreamRunner` `StreamJob` `ChatTransport` `SseRound` `ToolExecutor` `ChatHistory` `ToolHistoryRecovery` `ToolCalls` `MessageSanitizer` `TraceKit` `StreamRenderer` `StreamTrace` `RetryPolicy` `ErrorReport` `ApiClient` `RequestDiag` |
 | **联网工具** | 提供给模型的搜索、抓取、发请求能力 | `WebSearchTool` `TavilyTool` `HttpRequestTool` `NetSecurity` |
 | **渲染** | 消息 → HTML → WebView；Markdown、公式、代码高亮 | `MessageHtmlRenderer` `MarkdownPipeline` `MathRenderer` `RendererAssets` `CodeHighlighter` `Html` `TextKit` `MarkdownPage` `SourcePage` |
 | **界面与交互** | 主界面、查看器、输入、排队、附件、裁剪、扫描、小工具 | `MainActivity` `ViewerController` `ViewerBg` `ViewerExport` `FullscreenInputActivity` `MessageQueue` `AttachmentText` `AttachmentFiles` `ImageTokens` `CropActivity` `CropView` `FileKinds` `FileIcons` `FileIconBinder` `FileActions` `ScanActivity` `ToolsActivity` `JsRunnerActivity` |
@@ -265,6 +265,23 @@ Android/data/xyz.zip8919.app.aichat/files/
 - 判断「用户有没有打断」→ 用 `isAlive`（代数匹配且仍在进行中）。
 - 请求线程写 DOM 前必须先过代数守卫，否则旧请求会覆盖新请求的界面。
 
+### 8.1 回复上屏的三层判定
+
+「请求成功、气泡却一直空白」是这个项目反复出现的问题，断点可能在任何一层，而且每层都静默失败。下面三条是判定与补救的统一口径，改动其中任何一条都要连带检查另外两条：
+
+| 层 | 真值 | 谁写 |
+|---|---|---|
+| 到达 | 本轮 `SseRound.Result.display` 的长度（>0 才算有内容） | 请求线程，写进 `StreamTrace` |
+| 交给页面 | `StreamRenderer.landedFrames()`（每 `renderTailHtml` / `renderTailText` 一次加一） | 请求线程 |
+| 画到屏幕上 | 页面回执 `onRenderLanded`（`renderLandCount`）与渐显到达标记（`smoothFrameMark`） | UI 线程 |
+
+- 收尾一律先看 `MainActivity.replyShown`：三层任一层有内容就算显示过。
+- 「有到达、`landedFrames==0`」即 `Settled.neverLanded`：不再按成功收尾，改为挂说明卡并带续写入口（`markUndisplayed`），随后重灌一次页面（`offerRenderFix`）。
+- 首轮失败但已经画过东西（思考块、半截正文）时保留 AI 消息挂重试卡，不能随空占位一起回滚——否则就是「写了半截突然消失」。
+- 页面整页重建期间（`onPageStarted` 到版本号确认）一律 `pageLoading=true`，脚本只排队不下发；`evaluateJavascript` 不报错不等于执行了。
+- 新回复一开始就挂一行状态（「已连上服务器，仍在等回复」）：首字节可能等几十秒，空气泡与「没有响应」在界面上无从区分。
+- 排查依据是 `StreamTrace`：`ChatStreamRunner` 收尾时写进日志（`settle: ... trace=`）与诊断记录的 `renderTrace` 字段，只含数字与时间。
+
 ## 9. 动态视图着色
 
 `ThemeApplier` 只在 `setContentView` 与 `onResume` 遍历一次当前视图树。以下三类永远刷不到，**必须自己按 token 设色**：
@@ -294,6 +311,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | markdown 扩展语法 | `MarkdownPipeline` |
 | 公式渲染 | `MathRenderer` |
 | 流式刷新的频率与内容 | `StreamRenderer` |
+| 「回复成功但气泡空白」的判定与补救 | `MainActivity.replyShown` / `markUndisplayed` / `offerRenderFix` + `StreamRenderer.landedFrames` + `StreamTrace`（§8.1） |
 | 逐字渐显的节奏、「直接显示」气泡 | `SmoothTail`（切分与进度）+ `MainActivity.smoothTick`（节奏）+ `RendererAssets` 的 `__smooth*` |
 | 发送键 / 排队 / 长按行为 | `MainActivity.bindSendButton`、`MessageQueue` |
 | 发送键图标与启用状态（发送 / 停止） | `MainActivity.refreshSendButton`、`isStopState` |
@@ -735,6 +753,9 @@ adb logcat -s "AiChat/*"
 
 排查顺序：先看 `outcomeCode`（`success` / `connect-failed` / `stall` / `empty-with-tools` / `aborted` …），
 再看 `connect` 与 `first-byte` 两处耗时，最后看 `degrade` / `retry` 事件和响应体片段。
+
+「服务端回了、屏幕空白」这类看 `renderTrace` 一行：`round-shape` 说明每轮收到了多少正文，
+`never-land` 表示正文到达却一帧都没交给页面（断在渲染或页面层，见 §8.1）。
 
 ### 14.4 一次请求的形状
 
