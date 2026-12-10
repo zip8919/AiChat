@@ -385,6 +385,31 @@ final class RendererAssets {
             "if(window.Android)Android.previewCode(lang,text);};" +
             "pre.appendChild(pbtn);}}})" +
             "(pres[i]);}};" +
+            // 一条消息的「当前下标」只认它 DOM 上的 data-idx。
+            //
+            // 删除一条消息后 reindexFrom 只改这个属性，消息本身没有稳定 id：任何把
+            // 下标烤进 HTML 的写法（早先的菜单按钮就是 onclick="Android.messageMenu('3')"）
+            // 都会停在渲染时的旧值上。删掉中间一条后，最后一条的按钮传的是
+            // messages.size()，showMessageMenu 按越界直接 return —— 点了没有任何反应；
+            // 倒数第二条更糟，会打开下一条消息的菜单。
+            //
+            // 所以消息内的点击入口一律在「点的当下」沿父链取 data-idx，与长按同一口径，
+            // reindexFrom 改完属性所有入口自然跟着走，不再需要逐个改写 onclick。
+            "window.__msgIdxOf=function(el){" +
+            "var n=el;" +
+            "while(n&&n!==document.body){" +
+            "var v=n.getAttribute&&n.getAttribute('data-idx');" +
+            "if(v!==null&&v!==undefined)return v;" +
+            "n=n.parentElement;}" +
+            "return null;};" +
+            // 「⋯」与长按共用同一条入口，下标现取（-1 表示还在生成的那条）
+            "window.__msgMenu=function(el){" +
+            "var i=window.__msgIdxOf(el);" +
+            "if(i!=null&&window.Android)Android.messageMenu(i);};" +
+            // 附件卡片：消息下标现取；附件序号是这张卡片自己的，照旧直接给
+            "window.__openAttach=function(el,ai){" +
+            "var i=window.__msgIdxOf(el);" +
+            "if(i!=null&&window.Android)Android.openAttachment(i,''+ai);};" +
             // 长按目标必须在 touchstart 时就把 data-idx 解析出来：流式期间 tail
             // 每 200ms 整段重建，700ms 后原节点早已脱离文档，parentElement 链断掉，
             // 再向上找 data-idx 只会走到 null —— 菜单永远不弹。
@@ -396,12 +421,8 @@ final class RendererAssets {
             "document.addEventListener('touchstart',function(e){" +
             "if(!e.touches||e.touches.length!==1)return;" +
             "var t=e.touches[0];" +
-            "lpStartX=t.clientX;lpStartY=t.clientY;lpIdx=null;" +
-            "var el=e.target;" +
-            "while(el&&el!==document.body){" +
-            "var idx=el.getAttribute&&el.getAttribute('data-idx');" +
-            "if(idx!==null&&idx!==undefined){lpIdx=idx;break;}" +
-            "el=el.parentElement;}" +
+            "lpStartX=t.clientX;lpStartY=t.clientY;" +
+            "lpIdx=window.__msgIdxOf(e.target);" +
             "if(lpIdx===null)return;" +
             "if(lpTimer)clearTimeout(lpTimer);" +
             "lpTimer=setTimeout(function(){lpTimer=null;" +
@@ -2805,14 +2826,13 @@ final class RendererAssets {
             "d.innerHTML='<div class=\"content\"><div class=\"stream-base\"></div>" +
             "<div class=\"stream-tail\"></div></div><div class=\"sources\"></div>" +
             // 属性定界符必须是真引号（Java 侧 \"）：写成 &quot; 时它不是定界符，
-            // 解码后会变成类名/处理代码里实实在在的引号字符——
+            // 解码后会变成类名里实实在在的引号字符——
             // class=&quot;msg-menu-btn&quot; 的类名带上了引号，CSS 匹配不上，
-            // 按钮就成了默认样式（「三个点样式异常」的根因）；
-            // onclick 同理解码出引号，脚本直接语法错误，点了没反应。
-            // 处理代码里的单引号用 &#39; 实体：JS 字符串本身以单引号定界，
-            // 裸单引号会把字符串截断。
+            // 按钮就成了默认样式（「三个点样式异常」的根因）。
+            // 菜单不下标：此刻是 -1（流式中），定稿后 data-idx 才变真实下标，
+            // 由 __msgMenu 点击当下现取，两段状态不必再各自改一次 onclick。
             "<div class=\"ai-menu-wrap\"><button class=\"msg-menu-btn\" " +
-            "onclick=\"if(window.Android)Android.messageMenu(&#39;-1&#39;);" +
+            "onclick=\"if(window.__msgMenu)window.__msgMenu(this);" +
             "event.stopPropagation();return false;\">" +
             "<span class=\"mdot\"></span><span class=\"mdot\"></span><span class=\"mdot\"></span>" +
             "</button></div>';" +
@@ -2866,6 +2886,8 @@ final class RendererAssets {
             "if(!fresh)return;" +
             "all[i].parentNode.replaceChild(fresh,all[i]);" +
             "runScripts(fresh);clearStatus();addCopyBtns();return;}}};" +
+            // 删掉一条之后把后面的 data-idx 整体前移一位。消息内的点击入口都按这个
+            // 属性现取下标（见 __msgIdxOf），所以这里只改属性就够，不动任何 HTML。
             "window.reindexFrom=function(start){" +
             "var all=document.querySelectorAll('.msg');" +
             "for(var i=0;i<all.length;i++){" +
@@ -2891,11 +2913,8 @@ final class RendererAssets {
             // 清空就等于把用户已经看到的最后一段删掉。
             "var tt=last.querySelector('.stream-tail');" +
             "if(tt)tt.className='stream-tail';" +
-            "var btn=last.querySelector('.msg-menu-btn');" +
-            "if(btn)btn.setAttribute('onclick'," +
-            // 这里拼的是一段内联事件代码：外层用双引号定界，参数里的单引号
-            // 直接写即可。用 ' 定界再往内容里塞 \' 会连成 \\'，整段脚本直接不执行
-            "\"if(window.Android)Android.messageMenu('\"+idx+\"');event.stopPropagation();return false;\");" +
+            // 菜单按钮不用改：它按 .msg 上的 data-idx 现取下标，上面那行
+            // setAttribute 一改，按钮自然指向这条消息的真实位置。
             "var c=last.querySelector('.content');if(c)runScripts(c);" +
             "}};" +
             "window.removeFromIdx=function(idx){" +
