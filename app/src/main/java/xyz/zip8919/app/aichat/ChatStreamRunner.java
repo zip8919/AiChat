@@ -187,6 +187,13 @@ final class ChatStreamRunner {
         final long finishedAt;
         /** 断流补进 trace 的半截正文起点，-1 表示没有；见 {@link State#partialStart}。 */
         final int partialStart;
+        /**
+         * 正文到达了，但没有任何一帧交给页面（见 {@link ChatStreamRunner#contentNeverLand}）。
+         *
+         * <p>宿主据此判断「屏幕上有没有东西」：这种情况下无论请求是否成功，
+         * 都必须给出可见的结果，不能只留一个空气泡。
+         */
+        boolean neverLanded;
 
         Settled(boolean failed, int aiIndex, int generation, int round, int httpCode,
                 String errorDetail, String trace, String toolHistory, String apiText, String content,
@@ -217,6 +224,18 @@ final class ChatStreamRunner {
     private final WebSearchTool.RequestGuard guard;
     /** 未配置搜索密钥的提示只弹一次。 */
     private boolean warnedNoSearchKey;
+
+    /**
+     * 这次回复里「到达了正文、但交给页面的帧数为 0」。
+     *
+     * <p>正常情况下每有一帧正文就会 {@code renderTailHtml / renderTailText} 一次；
+     * 一帧都没有，说明内容卡在渲染层或页面层，屏幕上只会有空气泡。收尾时据此
+     * 让宿主给出可见结果，不让它停在那里。
+     */
+    private boolean contentNeverLand;
+
+    /** 本次请求是否有任何一轮收到过正文（含思考块标记）。 */
+    private boolean arrivedChars;
 
     ChatStreamRunner(StreamJob job, Ui ui, Session session) {
         this.job = job;
@@ -266,6 +285,7 @@ final class ChatStreamRunner {
         final long startMs = System.currentTimeMillis();
         final State st = new State(job);
         activeTrace = st.trace;
+        job.traceLog.reset();
         HttpURLConnection conn = null;
         StreamRenderer renderer = null;
         diagBegin(st);
@@ -340,6 +360,13 @@ final class ChatStreamRunner {
                 ui.showStatus(Strings.get(R.string.chatstreamrunner_001), job.generation, st.trace.toString(), job.aiIndex);
             } else if (job.isResume() && st.trace.length() > 0) {
                 ui.showStatus(Strings.get(R.string.chatstreamrunner_002), job.generation, st.trace.toString(), job.aiIndex);
+            } else {
+                // 新回复先给一行状态：从发请求到第一段正文之间是一条长连接，
+                // 思考型模型的首字节常见要 20~60 秒，这段时间屏幕上如果什么都不显示，
+                // 用户看到的就只是一个空气泡、和「消息没有响应」没有任何区别。
+                // 有工具轮次后状态行会换成「正在整理搜索结果…」，正文到达后自动收起。
+                ui.showStatus(Strings.get(R.string.chatstreamrunner_031), job.generation,
+                        st.trace.toString(), job.aiIndex);
             }
 
             // 跨轮次复用：baseRendered 记录的是「已推到 DOM 的 trace」，
@@ -645,6 +672,9 @@ final class ChatStreamRunner {
                 startStallWatch(st, conn, job.generation);
                 SseRound.Result rr = readRound(conn, st, renderer, userWantsNoThinking);
                 st.chunks = rr.chunks;
+                // 「这条回复到底有没有内容」以「本轮正文是否到达」为准，不能用
+                // trace（它带着工具卡片那段很长、与空回复无关的 markdown 标记）。
+                if (rr.display.length() > 0) arrivedChars = true;
                 diagEvent(st, "stream-end", "chunks=" + rr.chunks
                         + " elapsed=" + (System.currentTimeMillis() - roundStartMs) + "ms"
                         + " content=" + rr.content.length() + " reasoning=" + rr.reasoning.length()
@@ -870,7 +900,23 @@ final class ChatStreamRunner {
                     st.finishedAt - startMs, st.chunks, st.failed,
                     st.promptTokens, st.completionTokens, st.cachedTokens);
             // 帧速率：长回答「越写越慢」时，这一行能看出是哪一段开始掉速（间隔被拉开）
-            if (renderer != null) LogUtil.i(TAG, "stream frames: %s", renderer.frameSummary());
+            if (renderer != null) {
+                LogUtil.i(TAG, "stream frames: %s", renderer.frameSummary());
+                // 正文到达了、却一帧都没有交给页面：屏幕上必然是空气泡。
+                // 不把这一条当成功结束，交给宿主按「没能显示出来」给出可见结果
+                // （见 MainActivity.settleStream 的显示校验），而不是让用户干等。
+                contentNeverLand = arrivedChars && renderer.landedFrames() == 0;
+                if (contentNeverLand) {
+                    job.traceLog.mark("never-land", "arrived=1 landed=0");
+                    LogUtil.w(TAG, "content arrived but no frame reached the page (gen=%d, renderer alive until now)",
+                            job.generation);
+                }
+            }
+            // 轨迹的其余内容由 diagEnd 一并写进诊断记录（见下方 renderTrace）
+            job.traceLog.mark("end", "failed=" + st.failed
+                    + " content=" + st.content.length()
+                    + " arrived=" + arrivedChars
+                    + " landed=" + (renderer == null ? -1 : renderer.landedFrames()));
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) { }
             }
@@ -878,7 +924,7 @@ final class ChatStreamRunner {
             // 只有代数匹配才收尾：过期线程不得污染新请求的 UI 与持久化状态
             if (session.isCurrent(job.generation)) {
                 session.setConnection(null);
-                session.onSettled(st.toSettled(job));
+                session.onSettled(st.toSettled(job, contentNeverLand));
             }
         }
     }
@@ -974,6 +1020,14 @@ final class ChatStreamRunner {
 
                         public void onEnd(long now, int chunks, boolean done) {
                             diagEvent(st, "stream-close", "chunks=" + chunks + " done-mark=" + done);
+                        }
+
+                        public SseRound.Shape shape() {
+                            return new SseRound.Shape() {
+                                public void mark(String key, Object value) {
+                                    job.traceLog.mark(key, value);
+                                }
+                            };
                         }
                     }, park);
         } catch (Exception e) {
@@ -1129,6 +1183,9 @@ final class ChatStreamRunner {
         d.kv("result", code + " http=" + st.httpCode + " failed=" + st.failed
                 + " tokens=" + st.promptTokens + "/" + st.completionTokens
                 + " cached=" + st.cachedTokens + " chunks=" + st.chunks);
+        // 渲染轨迹放在最后：排查「发出去了、气泡空白」时先看它，再回头看上面的事件
+        d.kv("renderTrace", job.traceLog.summary());
+        if (contentNeverLand) d.event("never-land", "content arrived, no frame landed");
         if (st.errorDetail != null && st.errorDetail.length() > 0) {
             d.body("error-detail", st.errorDetail, 4000);
         }
@@ -1328,11 +1385,13 @@ final class ChatStreamRunner {
             }
         }
 
-        Settled toSettled(StreamJob job) {
-            return new Settled(failed, job.aiIndex, job.generation, round, httpCode,
+        Settled toSettled(StreamJob job, boolean neverLanded) {
+            Settled s = new Settled(failed, job.aiIndex, job.generation, round, httpCode,
                     errorDetail, trace.toString(), toolHistory.toString(), apiText, content,
                     promptTokens, completionTokens, totalTokens, cachedTokens, finishedAt,
                     partialStart);
+            s.neverLanded = neverLanded;
+            return s;
         }
     }
 
