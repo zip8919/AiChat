@@ -1622,7 +1622,9 @@
     <string name="toolcalls_016">正在调用工具：</string>
     <string name="toolexecutor_001">"以下是刚才图片搜索结果中的前 "</string>
     <string name="toolexecutor_002">" 张图片（已压缩），请结合图像内容回答用户的问题。"</string>
-    <string name="toolexecutor_003">其余图片只提供了链接；如果图片与问题无关，请忽略并在回答中说明。</string>
+    <string name="toolexecutor_003">其余图片只提供了链接；如果图片与问题无关，请忽略并在回答中说明。引用图片时写编号（P1、P2…）。</string>
+    <string name="toolexecutor_004">图片按编号顺序附上：</string>
+    <string name="toolexecutor_005">引用图片时写编号，如 P1；编号以本结果的 images[].ref 为准，P1 就是第 1 张。</string>
     <string name="toolsactivity_001">d.textContent = \'DOM 就绪：\' + document.title;\n</string>
     <string name="toolsactivity_002">console.log(\'已插入一个 div\');</string>
     <string name="toolsactivity_003">复制提示词</string>
