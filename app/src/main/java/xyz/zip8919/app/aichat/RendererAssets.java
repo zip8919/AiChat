@@ -172,11 +172,15 @@ final class RendererAssets {
             // 图片搜索结果：三列网格。用 background-image + cover 而不是 <img>：
             // Chromium 30 没有 object-fit，图片会被按格子比例拉变形。
             ".tool-imgs{padding:8px 8px 2px 8px;font-size:0;}" +
-            ".tool-img-cell{display:inline-block;width:30%;height:86px;" +
-            "margin:0 1.5% 6px 1.5%;vertical-align:top;border-radius:6px;" +
-            "background-color:#eef2f6;background-size:cover;background-position:center;" +
+            // 格子带一行角标（P1、P2…），和模型回答里点到的编号一致；缩略图铺满剩余高度
+            ".tool-img-cell{display:inline-block;position:relative;width:30%;height:86px;" +
+            "margin:0 1.5% 6px 1.5%;vertical-align:top;border-radius:6px;overflow:hidden;" +
             "border:1px solid #dbe4ee;" +
             "-webkit-tap-highlight-color:rgba(100,180,255,0.3);}" +
+            ".tool-img-thumb{width:100%;height:100%;background-color:#eef2f6;" +
+            "background-size:cover;background-position:center;}" +
+            ".tool-img-ref{position:absolute;top:0;left:0;padding:1px 5px;border-radius:0 0 6px 0;" +
+            "background:rgba(21,101,192,0.82);color:#ffffff;font-size:10px;font-weight:bold;}" +
             ".tool-title{color:#1565c0;font-weight:bold;font-size:13px;text-decoration:none;" +
             "word-wrap:break-word;}" +
             ".tool-meta{color:#90a4ae;font-size:11px;margin-top:2px;word-wrap:break-word;}" +
