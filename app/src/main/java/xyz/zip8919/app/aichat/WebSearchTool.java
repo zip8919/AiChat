@@ -117,7 +117,9 @@ public class WebSearchTool {
                     "联网搜索图片，返回图片直链与描述。适合需要展示人物、地点、物体、产品外观、"
                             + "图表、海报等视觉内容的场景。当前模型若支持图片输入，图片会直接随结果提供，"
                             + "你可以看到图像内容并据此回答；不支持时只能拿到链接与描述，"
-                            + "请在回答里说明无法直接查看图片，不要臆测画面细节。");
+                            + "请在回答里说明无法直接查看图片，不要臆测画面细节。"
+                            // 编号要写进工具定义：模型回答里点名「第几张」时得有个唯一的号可用
+                            + "每张图带 ref 编号（P1、P2…），引用图片时写编号。");
             JSONObject imageParams = new JSONObject();
             imageParams.put("type", "object");
             JSONObject imageProps = new JSONObject();
@@ -522,6 +524,8 @@ public class WebSearchTool {
                             JSONObject row = new JSONObject();
                             // 图片地址必须原样保留，任何加工都会让卡片加载不到图
                             row.put("image_url", item.optString("image_url", ""));
+                            // 序号进卡片：模型说的 P2 与用户看到的第 2 张是同一张
+                            row.put("ref", ImageNumerals.ref(i + 1));
                             String t = item.optString("title", "");
                             if (t.length() > 0) row.put("title", sanitizeMarker(t, 120));
                             rows.put(row);
