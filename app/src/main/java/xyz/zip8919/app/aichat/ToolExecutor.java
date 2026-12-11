@@ -111,8 +111,11 @@ final class ToolExecutor {
             String question, Host host) throws Exception {
         int executed = 0;
         int skipped = 0;
-        /** 首个图片工具的原始结果。整轮 tool 消息补齐后才注入，见下方注释。 */
-        String visionSource = null;
+        /**
+         * 本轮所有图片工具的结果，按出现顺序拉平去重（下标 0 = P1）。
+         * 整轮 tool 消息补齐后才注入，见下方注释。
+         */
+        JSONArray visionImages = new JSONArray();
         int total = calls == null ? 0 : calls.length();
         for (int i = 0; i < total; i++) {
             // 打断后立刻停手：原来只在每轮末尾检查 isAlive，用户点了停止仍会把
@@ -171,6 +174,10 @@ final class ToolExecutor {
                 }
             }
 
+            // 图片搜索先发编号再落盘：模型续聊时看到的 tool 结果、注入的图片说明、
+            // 界面卡片用的是同一套 P 号，回答里点「P3」不会再对不上图
+            result = ImageNumerals.stamp(result, name);
+
             // 统计工具调用：错误结果统一是 {"error":...}，据此判失败。
             // 只看有没有抛异常会把「搜索密钥没配」这类软失败算成成功。
             boolean ok = result != null && !result.trim().startsWith("{\"error\"");
@@ -185,9 +192,8 @@ final class ToolExecutor {
             // （An assistant message with 'tool_calls' must be followed by tool messages
             //   responding to each 'tool_call_id'）。
             // 改成记下首个带图的工具结果，等整轮 tool 消息全部补齐后再注入。
-            if (visionSource == null && host.visionEnabled() && hasImages(result)) {
-                visionSource = result;
-            }
+            // 用全部结果而不是首个非空结果：先搜失败的调用不能把后面的图挡在外面
+            if (host.visionEnabled()) ImageNumerals.collect(visionImages, result);
             // 所有工具都打卡片：时间工具此前被跳过，界面上完全看不到
             trace.append(WebSearchTool.buildTraceBlock(name, args, result));
             if (TraceKit.cap(trace)) host.onTraceTrimmed();
@@ -202,19 +208,8 @@ final class ToolExecutor {
         }
         // 整轮 tool 消息已齐全，此时插入多模态 user 消息才是合法顺序：
         // assistant(tool_calls) → tool × N → user(图片)
-        if (visionSource != null) injectImages(conversation, visionSource, host);
+        if (visionImages.length() > 0) injectImages(conversation, visionImages, host);
         return new Outcome(executed, skipped, false);
-    }
-
-    /** 结果里是否带 {@code images} 数组（图片搜索工具的标志）。 */
-    private static boolean hasImages(String result) {
-        if (result == null || result.length() < 2) return false;
-        try {
-            org.json.JSONArray imgs = new org.json.JSONObject(result).optJSONArray("images");
-            return imgs != null && imgs.length() > 0;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     /**
@@ -251,29 +246,17 @@ final class ToolExecutor {
      *   <li>整轮只注入一次——模型有时会连搜三次，第二次再塞两张就是六张图；</li>
      *   <li>一张都下不下来就不注入，退回纯文本（模型至少还有链接与描述可用）。</li>
      * </ul>
+     *
+     * <p>每张图前插一行「P2：描述」，编号与工具结果里的 {@code ref} 一致：
+     * 模型回答里说的 P 号，用户能在卡片里对上同一张图。
      */
-    private static boolean injectImages(JSONArray conversation, String result, Host host) {
-        if (conversation == null || result == null || result.length() < 2) return false;
-        JSONArray images;
-        try {
-            JSONObject json = new JSONObject(result);
-            images = json.optJSONArray("images");
-        } catch (Exception e) {
-            return false;
-        }
-        if (images == null || images.length() == 0) return false;
+    private static boolean injectImages(JSONArray conversation, JSONArray images, Host host) {
+        if (conversation == null || images == null || images.length() == 0) return false;
 
-        JSONArray parts = new JSONArray();
         try {
-            JSONObject text = new JSONObject();
-            text.put("type", "text");
-            text.put("text", Strings.get(R.string.toolexecutor_001)
-                    + Math.min(images.length(), MAX_INJECTED_IMAGES)
-                    + Strings.get(R.string.toolexecutor_002)
-                    + Strings.get(R.string.toolexecutor_003));
-            parts.put(text);
-
             int added = 0;
+            JSONArray blocks = new JSONArray();
+            StringBuilder order = new StringBuilder();
             for (int i = 0; i < images.length() && added < MAX_INJECTED_IMAGES; i++) {
                 JSONObject item = images.optJSONObject(i);
                 if (item == null) continue;
@@ -286,21 +269,46 @@ final class ToolExecutor {
                             LogUtil.preview(url, 120));
                     continue;
                 }
+                String ref = item.optString("ref", "");
+                if (ref.length() == 0) ref = ImageNumerals.ref(i + 1);
+                String title = item.optString("title", "");
+                if (order.length() > 0) order.append("；");
+                order.append(ref);
+                if (title.length() > 0) order.append("：").append(title);
+
+                JSONObject label = new JSONObject();
+                label.put("type", "text");
+                // 编号行不重复描述：上面那行已经列过，这里只要「这一张是几号」
+                label.put("text", ref);
+                blocks.put(label);
+
                 JSONObject img = new JSONObject();
                 img.put("type", "image_url");
                 JSONObject u = new JSONObject();
                 u.put("url", uri);
                 img.put("image_url", u);
-                parts.put(img);
+                blocks.put(img);
                 added++;
             }
 
             if (added == 0) return false;
+            // 说明行放在最前面，一次说清「附了哪几张」；图前的编号行再逐张对齐
+            JSONObject text = new JSONObject();
+            text.put("type", "text");
+            text.put("text", Strings.get(R.string.toolexecutor_001)
+                    + added
+                    + Strings.get(R.string.toolexecutor_002)
+                    + ImageNumerals.injectOrder() + order
+                    + Strings.get(R.string.toolexecutor_003));
+            JSONArray parts = new JSONArray();
+            parts.put(text);
+            for (int i = 0; i < blocks.length(); i++) parts.put(blocks.opt(i));
+
             JSONObject msg = new JSONObject();
             msg.put("role", "user");
             msg.put("content", parts);
             conversation.put(msg);
-            LogUtil.i("ToolExecutor", "vision: injected %d image(s)", added);
+            LogUtil.i("ToolExecutor", "vision: injected %d image(s), refs=%s", added, order);
             return true;
         } catch (Exception e) {
             LogUtil.w("ToolExecutor", "injectImages failed: %s", e.getMessage());
