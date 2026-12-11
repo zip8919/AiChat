@@ -1288,11 +1288,15 @@ public class MessageHtmlRenderer {
                     String title = item.optString("title", "");
                     // 缩略图用 background-image + cover：Chromium 30 没有 object-fit，
                     // 直接放 <img> 会被拉伸变形。加载失败就露出底色，不出现破图标。
-                    out.append("<div class=\"tool-img-cell\" style=\"background-image:url('")
+                    // 角标写编号，和模型回答里的 P 号对得上；编号由结果自带的 ref 决定
+                    String ref = item.optString("ref", "");
+                    out.append("<div class=\"tool-img-cell\"><span class=\"tool-img-ref\">")
+                       .append(esc(ref.length() > 0 ? ref : String.valueOf(i + 1))).append("</span>")
+                       .append("<div class=\"tool-img-thumb\" style=\"background-image:url('")
                        .append(escAttr(cssUrl(url))).append("')\"")
                        .append(" onclick=\"Android.openRemoteImage('")
                        .append(jsArg(url)).append("','").append(jsArg(title)).append("')\"")
-                       .append("></div>");
+                       .append("></div></div>");
                 }
                 out.append("</div>");
             }
