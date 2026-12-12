@@ -532,6 +532,7 @@ final class MarkdownPipeline {
                "<div id=\"msgs\">\n" + bodyHtml + "\n</div>\n" +
                "<script>\n" + RendererAssets.localize(readOnly
                        ? RendererAssets.STATIC_JS + RendererAssets.JS + RendererAssets.READONLY_JS
+                               + RendererAssets.HOST_FEEDBACK_JS
                        : RendererAssets.JS) + "\n</script>\n" +
                "</body>\n</html>";
     }
