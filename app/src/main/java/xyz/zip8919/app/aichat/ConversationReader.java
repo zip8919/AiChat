@@ -385,6 +385,8 @@ final class ConversationReader {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                // 只认当前这一版：换会话时旧页的迟到回调不能替新页收圈
+                if (web != view) return;
                 ViewParent parent = view.getParent();
                 if (parent == bodyHolder) setBusy(false);
             }
@@ -399,17 +401,21 @@ final class ConversationReader {
 
         bodyHolder.addView(v);
         web = v;
-        v.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null);
         // 排版期间先隐身：WebView 是异步出画的，先把上一版内容亮出来再换掉，
         // 用户看到的是「闪一下旧会话」，不如一直空着直到这一版画好。
-        if (progress != null) v.setVisibility(View.INVISIBLE);
+        v.setVisibility(View.INVISIBLE);
         // onPageFinished 在 4.4 上偶尔不来（页面全内联、没有外部资源），
-        // 兜个底把加载圈收掉，免得一直转。
+        // 兜个底把加载圈收掉、正文放出来，免得一直转（转着的时候正文是隐身的）。
+        // 两个回调都只认「当前这一个 WebView」：只读区共用一个进度圈，用户连点两条会话时，
+        // 前一条的迟到回调若照旧收圈，会把后一条还在排版的正文一起亮出来；
+        // 反过来若只收圈不亮正文，后一条就停在空白上（「点开没内容」）。
         ui.postDelayed(new Runnable() {
             public void run() {
+                if (web != v) return;
                 setBusy(false);
             }
         }, 800);
+        v.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null);
         LogUtil.d(TAG, "bindWeb: %d chars", page.length());
     }
 
