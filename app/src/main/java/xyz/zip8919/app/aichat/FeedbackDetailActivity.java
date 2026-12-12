@@ -356,18 +356,19 @@ public class FeedbackDetailActivity extends ThemedActivity {
                     // 否则两个查看器会先后叠上来
                     if (openingRow == thisRow) return;
                     AttachmentViewer.Item target = asText != null ? asText : start;
+                    // 主题包按内容/后缀认出来的（start 为 null）也要能打开：先前只在这里
+                    // 临时建一份，附件列表里没有它，点开什么都没发生。
+                    if (target == null && themeFile) {
+                        target = new AttachmentViewer.Item(name, sizeText, url,
+                                AttachmentViewer.Kind.THEME);
+                    }
                     // 图片要下载后再解码，主题包要解压校验，文字附件要等预览接口：
                     // 点下去到画面出现之间没有任何变化，先把这一行转起来
                     markOpening(thisRow);
                     if (target == null) {
-                        // 地址在解析结果里没对上（类型信息缺失）：主题包仍按主题打开，
-                        // 其他类型交系统，不在这里猜
-                        if (!themeFile) {
-                            if (!openUrl(url)) restoreOpeningRow(thisRow);
-                            return;
-                        }
-                        target = new AttachmentViewer.Item(name, sizeText, url,
-                                AttachmentViewer.Kind.THEME);
+                        // 地址在解析结果里没对上（类型信息缺失）：交系统打开，不在这里猜
+                        if (!openUrl(url)) restoreOpeningRow(thisRow);
+                        return;
                     }
                     AttachmentViewer.open(FeedbackDetailActivity.this, viewer, parsed, target,
                             inlineTheme,
