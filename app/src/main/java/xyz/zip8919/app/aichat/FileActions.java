@@ -348,12 +348,15 @@ final class FileActions {
     }
 
     /**
-     * 预览 / 运行：html、svg 交给 {@link ViewerController} 渲染；
-     * 其它语言交给 {@link JsRunnerActivity}（能跑 JS，也能看纯文本输出）。
+     * 预览 / 运行：html、svg 交给查看器（源码与渲染效果可切换）；
+     * 脚本交给 {@link JsRunnerActivity} 直接执行；
+     * 其余文本进查看器的源码页（带高亮，可复制、可另存），不再塞进 JS 运行器——
+     * 那段文本本来就不是脚本，进运行器只会得到一个「脚本出错」的控制台。
      */
     static void previewCode(final Activity a, final ViewerController viewer, final File f) {
         if (a == null || f == null || !f.isFile()) return;
-        if (isImage(f.getName())) {
+        final String name = f.getName();
+        if (isImage(name)) {
             previewImage(a, f);
             return;
         }
@@ -368,12 +371,16 @@ final class FileActions {
                             AcToast.show(a, Strings.get(R.string.fileactions_019));
                             return;
                         }
-                        String lang = sniffLang(f.getName(), content);
-                        LogUtil.i(TAG, "previewCode: %s lang=%s", f.getName(), lang);
-                        if ("html".equals(lang) || "svg".equals(lang)) {
-                            viewer.showCode(lang, content);
+                        String lang = sniffLang(name, content);
+                        LogUtil.i(TAG, "previewCode: %s lang=%s", name, lang);
+                        // 判据看后缀：.mjs / .jsx / .cjs 在高亮表里没有对应语言（lang 为空），
+                        // 但它们是脚本，运行器才是该去的地方
+                        if (FileKinds.isRunnable(lang) || FileKinds.isScriptFile(name)) {
+                            a.startActivity(MainActivity.newJsRunnerIntent(a, content,
+                                    lang.length() > 0 ? lang : "js"));
                         } else {
-                            a.startActivity(MainActivity.newJsRunnerIntent(a, content, lang));
+                            // 查看器默认源码视图；html / svg / md 右上角还能切到渲染效果
+                            viewer.showDocument(name, lang, content);
                         }
                     }
                 });
