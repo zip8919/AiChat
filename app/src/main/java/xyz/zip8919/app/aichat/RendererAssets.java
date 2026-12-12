@@ -2980,6 +2980,8 @@ final class RendererAssets {
             "var keep={showTableViewer:1,showImageViewer:1};" +
             "for(var i=0;i<f.length;i++){if(keep[f[i]])continue;" +
             "try{window[f[i]]=function(){};}catch(e){}}" +
+            // 标记「这一页是只读页」：点击反馈脚本据此决定要不要接管（见 HOST_FEEDBACK_JS）
+            "try{window.AC_PAGE_STATIC=true;}catch(e){}" +
             "try{window.__TH_DIAG=false;}catch(e){}" +
             // 只读页没有消息菜单，三行点按钮只会显示一个没有功能的控件：直接去掉。
             // 工具卡片的折叠照常保留——那只改本地 DOM，不动任何数据。
@@ -3023,6 +3025,8 @@ final class RendererAssets {
             "try{if(!el||!el.parentNode)return;" +
             "el.setAttribute('data-ac-busy','1');" +
             "el.setAttribute('data-ac-busy-at',''+(new Date().getTime()));" +
+            // 同时记到 window 上：宿主复原时先按它找元素，找不到再退到选择器
+            "window.__acOpenEl=el;window.__acOpenAt=(new Date().getTime());" +
             "el.setAttribute('data-ac-busy-html',el.innerHTML);" +
             "el.setAttribute('data-ac-busy-style',el.getAttribute('style')||'');" +
             "el.className=(el.className||'')+' ac-opening';" +
@@ -3098,9 +3102,13 @@ final class RendererAssets {
             "document.addEventListener('click',function(e){" +
             "var t=e.target,imgEl=null,tableEl=null,linkEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
-            "var tag=t.tagName.toUpperCase();" +
+            // SVG 元素（公式矢量图、图标）没有 tagName，只有 nodeName；直接读
+            // t.tagName.toUpperCase() 会在点中 <path> 这类子节点时抛异常，
+            // 整段点击处理当场断掉——表现就是「只读页点图片、点公式没反应」。
+            "var tag=''+((t.tagName||t.nodeName)||'');tag=tag.toUpperCase();" +
+            "var inSvg=(t.namespaceURI==='http://www.w3.org/2000/svg');" +
             "if(tag==='BUTTON')isBtn=true;" +
-            "if(!imgEl&&(tag==='IMG'||tag==='SVG'))imgEl=t;" +
+            "if(!imgEl&&(tag==='IMG'||tag==='SVG'||inSvg))imgEl=t;" +
             "if(!tableEl&&tag==='TABLE')tableEl=t;" +
             // 块级公式整行居中，图只占中间一小块，两侧留白也算这一块的一部分。
             // 点在留白上找不到 img，会让人以为「这块点不动」，所以往上找时
@@ -3131,7 +3139,7 @@ final class RendererAssets {
             "e.preventDefault();e.stopPropagation();" +
             "var all=[],items=document.querySelectorAll('.msg img, .msg svg'),ci=-1;" +
             "for(var i=0;i<items.length;i++){" +
-            "var itag=items[i].tagName.toUpperCase();" +
+            "var itag=''+((items[i].tagName||items[i].nodeName)||'');itag=itag.toUpperCase();" +
             // 与聊天页同一口径认公式位图：行内是 img.math-inline，块级外面套 .math-block。
             // 这个标记决定查看器要不要给「源码」入口，两边不一致会出现
             // 「同一张图在聊天页能看源码、在查看页看不到」。
@@ -3159,6 +3167,11 @@ final class RendererAssets {
             "toView('image:'+ci+'|'+JSON.stringify(all));}" +
             "return false;}" +
             "},false);" +
+            // 更早的消息：只读页只画最近一段，顶部的「上滑查看更早」在只读页里点了没反应
+            // （那个函数在 STATIC_JS 里被清空）。留着等于给用户一个死按钮，直接收掉。
+            "try{var oh=document.getElementById('older-hint');" +
+            "if(oh&&oh.parentNode)oh.parentNode.removeChild(oh);}catch(e){}" +
+            // 点开查看器的等待反馈与复原动作由 HOST_FEEDBACK_JS 补上（本段之后执行）。
             "window.__acAddCopy=addCopy;" +
             "addCopy();" +
             "window.addEventListener('load',function(){addCopy();});" +
@@ -3167,6 +3180,39 @@ final class RendererAssets {
             "var a=rs[i].addedNodes;if(!a)continue;" +
             "for(var j=0;j<a.length;j++){if(hasPre(a[j])){sync();return;}}}});" +
             "mo.observe(document.body,{childList:true,subtree:true});}catch(e){}" +
+            "})();\n";
+
+    /**
+     * 只读页「点开查看器」的收尾：宿主在查看器出画后调 {@code __acOpenDone()}
+     * 把被点的图片 / 表格从转圈还原成原样。
+     *
+     * <p>为什么必须有一个：{@link #STATIC_JS} 会把 {@code __acOpenBusy} 这一套连同
+     * {@code __holdRender} 的暂停逻辑一起清掉，而 {@link ViewerController#pageBusy}
+     * 是按「页面已经接管了点击反馈」来判断的——页面没换转圈时它既不补转场也不挂
+     * 全屏提示，于是从点击到查看器出画这一整段界面上什么都没有，用户看到的就是
+     * 「只读页点了图片 / 表格没反应」。
+     *
+     * <p>实现在 {@link #READONLY_JS} 之后：READONLY_JS 自己的 {@code busy()} 才是
+     * 点击当下真正生效的那一份，这里只补上宿主复原时要找的 {@code __acOpenDone}。
+     * 只读写本页 DOM，不碰任何数据，也不碰 {@code window.Android}。
+     */
+    static final String HOST_FEEDBACK_JS =
+            "(function(){" +
+            "if(!window.AC_PAGE_STATIC)return;" +
+            "window.__acOpenDone=function(){" +
+            "var t=window.__acOpenEl||document.querySelector('[data-ac-busy=\"1\"]');" +
+            "window.__acOpenEl=null;window.__acOpenAt=0;" +
+            "if(!t)return;" +
+            "try{var h=t.getAttribute('data-ac-busy-html');" +
+            "if(h!==null){t.innerHTML=h;t.removeAttribute('data-ac-busy-html');}" +
+            "var st=t.getAttribute('data-ac-busy-style');" +
+            "if(st)t.setAttribute('style',st);else t.removeAttribute('style');" +
+            "t.removeAttribute('data-ac-busy-at');" +
+            "t.removeAttribute('data-ac-busy');" +
+            "t.className=(''+t.className).replace(/\\s*ac-opening/g,'');" +
+            "}catch(e){}};" +
+            // 宿主关掉查看器、或查看器根本没弹出来时也得收：与聊天页同名同义
+            "window.__acOpenBail=window.__acOpenDone;" +
             "})();\n";
 
     /** 页面脚本：复制 / 保存按钮、工具卡片折叠、流式更新、图片预览桥接。 */
