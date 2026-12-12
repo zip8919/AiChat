@@ -384,10 +384,10 @@ final class AttachmentViewer {
                             AcToast.show(activity, Strings.get(R.string.feedbackdetailactivity_025));
                         }
                         String fileLang = FileKinds.languageOf(it.name);
-                        if (FileKinds.isRunnable(fileLang)) {
+                        if (isScript(it.name, fileLang)) {
                             // 脚本文件：直接进运行器，带控制台与报错，功能与聊天页代码块的「运行」一致
                             activity.startActivity(MainActivity.newJsRunnerIntent(
-                                    activity, body, fileLang));
+                                    activity, body, fileLang.length() > 0 ? fileLang : "js"));
                             return;
                         }
                         // HTML / SVG 带上可预览标记：查看器默认看源码，右上角切到渲染效果，
@@ -397,6 +397,17 @@ final class AttachmentViewer {
                 });
             }
         }, "aichat-attachment-text").start();
+    }
+
+    /**
+     * 这段附件是不是脚本：能直接进运行器，而不是只看源码。
+     *
+     * <p>两条判据都要：{@link FileKinds#languageOf} 认出来的 {@code js}，以及按后缀
+     * 认出来的脚本（{@code .mjs} / {@code .jsx} / {@code .cjs} 在高亮表里没有语言）。
+     * 只看高亮语言时，这类脚本打开后只有源码，「运行」入口永远不会出现。
+     */
+    private static boolean isScript(String name, String lang) {
+        return FileKinds.isRunnable(lang) || FileKinds.isScriptFile(name);
     }
 
     /**
