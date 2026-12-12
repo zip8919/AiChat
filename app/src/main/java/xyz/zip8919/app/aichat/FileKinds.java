@@ -69,6 +69,18 @@ final class FileKinds {
         return "js".equals(lang);
     }
 
+    /**
+     * 按文件名判断能不能在查看器里「运行」。
+     *
+     * <p>{@link #languageOf} 只认一小组后缀，{@code .mjs}、{@code .jsx}、
+     * {@code .cjs} 这类脚本落到空串上，于是「打开」变成纯源码预览，右上角没有运行入口。
+     * 运行器本身只关心「这是不是一段脚本」，认后缀比认高亮语言更准。
+     */
+    static boolean isScriptFile(String name) {
+        String ext = extension(name);
+        return ext.equals("js") || ext.equals("mjs") || ext.equals("cjs") || ext.equals("jsx");
+    }
+
     /** 扩展名判断：部分 ROM 给的 MIME 不可信，两边都看。 */
     static boolean looksLikeImage(String name, String mime) {
         if (mime != null && mime.toLowerCase(Locale.US).startsWith("image/")) return true;
