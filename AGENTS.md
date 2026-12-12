@@ -182,7 +182,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `MarkdownPage` / `SourcePage` | `.md` 预览页 / 源码页的 HTML 壳 | 不做源码高亮（那是 `CodeHighlighter`） |
 | `ViewerController` | 图片 / 表格 / HTML·SVG 全屏预览；附件查看；四类查看器共用的「打开中」提示条（点击那一刻出现，页面出画后淡出，`LOADING_WATCHDOG_MS` 到点兜底收起） | 不持有会话状态；页面已经换成转圈的不再重复提示（`pageBusy`），出画后负责通知页面收起（`__acOpenDone`） |
 | `PressFeedback` | 点击入口的即时反馈：按下态、隔一帧再跳转 | 不持有 Activity；只记最近一个被点控件 |
-| `ConversationReader` | 只查看模式下把一条会话按聊天页那套排版渲染出来（`MessageHtmlRenderer` + `buildPage(..., readOnly=true)`，markdown / 代码高亮 / 公式 / 表格 / 来源齐全）；可点的东西与聊天页同一套：公式 / 表格 / 图片点开放大、链接交系统浏览器、代码块可复制可保存、思考块与工具卡片与来源可折叠 | 不改会话；点击首选白名单 JS 桥 `AcReadonly.view(动作, 载荷)`（`ConversationReader.ReadonlyBridge`，只认 `url:` / `table:` / `image:` / `save:` 四类），`aichat-view:` 自定义地址经 `shouldOverrideUrlLoading` 只作兜底——那台词典笔的 WebView 不触发 `shouldOverrideUrlLoading`，纯靠地址时只读页点了没反应；两条通道最后都进 `ConversationReader.dispatch`，`READONLY_JS` 的 `toView()` 负责先解码再交桥，改一边必须改另一边；<b>公式不要单独弹源码框</b>——与聊天页一致走图片查看器，源码入口由 `ViewerController` 按图片项上的 `math` 标记给，只读页只负责把 `math` 标对（`img.math-inline` 或父层 `.math-block`）；`STATIC_JS` 只清空「会改数据」的桥函数，`showTableViewer` / `showImageViewer` 必须保留（静态排版要用），`toggleThinking` / `toggleTool` / `toggleSources` 也不能清（折叠要用）；聊天页脚本建好的 `.copy-btn` / `.save-btn` 在只读页里是死的（onclick 调 `window.Android`），由 `READONLY_JS.addCopy` 接管 onclick，不能因为按钮已存在就跳过；WebView 只能挂进自己的 `bodyHolder`（重复挂载会抛 `IllegalStateException`，表现为点开就闪退）；公式引擎不可用时退化成源码文本 |
+| `ConversationReader` | 只查看模式下把一条会话按聊天页那套排版渲染出来（`MessageHtmlRenderer` + `buildPage(..., readOnly=true)`，markdown / 代码高亮 / 公式 / 表格 / 来源齐全）；可点的东西与聊天页同一套：公式 / 表格 / 图片点开放大、链接交系统浏览器、代码块可复制可保存、思考块与工具卡片与来源可折叠 | 不改会话；点击首选白名单 JS 桥 `AcReadonly.view(动作, 载荷)`（`ConversationReader.ReadonlyBridge`，只认 `url:` / `table:` / `image:` / `save:` 四类），`aichat-view:` 自定义地址经 `shouldOverrideUrlLoading` 只作兜底——那台词典笔的 WebView 不触发 `shouldOverrideUrlLoading`，纯靠地址时只读页点了没反应；两条通道最后都进 `ConversationReader.dispatch`，`READONLY_JS` 的 `toView()` 负责先解码再交桥，改一边必须改另一边；<b>公式不要单独弹源码框</b>——与聊天页一致走图片查看器，源码入口由 `ViewerController` 按图片项上的 `math` 标记给，只读页只负责把 `math` 标对（`img.math-inline` 或父层 `.math-block`）；`STATIC_JS` 只清空「会改数据」的桥函数，`showTableViewer` / `showImageViewer` 必须保留（静态排版要用），`toggleThinking` / `toggleTool` / `toggleSources` 也不能清（折叠要用）；聊天页脚本建好的 `.copy-btn` / `.save-btn` 在只读页里是死的（onclick 调 `window.Android`），由 `READONLY_JS.addCopy` 接管 onclick，不能因为按钮已存在就跳过；WebView 只能挂进自己的 `bodyHolder`（重复挂载会抛 `IllegalStateException`，表现为点开就闪退）；公式引擎不可用时退化成源码文本；点击处理里读 `t.tagName` 必须写 `tagName || nodeName`，点到 SVG 子节点（公式矢量图的 `<path>`）时 `tagName` 是 `undefined`，一处抛错整段点击处理作废；`STATIC_JS` 会清掉 `__acOpenBusy` 那一套，只读页的「打开中」由 `READONLY_JS` 的 `busy()` 标记、`HOST_FEEDBACK_JS` 的 `__acOpenDone` 复原（`ViewerController.releasePageBusy` 调它），三段里少一段就是「点开查看器后整页没有反馈」 |
 | `ViewerBg` / `ViewerExport` | 查看器背景设置 / 导出 PNG·JPEG | 不做解码决策 |
 | `FullscreenInputActivity` | 全屏输入编辑，完成后回填主输入框 | 不做草稿持久化（主输入框是唯一数据源） |
 | `MessageQueue` | 排队发送（每条带原话与附件快照） | 不知道消息内容怎么发 |
@@ -190,8 +190,8 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `AttachmentFiles` | 图片：拷进私有目录、导入、缩略图、data URI | 不做文本解码 |
 | `ImageTokens` | 图片 token 估算 + 发图像素预算 | 纯函数，不读文件 |
 | `CropActivity` / `CropView` | 图片裁剪：框选、旋转、输出 | 不发网络请求，不进会话 |
-| `FileKinds` | 扩展名 → 高亮语言 / 能否预览 / 能否运行 | 纯函数，可单测 |
-| `FileIcons` / `FileIconBinder` / `FileActions` | 图标自绘、列表绑定、打开/分享/预览 | 不做文件读写策略 |
+| `FileKinds` | 扩展名 → 高亮语言 / 能否预览 / 能否运行 / 是否脚本文件（`isScriptFile` 认 `.js` `.mjs` `.cjs` `.jsx`，高亮表里没有后三种） | 纯函数，可单测 |
+| `FileIcons` / `FileIconBinder` / `FileActions` | 图标自绘、列表绑定、打开/分享/预览；预览的分派：脚本（`isScriptFile`）进 `JsRunnerActivity`，其余文本进 `ViewerController.showDocument` 的源码页（html / svg / md 可切渲染），不要一律丢进运行器 | 不做文件读写策略 |
 | `ConfigManager` | 提供商 / 模型 / 思考等级的读写与校验 | 不碰 UI；改名必须同步模型引用 |
 | `Endpoint` | 地址拼装纯函数：`join` / `chatUrl` / `tidyChatPath` / `deriveName` | 不发请求，不读配置 |
 | `PresetStore` | 提示词预设存取（上限 20，重名自动编号） | 不碰 UI，不认识 SettingsActivity |
