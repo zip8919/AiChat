@@ -341,7 +341,8 @@ final class ViewerController {
         imageTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
         // 点击那一下的反馈。页面若不接管，转场由这里给出；页面已接管时，整段等待
         // 早已有转圈，dialog 直接出第一张，不重复闪一下。
-        if (!pageBusy(imageTapAt, imageLoading)) pulseLoading(imageLoading);
+        if (pageBusy(imageTapAt, imageLoading)) deferredPageBusy(imageLoading);
+        else pulseLoading(imageLoading);
         imagePage = page;
         loadAfterLayout(imageWebView, new Runnable() {
             public void run() { loadCurrentImage(); }
@@ -686,7 +687,8 @@ final class ViewerController {
         showOpening(tableLoading, R.string.viewercontroller_015,
                 themeBackdrop(0xFF000000), spinnerColor(0xFFFFFFFF));
         // 页面上已经切到「打开中」的，转圈和遮罩都不必再闪一次
-        if (pageBusy(tableTapAt, tableLoading)) tableLoading.setVisibility(View.GONE);
+        if (pageBusy(tableTapAt, tableLoading)) deferredPageBusy(tableLoading);
+        else endLoading(tableLoading);
         PressFeedback.postNextFrame(new Runnable() {
             public void run() {
                 loadAfterLayout(tableWebView, new Runnable() {
@@ -1081,7 +1083,8 @@ final class ViewerController {
         Button close = (Button) view.findViewById(R.id.viewer_close);
 
         final boolean canPreview = FileKinds.isPreviewable(docName, docLang);
-        final boolean canRun = FileKinds.isRunnable(docLang);
+        // 后缀也是判据：.mjs / .jsx / .cjs 在高亮表里没有语言，只看 docLang 就没有运行入口
+        final boolean canRun = FileKinds.isRunnable(docLang) || FileKinds.isScriptFile(docName);
         if (canPreview || canRun) {
             docPreviewBtn.setText(canRun ? Strings.get(R.string.viewercontroller_006) : Strings.get(R.string.viewercontroller_007));
             docPreviewBtn.setVisibility(View.VISIBLE);
@@ -1418,6 +1421,23 @@ final class ViewerController {
         boolean busy = tappedAt > 0 && gap >= 0 && gap < PAGE_BUSY_WINDOW_MS;
         LogUtil.d(TAG, "pageBusy: gap=%dms busy=%s", gap, busy);
         return busy;
+    }
+
+    /**
+     * 页面已经接管时，等待反馈留在页面上，但必须先给一句「正在打开」。
+     *
+     * <p>整段等待里查看器是空的：页面那边被点的图换成了转圈，对话框这边只有一张
+     * 还没出画的 WebView。把整屏提示条立刻显示出来，出画后再收起——
+     * 和直接 {@link #pulseLoading} 的区别只是它已经现在就可见，点击与出画之间
+     * 不会再出现「什么都没有」的空白。
+     */
+    private void deferredPageBusy(View loading) {
+        if (loading == null) return;
+        loading.animate().cancel();
+        loading.setAlpha(1f);
+        loading.setScaleX(1f);
+        loading.setScaleY(1f);
+        loading.setVisibility(View.VISIBLE);
     }
 
     /**
