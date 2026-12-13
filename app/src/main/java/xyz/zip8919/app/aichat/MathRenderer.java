@@ -610,6 +610,245 @@ final class MathRenderer {
         }
         return out.toString();
     }
+    /**
+     * 裸 LaTeX 预规范化：只修 jlatexmath 一定抛异常或一定画不出的写法。
+     *
+     * <p>为什么必须在这里做：{@code \ce{…}} 有 {@link #ceToLatex} 兜底，但
+     * {@code $…$} / {@code \[…\]} 分支把模型原文直接交给 jlatexmath。模型常写
+     * amsmath 的 {@code \xrightleftharpoons}（库里没有，ParseException 后整条公式
+     * 退化成源码块）和 {@code \mathrm{…浓硫酸…}}（数学字体无汉字字形，4.4 上画空白）。
+     *
+     * <p><b>支持边界</b>：只认 {@code {...}} / {@code [...]} 形式的参数；花括号按深度
+     * 配对，{@code \{} / {@code \}} 当转义符号不参与配对；不处理 {@code \verb}、
+     * {@code \begin{verbatim}} 这类改变 catcode 的写法；{@code \xrightarrow abc}
+     * 这种单 token 参数不识别。任何结构不完整（缺右括号、结尾孤立反斜杠）都返回原串，
+     * 宁可整条退化也不返回半条公式。
+     *
+     * <p><b>幂等</b>：输出里不再含不支持的宏，汉字一定落在 {@code \text{\sf …}} 内，
+     * 二次调用结果不变，所以缓存 key 可以直接用规范化后的串。
+     *
+     * <p>不支持 {@code \xRightarrow} 之类时不要瞎猜：下面清单是对 0.2.0 实际解析出来的。
+     */
+    static String normalizeBareLatex(String formula) {
+        if (formula == null || formula.length() == 0) return formula;
+        try {
+            int[] pos = new int[] {0};
+            String normalized = parseMathSegment(formula, pos, '\0');
+            if (normalized == null || pos[0] != formula.length()) return formula;
+            if (!normalized.equals(formula)) {
+                LogUtil.v(TAG, "latex normalize: %s -> %s",
+                        LogUtil.preview(formula, 80), LogUtil.preview(normalized, 80));
+            }
+            return normalized;
+        } catch (Throwable t) {
+            // 规范化是锦上添花：任何意外都退回原串，让下游按原样渲染或走降级块。
+            LogUtil.w(TAG, "latex normalize FAILED, keep original: %s",
+                    LogUtil.preview(formula, 80));
+            return formula;
+        }
+    }
+
+    /**
+     * 解析一段数学模式内容；{@code close == 0} 表示解析到串尾。
+     *
+     * <p>返回 null 表示结构不完整，调用方据此整串回退。递归只发生在花括号组和
+     * {@code [...]} 参数上，避免把 {@code \text} 里的文字当数学重排。
+     */
+    private static String parseMathSegment(String s, int[] pos, char close) {
+        StringBuilder out = new StringBuilder(s.length() + 16);
+        int n = s.length();
+        while (pos[0] < n) {
+            char c = s.charAt(pos[0]);
+            if (close != 0 && c == close) {
+                pos[0]++;
+                return out.toString();
+            }
+            if (c == '}') {
+                // 顶层遇到未配对的右括号：公式本身已坏，交给上层回退原串
+                return null;
+            }
+            if (c == '{') {
+                pos[0]++;
+                String inner = parseMathSegment(s, pos, '}');
+                if (inner == null) return null;
+                out.append('{').append(inner).append('}');
+                continue;
+            }
+            if (c == '\\') {
+                int next = pos[0] + 1;
+                if (next >= n) return null;
+                char n1 = s.charAt(next);
+                if (!isAsciiLetter(n1)) {
+                    // \{ \} \  \\ 成对透传；\{ 不参与括号配对，这是有意为之的边界
+                    out.append(c).append(n1);
+                    pos[0] = next + 1;
+                    continue;
+                }
+                int start = pos[0];
+                int k = next;
+                while (k < n && isAsciiLetter(s.charAt(k))) k++;
+                String cmd = s.substring(start, k);
+                pos[0] = k;
+                String arrow = degradeArrowFor(cmd);
+                if (arrow != null) {
+                    if (!appendDegradedArrow(s, pos, out, arrow)) return null;
+                    continue;
+                }
+                if (cmd.equals("\\text") || cmd.equals("\\mbox")) {
+                    if (!appendTextCommand(s, pos, out, cmd)) return null;
+                    continue;
+                }
+                // 其余命令原样保留；后面的 {...} 由循环递归处理，其中的汉字会被换成
+                // \text{\sf …}，于是 \mathrm{CH_3 浓 H_2O} 变成
+                // \mathrm{CH_3 \text{\sf 浓} H_2O}，ASCII 仍走数学字体。
+                out.append(cmd);
+                continue;
+            }
+            if (isCjkChar(c)) {
+                int end = pos[0];
+                while (end < n && (isCjkChar(s.charAt(end))
+                        || isWhitespaceChar(s.charAt(end)))) end++;
+                // 尾随空白留给主循环（数学模式本来就吞空白），避免 `浓 ` 产生尾部 \ 
+                int trimmed = end;
+                while (trimmed > pos[0] && isWhitespaceChar(s.charAt(trimmed - 1))) trimmed--;
+                appendPlainText(out, s.substring(pos[0], trimmed));
+                pos[0] = trimmed;
+                continue;
+            }
+            out.append(c);
+            pos[0]++;
+        }
+        return close == 0 ? out.toString() : null;
+    }
+
+    /**
+     * 不支持的 amsmath 箭头 → jlatexmath 能画的等价写法；支持的返回 null。
+     *
+     * <p>实测 0.2.0：{@code \xrightarrow} / {@code \xleftarrow} 原生支持，不动；
+     * {@code \xrightleftharpoons}、{@code \xleftrightarrow}、{@code \xlongequal}、
+     * {@code \xRightarrow}、{@code \xLeftarrow}、{@code \xLeftrightarrow}、
+     * {@code \xmapsto}、{@code \longequal} 都不存在。这里只做同名降级，
+     * 不认识的宏原样留给下游（让 ParseException 走 fallback，避免把别的语法改坏）。
+     */
+    private static String degradeArrowFor(String cmd) {
+        if (cmd.equals("\\xrightleftharpoons")) return "\\rightleftharpoons";
+        if (cmd.equals("\\xleftrightarrow")) return "\\leftrightarrow";
+        if (cmd.equals("\\xlongequal")) return "=";
+        if (cmd.equals("\\xRightarrow")) return "\\Rightarrow";
+        if (cmd.equals("\\xLeftarrow")) return "\\Leftarrow";
+        if (cmd.equals("\\xLeftrightarrow")) return "\\Leftrightarrow";
+        if (cmd.equals("\\xmapsto")) return "\\mapsto";
+        return null;
+    }
+
+    /**
+     * 解析 {@code [下方]{上方}} 并压成 overset 包 underset 的箭头。
+     *
+     * <p>顺序与 {@link #appendCeArrow} 一致：先 underset 再 overset，保证只有一侧
+     * 有条件时不会画成「箭头挂着一侧偏出去的条件」。空参数（{@code []}、{@code [\ ]}、
+     * {@code {}}）当没写条件；缺花括号参数时只保留箭头，不吞后面的字符。
+     */
+    private static boolean appendDegradedArrow(String s, int[] pos,
+                                               StringBuilder out, String arrow) {
+        int n = s.length();
+        while (pos[0] < n && isWhitespaceChar(s.charAt(pos[0]))) pos[0]++;
+        String below = null;
+        if (pos[0] < n && s.charAt(pos[0]) == '[') {
+            pos[0]++;
+            String arg = parseMathSegment(s, pos, ']');
+            if (arg == null) return false;
+            if (!isBlankLatexArg(arg)) below = arg;
+        }
+        while (pos[0] < n && isWhitespaceChar(s.charAt(pos[0]))) pos[0]++;
+        String above = null;
+        if (pos[0] < n && s.charAt(pos[0]) == '{') {
+            pos[0]++;
+            String arg = parseMathSegment(s, pos, '}');
+            if (arg == null) return false;
+            if (!isBlankLatexArg(arg)) above = arg;
+        }
+        String core = arrow;
+        if (below != null) core = "\\underset{" + below + "}{" + core + "}";
+        if (above != null) core = "\\overset{" + above + "}{" + core + "}";
+        out.append(core);
+        return true;
+    }
+
+    /**
+     * {@code \text{…}} / {@code \mbox{…}}：参数含非 ASCII 时切到无衬线文本。
+     *
+     * <p>4.4 词典笔上 {@code \text} 默认走 java.awt.Font("Serif")，系统没有衬线汉字
+     * 回退，汉字直接空白；{@code \sf} 会换成 SansSerif，系统回退里有 DroidSansFallback。
+     * 已经是 {@code \text{\sf …}} 的原样返回，保证幂等。
+     *
+     * <p>参数按原始文本取（不做数学重排），因为 text 模式里 {@code _ ^ &} 都是字面量。
+     */
+    private static boolean appendTextCommand(String s, int[] pos,
+                                             StringBuilder out, String cmd) {
+        int n = s.length();
+        if (pos[0] >= n || s.charAt(pos[0]) != '{') {
+            out.append(cmd);
+            return true;
+        }
+        pos[0]++;
+        int contentStart = pos[0];
+        int depth = 1;
+        while (pos[0] < n) {
+            char c = s.charAt(pos[0]);
+            if (c == '\\' && pos[0] + 1 < n) {
+                // \{ \} 不参与配对；极端写法不支持，这里按成对转义跳过
+                pos[0] += 2;
+                continue;
+            }
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    String arg = s.substring(contentStart, pos[0]);
+                    pos[0]++;
+                    if (hasNonAscii(arg) && !startsWithSfSwitch(arg)) {
+                        out.append("\\text{\\sf ").append(arg).append('}');
+                    } else {
+                        out.append(cmd).append('{').append(arg).append('}');
+                    }
+                    return true;
+                }
+            }
+            pos[0]++;
+        }
+        return false;
+    }
+
+    /** 参数是否等于没写：空白与常见空白命令都算空。 */
+    private static boolean isBlankLatexArg(String arg) {
+        // 先删空白命令再 trim：顺序反过来会把 "[\ ]" 先削成 "\"，删不干净
+        String t = arg.replace("\\ ", "").replace("\\,", "").replace("\\;", "")
+                .replace("\\!", "").replace("\\quad", "").replace("\\qquad", "");
+        return t.trim().length() == 0;
+    }
+
+    /** 是否已有 {@code \sf} 字体开关（避免二次调用变成 {@code \sf \sf}）。 */
+    private static boolean startsWithSfSwitch(String arg) {
+        int i = 0;
+        while (i < arg.length() && isWhitespaceChar(arg.charAt(i))) i++;
+        if (!arg.startsWith("\\sf", i)) return false;
+        int after = i + 3;
+        // \sffamily 是另一个（本库不支持的）宏，不能当成已切换
+        return after >= arg.length() || !isAsciiLetter(arg.charAt(after));
+    }
+
+    private static boolean hasNonAscii(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7F) return true;
+        }
+        return false;
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
     private static String renderLatexImg(String formula, boolean block, float density) {
         // 公式字色跟随主题：早期固定白底黑字，深色模式下就是一块刺眼的白色方块。
         // 现在背景透明、字色取 ac_text。key 必须带上字色 —— 否则浅色下渲染的缓存
@@ -630,7 +869,11 @@ final class MathRenderer {
             }
         } catch (Throwable ignored) {
         }
-        String key = formula + (block ? "b" : "i") + ":" + Integer.toHexString(fgColor)
+        // 缓存 key 用规范化后的串：\xrightleftharpoons 与手写 \overset{…}{\rightleftharpoons}
+        // 是同一张图，不规范化就会各存一份；而规范化幂等，不会出现 key 抖动。
+        // alt / 降级块仍用原始串，用户看到的应是模型实际写的那条。
+        String normalized = normalizeBareLatex(formula);
+        String key = normalized + (block ? "b" : "i") + ":" + Integer.toHexString(fgColor)
                 + ":" + Integer.toHexString(fallbackBg) + ":" + Integer.toHexString(fallbackFg);
         boolean transientFrame = Boolean.TRUE.equals(TRANSIENT.get());
         String cached = transientFrame ? frameCache.get(key) : null;
@@ -646,7 +889,7 @@ final class MathRenderer {
         float textSize = (block ? 24f : 18f) * scale;
 
         try {
-            JLatexMathDrawable d = JLatexMathDrawable.builder(formula)
+            JLatexMathDrawable d = JLatexMathDrawable.builder(normalized)
                     .textSize(textSize).background(0x00000000).color(fgColor).build();
             int w = d.getIntrinsicWidth();
             int h = d.getIntrinsicHeight();
@@ -654,7 +897,7 @@ final class MathRenderer {
             if (w > 0 && h > 0) {
                 int maxW = (int)(400 * density);
                 if (w > maxW) { float s = (float) maxW / w;
-                    d = JLatexMathDrawable.builder(formula).textSize(textSize * s)
+                    d = JLatexMathDrawable.builder(normalized).textSize(textSize * s)
                             .background(0x00000000).color(fgColor).build();
                     w = maxW; h = (int)(h * s);
                 }
