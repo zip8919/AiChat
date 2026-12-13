@@ -7,6 +7,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 /**
@@ -22,6 +23,7 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
 
     private EditText templateEdit;
     private Button btnReset, btnSave;
+    private TextView stateView;
     private String original;
 
     @Override
@@ -33,6 +35,8 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
         templateEdit = (EditText) findViewById(R.id.template_edit);
         btnReset = (Button) findViewById(R.id.btn_reset);
         btnSave = (Button) findViewById(R.id.btn_save);
+        stateView = (TextView) findViewById(R.id.template_state);
+        refreshState();
 
         // 模板五 六千字，{desc} 加 18 个设备占位符全都可用，逐字敲大括号不现实
         PlaceholderChips.attach(
@@ -52,6 +56,20 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
                 confirmReset();
             }
         });
+    }
+
+    /**
+     * 标出当前用的是哪一套模板。
+     *
+     * <p>清空内容保存会静默回退到内置默认：此前只弹一次「已恢复内置默认模板」，
+     * 用户很容易读成「保存成功」，再进这一页也看不出自己改的东西还在不在。
+     * 状态常驻在编辑区上方，切换后立刻反映，不依赖那一次 Toast。
+     */
+    private void refreshState() {
+        if (stateView == null) return;
+        stateView.setText(ThemePromptStore.isCustomized(this)
+                ? R.string.activity_theme_prompt_006
+                : R.string.activity_theme_prompt_005);
     }
 
     private void save() {
@@ -83,6 +101,7 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
                         templateEdit.setText(original);
                         templateEdit.setSelection(0);
                         toast(Strings.get(R.string.themeprompttemplateactivity_008));
+                        refreshState();
                     }
                 })
                 .setNegativeButton(Strings.get(R.string.themeprompttemplateactivity_009), null)
