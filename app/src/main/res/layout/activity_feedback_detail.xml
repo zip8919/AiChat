@@ -202,6 +202,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/feedbackdetailactivity_011" />
+
+            <LinearLayout
+                android:id="@+id/detail_supplements"
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/detail_supplement"
+                android:textSize="14sp"
+                android:textColor="@color/primary"
+                android:gravity="center"
+                android:background="@drawable/bg_card"
+                android:padding="10dp"
+                android:layout_marginTop="16dp"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/feedbackdetailactivity_030" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
