@@ -22,6 +22,19 @@
         android:textColor="@color/text_secondary"
         android:text="@string/activity_theme_prompt_001" />
 
+    <!-- 当前用的是哪一套模板：清空保存会静默回退到内置默认，只给「已恢复默认」的
+         一次提示不够，用户回到这一页时也要能一眼看到状态。 -->
+    <TextView
+        android:id="@+id/template_state"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="6dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_primary"
+        android:text="@string/activity_theme_prompt_005" />
+
     <LinearLayout
         android:id="@+id/template_chips"
         android:orientation="vertical"
