@@ -92,7 +92,7 @@ public class VersionHistoryActivity extends ThemedActivity {
                     return;
                 }
                 status.setText("共 " + data.size() + " 个版本 · 当前安装 " + currentVersion
-                        + "\n时间为 UTC，点击版本可下载该版本");
+                        + "\n时间为北京时间，点击版本可下载该版本");
                 for (int i = 0; i < data.size(); i++) {
                     View card = buildCard(data.get(i), i == 0);
                     list.addView(card);
