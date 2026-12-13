@@ -480,12 +480,13 @@ final class RendererAssets {
             "e.preventDefault();e.stopPropagation();" +
             "var wrap=tableEl.parentElement;" +
             "if(wrap&&wrap.className.indexOf('table-scroll')>=0)tableEl=wrap;" +
-            // 先给表格标上「打开中」，再序列化：序列化出来的是原表格，
-            // 页面上那张就地换成转圈（见 __acOpenBusy）
-            "window.__acOpenBusy(tableEl);" +
+            // 先序列化，再标「打开中」。__acOpenBusy 会把被点元素的 innerHTML 换成
+            // 转圈，顺序反过来序列化到的就是那只转圈：交给查看器的是一张空表，
+            // 用户看到的是「表格打开后没有内容」。只读页一直是先取后用，这里对齐。
             "var html='';" +
             "try{html=new XMLSerializer().serializeToString(tableEl);}" +
             "catch(e3){html=tableEl.outerHTML||'';}" +
+            "window.__acOpenBusy(tableEl);" +
             "if(html&&window.Android&&Android.showTableViewer){" +
             "Android.showTableViewer(html);}" +
             "return false;}" +
@@ -3113,7 +3114,7 @@ final class RendererAssets {
             "if(pending)return;pending=true;" +
             "setTimeout(function(){pending=false;try{addCopy();}catch(e){}},120);}" +
             "document.addEventListener('click',function(e){" +
-            "var t=e.target,imgEl=null,tableEl=null,linkEl=null,isBtn=false;" +
+            "var t=e.target,imgEl=null,tableEl=null,linkEl=null,attachEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
             // SVG 元素（公式矢量图、图标）没有 tagName，只有 nodeName；直接读
             // t.tagName.toUpperCase() 会在点中 <path> 这类子节点时抛异常，
@@ -3123,6 +3124,9 @@ final class RendererAssets {
             "if(tag==='BUTTON')isBtn=true;" +
             "if(!imgEl&&(tag==='IMG'||tag==='SVG'||inSvg))imgEl=t;" +
             "if(!tableEl&&tag==='TABLE')tableEl=t;" +
+            // 附件卡片：卡片上的 onclick 走 window.Android，只读页没有这个桥，
+            // 不在这里接住就是「点了没有任何反应」。序号按同类卡片的先后取。
+            "if(!attachEl&&(''+t.className).indexOf('attach-item')>=0)attachEl=t;" +
             // 块级公式整行居中，图只占中间一小块，两侧留白也算这一块的一部分。
             // 点在留白上找不到 img，会让人以为「这块点不动」，所以往上找时
             // 碰到 .math-block 就把里面的位图当目标。
@@ -3140,6 +3144,17 @@ final class RendererAssets {
             "if(linkEl){" +
             "e.preventDefault();e.stopPropagation();" +
             "toView('url:'+linkEl.getAttribute('href'));return false;}" +
+            // 附件：把「消息下标 + 附件下标」交回宿主，由宿主按会话数据打开查看器。
+            // 载荷里不放正文，只放两个数字，页面碰不到会话内容。
+            "if(attachEl&&!imgEl&&!tableEl){" +
+            "e.preventDefault();e.stopPropagation();" +
+            "var ai=-1,box=attachEl.parentNode;" +
+            "if(box){var sib=box.querySelectorAll('.attach-item');" +
+            "for(var q=0;q<sib.length;q++){if(sib[q]===attachEl){ai=q;break;}}}" +
+            "var mi=window.__msgIdxOf?window.__msgIdxOf(attachEl):null;" +
+            "if(ai>=0&&mi!==null&&mi!==undefined){busy(attachEl);" +
+            "toView('att:'+mi+'|'+ai);}" +
+            "return false;}" +
             "if(tableEl&&!imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
             "var wrap=tableEl.parentElement;" +
