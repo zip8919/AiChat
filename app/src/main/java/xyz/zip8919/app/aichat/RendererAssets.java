@@ -414,6 +414,19 @@ final class RendererAssets {
             "window.__openAttach=function(el,ai){" +
             "var i=window.__msgIdxOf(el);" +
             "if(i!=null&&window.Android)Android.openAttachment(i,''+ai);};" +
+            // 错误卡片的「查看详情 / 重试 / 继续生成 / 重新回复」：下标同样现取。
+            //
+            // 这几个按钮的 onclick 尾段（event.stopPropagation 那截）在字符串资源里，
+            // 所以收成一个带动作名的入口：前缀写到 __errAction(this,'detail')，
+            // 资源以 ";" 接上，动作名只在这一处与资源里对应，不再各拼一遍下标。
+            "window.__errAction=function(el,kind){" +
+            "var i=window.__msgIdxOf(el);" +
+            "if(i==null||!window.Android)return;" +
+            "if(kind==='detail')Android.showErrorDetail(i);" +
+            "else if(kind==='retryUser')Android.retryFailedUserMessage(i);" +
+            "else if(kind==='continue')Android.continueGeneration(i);" +
+            "else if(kind==='retryAssistant')Android.retryFailedAssistant(i);" +
+            "else if(kind==='retryInterrupted')Android.retryInterrupted(i);};" +
             // 长按目标必须在 touchstart 时就把 data-idx 解析出来：流式期间 tail
             // 每 200ms 整段重建，700ms 后原节点早已脱离文档，parentElement 链断掉，
             // 再向上找 data-idx 只会走到 null —— 菜单永远不弹。
