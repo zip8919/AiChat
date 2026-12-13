@@ -347,7 +347,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 会话列表加载慢 | `ConversationIndex` |
 | 版本更新与镜像测速 | `UpdateManager` + `UpdateActivity` |
 | 反馈建议的三个入口 | `AboutActivity.showFeedback`（邮件 / Issue / 应用内反馈中心） |
-| 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource` |
+| 应用内反馈的列表、新建、详情 | `FeedbackActivity` / `FeedbackComposeActivity` / `FeedbackDetailActivity`，网络在 `FeedbackApi`，状态色在 `FeedbackUi`；应用内附件在 `FeedbackFilePickerActivity`，分类与配置打码在 `FeedbackFileSource`；提交后补充在 `FeedbackSupplementActivity`，设备标识由 `DeviceId` 生成（重装不变，用于认领自己的反馈） |
 | 闪退记录页的入口 | 两条路：启动时 `MainActivity` 查 `CrashStore.hasPending` 自动跳 `CrashActivity`；用户在「关于 → 闪退记录」手动进。崩溃发生时进程已死，弹不出界面，只能靠下次启动的标记提示用户 |
 | 反馈附件选择页的分类切换 | 六个分类**各有一套** `ListView` / `items` / `adapter` / 加载状态（`Page` 内部类），切分类是 `PickPager` 滑到另一页，**不要改回共用一个列表 + `items.clear()`**：4.4 的 `AbsListView` 在数据清空后、重新布局前仍会按旧行号回调 `getView`，`items.get(position)` 直接抛 `IndexOutOfBoundsException`（表现为点顶部类型就闪退，首次进页面列表是空的所以不崩）。`PickAdapter.getView` 另有一层越界兜底（越界返回占位行）与单行 `bind()` 的 `try/catch` 降级，不要删。翻页与页签高亮统一走 `applyPage(index)`；`ensureLoaded` 按页惰性扫描，`scheduleLoad` 有 140ms 防抖，快速滑过中间页不会连带扫好几个目录 |
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页（`buildConversationHtml(..., readOnly=true)` 生成的只读页面，明暗切换时整块重建，改字号只走 textZoom）；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用。`ConversationReader.create()` 只搭控件、不挂父容器，挂载与 `LayoutParams` 由调用页负责——两边各 `addView` 一次会让同一个 View 有两个父容器，`onCreate` 直接抛 `IllegalStateException`，表现为「点开就闪退」 |
