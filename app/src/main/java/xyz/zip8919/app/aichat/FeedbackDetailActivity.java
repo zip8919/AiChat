@@ -32,6 +32,9 @@ public class FeedbackDetailActivity extends ThemedActivity {
     /** 反馈编号。列表页与提交成功弹窗都通过它启动本页。 */
     static final String EXTRA_ID = "feedback_id";
 
+    /** 补充页提交成功后回传，本页据此重新拉一次详情。 */
+    private static final int REQ_SUPPLEMENT = 3001;
+
     private TextView loadingView;
     private View contentView;
     private TextView titleView;
@@ -45,8 +48,12 @@ public class FeedbackDetailActivity extends ThemedActivity {
     private TextView remarkView;
     private LinearLayout attachmentsBox;
     private TextView attachmentsHint;
+    private LinearLayout supplementsBox;
+    private TextView supplementButton;
 
     private String feedbackId;
+    /** 本机设备标识：详情接口带上它才会回答「这条是不是你提交的」。 */
+    private String deviceId;
 
     /** 与聊天页同一个查看器：图片、文本的预览都复用它，不再维护第二套。 */
     private ViewerController viewer;
@@ -126,10 +133,20 @@ public class FeedbackDetailActivity extends ThemedActivity {
         remarkView = (TextView) findViewById(R.id.detail_remark);
         attachmentsBox = (LinearLayout) findViewById(R.id.detail_attachments);
         attachmentsHint = (TextView) findViewById(R.id.detail_attachments_hint);
+        supplementsBox = (LinearLayout) findViewById(R.id.detail_supplements);
+        supplementButton = (TextView) findViewById(R.id.detail_supplement);
 
         findViewById(R.id.detail_back).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
+            }
+        });
+
+        supplementButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Intent intent = new Intent(FeedbackDetailActivity.this, FeedbackSupplementActivity.class);
+                intent.putExtra(EXTRA_ID, feedbackId);
+                startActivityForResult(intent, REQ_SUPPLEMENT);
             }
         });
 
@@ -138,7 +155,15 @@ public class FeedbackDetailActivity extends ThemedActivity {
             showError(Strings.get(R.string.feedbackdetailactivity_012));
             return;
         }
+        deviceId = DeviceId.get(this);
         load();
+    }
+
+    /** 补充提交成功：退回本页要把新补的内容显示出来，不能还停在旧快照上。 */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SUPPLEMENT && resultCode == RESULT_OK) load();
     }
 
     @Override
@@ -169,7 +194,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
         loadingView.setText(R.string.feedbackdetailactivity_009);
         contentView.setVisibility(View.GONE);
 
-        FeedbackApi.detail(feedbackId, new FeedbackApi.Callback() {
+        FeedbackApi.detail(feedbackId, deviceId, new FeedbackApi.Callback() {
             public void onSuccess(JSONObject data) {
                 JSONObject item = data.optJSONObject("item");
                 if (item == null) {
@@ -246,6 +271,69 @@ public class FeedbackDetailActivity extends ThemedActivity {
         if (remark.length() > 0) remarkView.setText(remark);
 
         renderAttachments(item.optJSONArray("attachments"), body);
+
+        // 只有本机提交的反馈才给补充入口：别人的反馈连按钮都不出现，
+        // 比点了之后被服务端拒绝更清楚
+        supplementButton.setVisibility(item.optBoolean("mine", false) ? View.VISIBLE : View.GONE);
+        renderSupplements(item.optJSONArray("supplements"));
+    }
+
+    /**
+     * 渲染补充记录：按时间排在附件之后，每条带序号与时间、正文、自己的附件。
+     *
+     * <p>补充的附件复用主附件的行渲染，预览、下载、主题包识别全部一致；
+     * 预览的上下条只在这一次补充的附件里翻，不会串到主附件。
+     */
+    private void renderSupplements(JSONArray supplements) {
+        supplementsBox.removeAllViews();
+        int count = supplements == null ? 0 : supplements.length();
+        if (count == 0) return;
+
+        TextView label = new TextView(this);
+        label.setTextSize(13);
+        label.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+        label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
+        label.setPadding(0, dp(16), 0, dp(4));
+        label.setText(R.string.feedbackdetailactivity_031);
+        supplementsBox.addView(label);
+
+        for (int i = 0; i < count; i++) {
+            JSONObject s = supplements.optJSONObject(i);
+            if (s == null) continue;
+
+            TextView head = new TextView(this);
+            head.setTextSize(11);
+            head.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            head.setPadding(0, dp(10), 0, dp(4));
+            head.setText(Strings.get(R.string.feedbackdetailactivity_032,
+                    i + 1, s.optString("createdAt")));
+            supplementsBox.addView(head);
+
+            String text = s.optString("body");
+            TextView body = new TextView(this);
+            body.setTextSize(14);
+            body.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+            body.setLineSpacing(dp(3), 1f);
+            // 动态建的视图赶不上 ThemeRecolor 的整树遍历，颜色一律按当前 token 现取，
+            // 深色与自定义主题下才不会出现浅底白字
+            android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+            shape.setColor(ThemeTokens.get(this, ThemeTokens.AC_SURFACE));
+            shape.setCornerRadius(dp(10));
+            shape.setStroke(Math.max(dp(1), 1), ThemeTokens.get(this, ThemeTokens.AC_BORDER));
+            body.setBackgroundDrawable(shape);
+            body.setPadding(dp(12), dp(12), dp(12), dp(12));
+            body.setText(text.length() == 0
+                    ? Strings.get(R.string.feedbackdetailactivity_033) : text);
+            supplementsBox.addView(body);
+
+            JSONArray atts = s.optJSONArray("attachments");
+            if (atts != null && atts.length() > 0) {
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                supplementsBox.addView(box);
+                addAttachmentRows(box, atts, text);
+            }
+        }
     }
 
     /**
@@ -262,8 +350,18 @@ public class FeedbackDetailActivity extends ThemedActivity {
             return;
         }
 
+        addAttachmentRows(attachmentsBox, attachments, feedbackBody);
+        attachmentsHint.setVisibility(View.VISIBLE);
+        attachmentsHint.setText(R.string.feedbackdetailactivity_011);
+    }
+
+    /**
+     * 把一组附件排进容器：图标、名称、大小、预览与下载。
+     * 主附件与每次补充的附件共用这一套，行为一致。
+     */
+    private void addAttachmentRows(final LinearLayout box, JSONArray attachments, String feedbackBody) {
         final java.util.List<AttachmentViewer.Item> parsed = AttachmentViewer.parse(attachments);
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < attachments.length(); i++) {
             JSONObject a = attachments.optJSONObject(i);
             if (a == null) continue;
             final String url = a.optString("url");
@@ -393,11 +491,8 @@ public class FeedbackDetailActivity extends ThemedActivity {
                     if (!openUrl(url)) restoreOpeningRow(thisRow);
                 }
             });
-            attachmentsBox.addView(row);
+            box.addView(row);
         }
-
-        attachmentsHint.setVisibility(View.VISIBLE);
-        attachmentsHint.setText(R.string.feedbackdetailactivity_011);
     }
 
     /**
