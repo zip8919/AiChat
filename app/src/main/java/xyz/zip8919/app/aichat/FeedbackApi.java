@@ -77,7 +77,19 @@ final class FeedbackApi {
     }
 
     static void detail(String id, Callback callback) {
-        get("/api/public/item?id=" + Uri.encode(id), callback);
+        detail(id, null, callback);
+    }
+
+    /**
+     * 详情。带上设备标识时服务端会回 {@code mine}：这条是不是本机提交的。
+     * 只在自己的反馈上才给「补充说明」入口，别人的反馈看不到那个按钮。
+     */
+    static void detail(String id, String deviceId, Callback callback) {
+        String path = "/api/public/item?id=" + Uri.encode(id);
+        if (deviceId != null && deviceId.length() > 0) {
+            path = path + "&device_id=" + Uri.encode(deviceId);
+        }
+        get(path, callback);
     }
 
     /** 公告等公开接口用，路径自带查询串。 */
@@ -132,19 +144,55 @@ final class FeedbackApi {
 
     static void submit(Context context, final String title, final String body,
                        final String nickname, final String contact,
-                       final String appVersion, final String device,
+                       final String appVersion, final String device, final String deviceId,
                        final List<UploadFile> files, final Callback callback) {
         final Context app = context.getApplicationContext();
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    JSONObject data = postMultipart(app, title, body, nickname, contact,
-                            appVersion, device, files);
+                    java.util.List<String[]> fields = new java.util.ArrayList<String[]>();
+                    fields.add(new String[]{"title", title});
+                    fields.add(new String[]{"body", body});
+                    fields.add(new String[]{"nickname", nickname});
+                    fields.add(new String[]{"contact", contact});
+                    fields.add(new String[]{"app_version", appVersion});
+                    fields.add(new String[]{"device", device});
+                    fields.add(new String[]{"device_id", deviceId});
+                    JSONObject data = postMultipart(app, "/api/feedback/upload", fields, files);
                     postSuccess(callback, data);
                 } catch (Exception e) {
                     LogUtil.w(TAG, "submit failed: %s", e.getMessage());
                     // 服务端会回「描述太短」「提交过于频繁」这类可直接展示的提示，
                     // 只有读不到响应（网络层异常）时才退回统一文案
+                    String msg = e.getMessage();
+                    postError(callback, msg != null && msg.length() > 0
+                            ? msg : Strings.get(R.string.feedbackactivity_012));
+                }
+            }
+        }).start();
+    }
+
+    /**
+     * 追加补充：同一条反馈在自己的设备上继续补内容或附件。
+     *
+     * <p>走 multipart，与提交共用同一套流式写出，附件同样不读进内存。
+     * 服务端按编号 + 设备标识判断归属，对不上会直接回 403 与一句可展示的提示。
+     */
+    static void supplement(Context context, final String id, final String deviceId,
+                           final String body, final List<UploadFile> files,
+                           final Callback callback) {
+        final Context app = context.getApplicationContext();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    java.util.List<String[]> fields = new java.util.ArrayList<String[]>();
+                    fields.add(new String[]{"id", id});
+                    fields.add(new String[]{"device_id", deviceId});
+                    fields.add(new String[]{"body", body});
+                    JSONObject data = postMultipart(app, "/api/feedback/supplement", fields, files);
+                    postSuccess(callback, data);
+                } catch (Exception e) {
+                    LogUtil.w(TAG, "supplement %s failed: %s", id, e.getMessage());
                     String msg = e.getMessage();
                     postError(callback, msg != null && msg.length() > 0
                             ? msg : Strings.get(R.string.feedbackactivity_012));
@@ -184,11 +232,11 @@ final class FeedbackApi {
         }).start();
     }
 
-    private static JSONObject postMultipart(Context context, String title, String body,
-                                            String nickname, String contact, String appVersion,
-                                            String device, List<UploadFile> files) throws Exception {
+    private static JSONObject postMultipart(Context context, String path,
+                                            List<String[]> fields, List<UploadFile> files)
+            throws Exception {
         String boundary = "----AiChat" + System.currentTimeMillis();
-        HttpURLConnection conn = (HttpURLConnection) new URL(BASE + "/api/feedback/upload").openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(BASE + path).openConnection();
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setConnectTimeout(CONNECT_TIMEOUT);
@@ -200,12 +248,10 @@ final class FeedbackApi {
 
         OutputStream os = new BufferedOutputStream(conn.getOutputStream());
         try {
-            writeField(os, boundary, "title", title);
-            writeField(os, boundary, "body", body);
-            writeField(os, boundary, "nickname", nickname);
-            writeField(os, boundary, "contact", contact);
-            writeField(os, boundary, "app_version", appVersion);
-            writeField(os, boundary, "device", device);
+            for (int i = 0; i < fields.size(); i++) {
+                String[] field = fields.get(i);
+                writeField(os, boundary, field[0], field[1]);
+            }
             for (int i = 0; i < files.size(); i++) {
                 writeFile(os, boundary, context, files.get(i));
             }
