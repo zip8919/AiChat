@@ -685,13 +685,13 @@
     <string name="messagehtmlrenderer_013">已中断</string>
     <string name="messagehtmlrenderer_014">来源（</string>
     <string name="messagehtmlrenderer_015">&lt;div class=\"err-title\"&gt;请求失败&lt;/div&gt;</string>
-    <string name="messagehtmlrenderer_016">\');event.stopPropagation();return false;\"&gt;查看详情&lt;/button&gt;</string>
-    <string name="messagehtmlrenderer_017">\');event.stopPropagation();return false;\"&gt;重试&lt;/button&gt;</string>
-    <string name="messagehtmlrenderer_018">\');event.stopPropagation();return false;\"&gt;继续生成&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_016">;event.stopPropagation();return false;\"&gt;查看详情&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_017">;event.stopPropagation();return false;\"&gt;重试&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_018">;event.stopPropagation();return false;\"&gt;继续生成&lt;/button&gt;</string>
     <string name="messagehtmlrenderer_019">&lt;div class=\"err-title\"&gt;回复中断&lt;/div&gt;</string>
-    <string name="messagehtmlrenderer_020">\');event.stopPropagation();return false;\"&gt;查看详情&lt;/button&gt;</string>
-    <string name="messagehtmlrenderer_021">\');event.stopPropagation();return false;\"&gt;从出错处重试&lt;/button&gt;</string>
-    <string name="messagehtmlrenderer_022">\');event.stopPropagation();return false;\"&gt;重新回复&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_020">;event.stopPropagation();return false;\"&gt;查看详情&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_021">;event.stopPropagation();return false;\"&gt;从出错处重试&lt;/button&gt;</string>
+    <string name="messagehtmlrenderer_022">;event.stopPropagation();return false;\"&gt;重新回复&lt;/button&gt;</string>
     <string name="messagehtmlrenderer_023">请求未完成</string>
     <string name="messagehtmlrenderer_024">请求未完成</string>
     <string name="messagehtmlrenderer_027">&lt;div class=\"tool-card\"&gt;&lt;div class=\"tool-card-head\"&gt;工具结果&lt;/div&gt;</string>
