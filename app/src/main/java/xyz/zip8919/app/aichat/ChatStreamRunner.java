@@ -79,12 +79,6 @@ final class ChatStreamRunner {
     /** 收到响应后这么久一个字节都没读到，就提示「服务端还没有返回内容」。 */
     private static final long NO_DATA_HINT_MS = 20000L;
 
-    /** 思考阶段从首字节起算，等这么久还没出正文就在状态行挂计时提示。 */
-    private static final long THINK_HINT_DELAY_MS = 8000L;
-
-    /** 计时提示的刷新间隔：只改状态行文字，不动正文，开销很小。 */
-    private static final long THINK_HINT_EVERY_MS = 5000L;
-
     /** 收到响应后这么久无任何字节，直接断开并报错。低于读超时，让用户更早知道结果。 */
     private static final long STALL_LIMIT_MS = 90000L;
 
@@ -676,7 +670,6 @@ final class ChatStreamRunner {
                 // 收到状态码后一个字节都收不到：先提示，超过上限直接断开。
                 // 没有这一段时，这类请求会静静躺到 120s 读超时，界面上没有任何信号。
                 startStallWatch(st, conn, job.generation);
-                startThinkingWatch(st, job.generation, job.aiIndex);
                 SseRound.Result rr = readRound(conn, st, renderer, userWantsNoThinking);
                 st.chunks = rr.chunks;
                 // 「这条回复到底有没有内容」以「本轮正文是否到达」为准，不能用
@@ -1005,8 +998,6 @@ final class ChatStreamRunner {
             return SseRound.read(job.streamEnabled, in,
                     new SseRound.Progress() {
                         public void onProgress(CharSequence display) {
-                            // 正文一到就记下来：思考计时提示据此撤掉，不再覆盖状态行
-                            if (display != null && display.length() > 0) st.contentSeen = true;
                             long now = System.currentTimeMillis();
                             if (now - lastPush[0] < interval) return;
                             lastPush[0] = now;
@@ -1109,72 +1100,6 @@ final class ChatStreamRunner {
                 }
             }
         }, "aichat-stall-watch");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    /**
-     * 思考阶段计时：首字节之后、正文落地之前，每隔几秒把等待时长写到状态行。
-     *
-     * <p><b>为什么需要</b>：默认开思考的模型在低端机上常见「首字节约 1 秒到达、正文
-     * 40~60 秒后才出」，这段时间 reasoning 在涨、正文为空，界面上只有一行静止的
-     * 「API 服务器连接成功，等待回复」和默认折叠的思考标题。用户据此判定「发了没反应」，
-     * 反馈中心报过多次；实际请求是成功的，缺的只是一个能证明「还在动」的信号。
-     *
-     * <p><b>为什么不并进 {@link #startStallWatch}</b>：那条看门狗的语义是「首字节之前」，
-     * 首字节一到就退出；这里要覆盖的正好是它退出之后那一段。拆开也避免把 90 秒断连
-     * 逻辑和提示逻辑缠在同一个循环里，改一边不至于影响另一边。
-     *
-     * <p><b>生命周期</b>：一个 {@link State} 只挂一条线程（工具轮次会重复进入请求循环），
-     * 正文一到或请求结束即退出；轮次切换时重新计时，提示的是「这一轮等了多久」。
-     * 刷新只写状态行（trace 没变时 {@code renderTraceAsync} 只发一条 setStatus），
-     * 不碰正文，不会打断渐显。
-     */
-    private void startThinkingWatch(final State st, final int generation, final int aiIndex) {
-        if (st.thinkWatchStarted) return;
-        st.thinkWatchStarted = true;
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                long roundStartAt = 0L;
-                long lastHintAt = 0L;
-                int lastRound = -1;
-                while (true) {
-                    if (!session.isAlive(generation)) return;
-                    // 正文已经出现：状态行该交给真实的流式内容，计时主动让位
-                    if (st.contentSeen) return;
-                    if (!st.firstByteSeen) {
-                        // 还没收到首字节：这一段由停滞看门狗负责，这里只等它翻状态
-                        roundStartAt = 0L;
-                        try {
-                            Thread.sleep(500L);
-                        } catch (InterruptedException e) {
-                            return;
-                        }
-                        continue;
-                    }
-                    long now = System.currentTimeMillis();
-                    if (roundStartAt == 0L || lastRound != st.round) {
-                        // 工具轮换了请求：从此刻重新计时，不把上一轮的等待累进来
-                        roundStartAt = now;
-                        lastHintAt = 0L;
-                        lastRound = st.round;
-                    }
-                    long waited = now - roundStartAt;
-                    if (waited >= THINK_HINT_DELAY_MS
-                            && (lastHintAt == 0L || now - lastHintAt >= THINK_HINT_EVERY_MS)
-                            && session.isCurrent(generation)) {
-                        lastHintAt = now;
-                        ui.onWaitingHint(Strings.get(R.string.chatstreamrunner_032,
-                                waited / 1000L), generation, aiIndex);
-                    }
-                    try {
-                        Thread.sleep(500L);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                }
-            }
-        }, "aichat-think-watch");
         t.setDaemon(true);
         t.start();
     }
@@ -1412,18 +1337,6 @@ final class ChatStreamRunner {
         int partialStart = -1;
         /** 读流是否已经收到第一段字节；停滞看门狗据此让位。 */
         volatile boolean firstByteSeen;
-
-        /**
-         * 本轮正文是否已经落到屏幕上（{@link SseRound.Progress#onProgress} 收到非空内容）。
-         *
-         * <p>思考型模型在首字节之后还会想几十秒，期间只有 reasoning 在涨，正文一个字
-         * 都没有。用户看到的就是「已连接、等待回复」一行字后面什么都不动，与「服务端
-         * 没响应」在界面上无法区分（反馈中心报过多次）。计时提示靠这个字段判断该不该撤。
-         */
-        volatile boolean contentSeen;
-
-        /** 思考计时线程只挂一条：工具轮次会重复走请求循环，不能一轮起一条。 */
-        boolean thinkWatchStarted;
 
         /**
          * 累加一轮的 usage。工具轮次会发多次请求，逐轮相加才是这条消息的真实消耗；
