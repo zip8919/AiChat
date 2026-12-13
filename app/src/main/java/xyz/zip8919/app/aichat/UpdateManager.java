@@ -16,8 +16,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -48,6 +53,9 @@ import javax.net.ssl.HttpsURLConnection;
 public final class UpdateManager {
 
     private static final String TAG = "UpdateManager";
+    /** GitHub Release 的 published_at 是 UTC；展示统一换算成北京时间。 */
+    private static final TimeZone TIMEZONE_UTC = TimeZone.getTimeZone("UTC");
+    private static final TimeZone TIMEZONE_BEIJING = TimeZone.getTimeZone("GMT+8");
     public static final String REPO = "zip8919/AiChat";
     private static final String API_LATEST =
             "https://api.github.com/repos/" + REPO + "/releases/latest";
@@ -731,15 +739,37 @@ public final class UpdateManager {
     }
 
     /**
-     * 把 GitHub 的 ISO 时间转成「2026-11-20 23:51」。
+     * 把 GitHub 的 ISO 时间（UTC）转成北京时间的「2026-11-20 23:51」。
      *
-     * <p>不引 SimpleDateFormat 的时区换算：设备时区千奇百怪，而用户看更新日志
-     * 只关心日期。直接截取日期与时分（UTC 原样显示，并在界面注明），
-     * 避免 4.4 上 TimeZone 数据库缺失导致的解析异常。
+     * <p>固定按 GMT+8 换算，不跟设备时区走：用户看到的是发布方的本地时间，
+     * 出问题时和 Release 页面能直接对上。曾经直接截取原文（等于显示 UTC），
+     * 卡片比实际发布时间慢 8 小时，跨零点的版本还会差一天。
      */
     public static String formatDate(String iso) {
         if (iso == null || iso.length() < 16) return "";
-        // 形如 2026-11-20T15:51:10Z
+        // 形如 2026-11-20T15:51:10Z，GitHub 给的是 UTC。
+        // 历史版本页是给用户看的，必须转成北京时间：原来直接截取原文，卡片上比
+        // 实际发布时间慢 8 小时，跨零点的版本还会差一天（用户在反馈里报过）。
+        //
+        // 不用 TimeZone.getTimeZone("Asia/Shanghai")：4.4 的 tzdata 被 ROM 裁过，
+        // 部分机型上取不到这个 ID，会静默退化成 GMT，等于没换算。"GMT+8" 是固定
+        // 偏移，不走时区库，任何机型都成立（项目不做夏令时地区）。
+        try {
+            int end = Math.min(iso.length(), 19);
+            SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            in.setTimeZone(TIMEZONE_UTC);
+            // 不设 lenient(false)：个别 release 的 published_at 只到分钟，缺秒要能解析
+            Date at = in.parse(iso.substring(0, end));
+            if (at != null) {
+                SimpleDateFormat out = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+                out.setTimeZone(TIMEZONE_BEIJING);
+                return out.format(at);
+            }
+        } catch (ParseException e) {
+            // 时间格式与预期不符：退回按原文截取，宁可差 8 小时，也不能让一条坏
+            // 时间把整个历史版本页卡住（这里返回空串会让卡片少一行时间，更糟）。
+            LogUtil.w(TAG, "formatDate parse failed: %s", iso);
+        }
         String d = iso.substring(0, 10);
         String t = iso.substring(11, 16);
         return d + " " + t;
