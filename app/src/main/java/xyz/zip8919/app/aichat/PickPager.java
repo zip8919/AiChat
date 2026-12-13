@@ -20,6 +20,8 @@ import android.widget.HorizontalScrollView;
  */
 public class PickPager extends HorizontalScrollView {
 
+    private static final String TAG = "PickPager";
+
     /** 当前停在哪一页。拖动经过半页就会回调，不等到松手。 */
     public interface OnPageChangedListener {
         void onPageChanged(int page);
@@ -115,7 +117,17 @@ public class PickPager extends HorizontalScrollView {
         if (p >= pageCount) p = pageCount - 1;
         if (p != page) {
             page = p;
-            if (listener != null) listener.onPageChanged(p);
+            if (listener != null) {
+                // 回调发生在布局/滚动过程中（onSizeChanged 里补定位也会走到这里），
+                // 监听方要碰 View 树与资源；它一旦抛出，异常会穿过 dispatchTouchEvent
+                // 直接杀进程，用户看到的是「滑一下页签就闪退」。兜住并留堆栈，
+                // 页签高亮可能没跟上，但手势本身还能继续。
+                try {
+                    listener.onPageChanged(p);
+                } catch (Throwable e) {
+                    LogUtil.e(TAG, "onPageChanged " + p + " failed", e);
+                }
+            }
         }
     }
 
