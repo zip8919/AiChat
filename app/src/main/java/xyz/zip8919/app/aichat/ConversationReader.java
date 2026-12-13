@@ -21,6 +21,9 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -90,6 +93,14 @@ final class ConversationReader {
      * 懒建：只回看不下钻的用户一辈子也用不到它。
      */
     private ViewerController viewer;
+
+    /**
+     * 当前这一版渲染的消息列表（绝对下标与页面 {@code data-idx} 一致）。
+     *
+     * <p>附件点击只回传「消息下标 + 附件下标」两个数字，正文仍从这里取：
+     * 页面拿不到会话内容，也改不了会话数据。换会话时随 {@link #paint} 一起替换。
+     */
+    private List<Message> currentMessages;
 
     private ConversationReader(Activity activity, LinearLayout container, TextView titleView,
                                TextView metaView, TextView hintView, FrameLayout bodyHolder,
@@ -224,6 +235,7 @@ final class ConversationReader {
             return;
         }
         final List<Message> all = conv.messages;
+        currentMessages = all;
         final int total = all.size();
         final int from = Math.max(0, total - MAX_MESSAGES);
         metaView.setText(from > 0
@@ -499,6 +511,19 @@ final class ConversationReader {
                 // 查看器自己按 math 标记决定要不要显示「源码」入口。
                 // 这里不再单独弹源码框——那是两套界面，用户点两处会得到两种结果。
                 viewer().showImage(idx, json, tapAt(), web);
+            } else if ("att".equals(kind)) {
+                // 附件：载荷只有「消息下标|附件下标」，正文从本页持有的列表取
+                int bar = data.indexOf('|');
+                if (bar <= 0) return;
+                int mi;
+                int ai;
+                try {
+                    mi = Integer.parseInt(data.substring(0, bar).trim());
+                    ai = Integer.parseInt(data.substring(bar + 1).trim());
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                openAttachment(mi, ai);
             } else if ("save".equals(kind)) {
                 // 代码块「保存」：语言在第一个 | 之前，正文是之后全部。
                 // 正文里可能出现 |（位运算、管道、markdown 表格），所以只切第一刀。
@@ -511,6 +536,91 @@ final class ConversationReader {
             }
         } catch (Throwable t) {
             LogUtil.w(TAG, "viewer url failed (%s): %s", kind, t.getMessage());
+        }
+    }
+
+    /**
+     * 只读页点开附件：图片进图片查看器，文本 / HTML / SVG 进文件查看器。
+     *
+     * <p>与聊天页 {@code MainActivity#openAttachmentAt} 同一个出口，区别只在数据来源：
+     * 这里用本页自己渲染的那份列表，下标与页面 {@code data-idx} 一致。
+     * 任何一步取不到都只收掉转圈，不弹错、不把只读页带崩。
+     */
+    private void openAttachment(int mi, int ai) {
+        List<Message> list = currentMessages;
+        if (list == null || mi < 0 || mi >= list.size()) {
+            releaseOpenBusy();
+            return;
+        }
+        Message m = list.get(mi);
+        if (m == null || m.attachments == null || ai < 0 || ai >= m.attachments.size()) {
+            releaseOpenBusy();
+            return;
+        }
+        final AttachmentText.File f = m.attachments.get(ai);
+        if (f == null) {
+            releaseOpenBusy();
+            return;
+        }
+        if (f.isImage()) {
+            if (f.path == null || f.path.length() == 0) {
+                AcToast.show(activity, Strings.get(R.string.mainactivity_114));
+                releaseOpenBusy();
+                return;
+            }
+            new Thread(new Runnable() {
+                public void run() {
+                    final String src = AttachmentFiles.viewDataUri(f.path);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (isGone()) return;
+                            if (src == null) {
+                                AcToast.showLong(activity, Strings.get(R.string.mainactivity_115));
+                                releaseOpenBusy();
+                                return;
+                            }
+                            try {
+                                JSONArray arr = new JSONArray();
+                                JSONObject o = new JSONObject();
+                                o.put("src", src);
+                                o.put("alt", f.name);
+                                o.put("type", "raster");
+                                arr.put(o);
+                                // 图片出画后由查看器调 __acOpenDone 收圈（见 ViewerController）
+                                viewer().showImage(0, arr.toString(), tapAt(), web);
+                            } catch (Throwable t) {
+                                LogUtil.w(TAG, "open attachment image failed: %s", t.getMessage());
+                                releaseOpenBusy();
+                            }
+                        }
+                    });
+                }
+            }, "aichat-reader-att").start();
+            return;
+        }
+        // 文本 / HTML / SVG：源码与渲染效果可切换，与聊天页看到的一致
+        try {
+            viewer().showDocument(f.name, FileKinds.languageOf(f.name), f.content);
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "open attachment doc failed: %s", t.getMessage());
+        }
+        // 文件查看器不带页面参数，出画后不会自己收圈：下一帧由这里收掉卡片上的转圈
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                releaseOpenBusy();
+            }
+        }, 300);
+    }
+
+    /** 收起页面上附件卡片的「打开中」转圈（与聊天页同一个入口）。 */
+    private void releaseOpenBusy() {
+        WebView v = web;
+        if (v == null) return;
+        try {
+            // 不用 evaluateJavascript：minSdk 18 上有这个方法的机型不一定都有实现
+            v.loadUrl("javascript:window.__acOpenDone&&window.__acOpenDone()");
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "releaseOpenBusy failed: %s", t.getMessage());
         }
     }
 
