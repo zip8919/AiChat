@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -130,7 +131,15 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     /** 停稳后再加载当前页，避免一次滑动把途经的几类目录全扫一遍。 */
     private final Runnable pendingLoad = new Runnable() {
         public void run() {
-            ensureLoaded(page);
+            if (isFinishing() || isDestroyed()) return;
+            // 这条 Runnable 是延迟投递的，Activity 可能在 140ms 内被系统回收；
+            // 真在这里抛出（列表已 setAdapter(null)、视图已 detach），用户只是
+            // 切了个页签就会整页退出，所以单独兜一层并留证据。
+            try {
+                ensureLoaded(page);
+            } catch (Throwable t) {
+                LogUtil.e(TAG, "pendingLoad page=" + page + " failed", t);
+            }
         }
     };
 
@@ -212,10 +221,22 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
     /** 页签高亮、说明文字、页签条自动跟随，切页与滑动共用。 */
     private void applyPage(int index) {
+        // 不依赖调用方把下标夹在 0..5：PickPager 现在会夹紧，但页宽取整、
+        // 以后改动页数或换容器都可能送来越界值；越界会让 categoryHint 落到
+        // default 分支、高亮全灭，看起来像「切到某一栏就空白」。
+        if (index < 0 || index >= FeedbackFileSource.CATEGORY_COUNT) index = 0;
         page = index;
-        paintTabs();
-        hint.setText(FeedbackFileSource.categoryHint(index));
-        scrollTabsTo(index);
+        // 这三步分别碰资源、Theme/字体、HorizontalScrollView 的测量值，任一处在
+        // 4.4 上抛异常（资源被换、paint 为空、父容器不是 ScrollView）都会让
+        // onScrollChanged 里的回调直接崩掉整个手势；兜住后用户仍能滑动与勾选，
+        // 只是页签高亮可能没跟上。
+        try {
+            paintTabs();
+            hint.setText(FeedbackFileSource.categoryHint(index));
+            scrollTabsTo(index);
+        } catch (Throwable t) {
+            LogUtil.e(TAG, "applyPage index=" + index + " failed", t);
+        }
     }
 
     /**
@@ -286,7 +307,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     private Page pageOf(AdapterView<?> parent) {
         if (pages == null) return null;
         for (int i = 0; i < pages.length; i++) {
-            if (pages[i].list == parent) return pages[i];
+            // 理论上 buildPages 会把 6 个槽位填满，但回调是异步的：
+            // 如果以后改成懒建页，这里必须容忍空槽，不能直接 pages[i].list。
+            if (pages[i] != null && pages[i].list == parent) return pages[i];
         }
         return null;
     }
@@ -294,39 +317,110 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     private void ensureLoaded(int index) {
         if (pages == null || index < 0 || index >= pages.length) return;
         Page p = pages[index];
-        if (p.loaded || p.loadingNow) return;
-        loadPage(p);
+        if (p == null || p.loaded || p.loadingNow) return;
+        try {
+            loadPage(p);
+        } catch (Throwable t) {
+            // new Thread().start() 在 512MB 的 4.4 机器上会抛 "pthread_create failed"；
+            // 那是本页唯一在 onCreate 之外创建线程的地方，兜住后该栏显示空态，
+            // 其它栏、已勾选项都不受影响。
+            failPage(p, "start", t);
+        }
     }
 
     private void loadPage(final Page p) {
         final int seq = ++p.seq;
         p.loadingNow = true;
-        p.empty.setVisibility(View.GONE);
-        p.loading.setVisibility(View.VISIBLE);
-        p.loading.setText(R.string.feedbackfilepickeractivity_034);
+        // 状态条只是占位提示，取资源/设置可见性失败不该挡住真正的加载，
+        // 记一条 warn 继续走下面的后台线程。
+        try {
+            p.empty.setVisibility(View.GONE);
+            p.loading.setVisibility(View.VISIBLE);
+            p.loading.setText(R.string.feedbackfilepickeractivity_034);
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "loadPage ui cat=" + p.cat + " failed: " + t.getMessage());
+        }
 
         final int cat = p.cat;
-        new Thread(new Runnable() {
-            public void run() {
-                final List<FeedbackFileSource.Item> got =
-                        FeedbackFileSource.list(getApplicationContext(), cat);
-                MAIN.post(new Runnable() {
-                    public void run() {
-                        if (seq != p.seq || isFinishing()) return;
-                        p.loadingNow = false;
-                        p.loaded = true;
-                        p.items.clear();
-                        p.items.addAll(got);
-                        p.adapter.notifyDataSetChanged();
-                        p.loading.setVisibility(View.GONE);
-                        boolean none = p.items.isEmpty();
-                        p.empty.setVisibility(none ? View.VISIBLE : View.GONE);
-                        p.empty.setText(FeedbackFileSource.categoryEmpty(cat));
-                        if (!none) p.list.setSelection(0);
+        try {
+            new Thread(new Runnable() {
+                public void run() {
+                    List<FeedbackFileSource.Item> got = null;
+                    Throwable failure = null;
+                    try {
+                        got = FeedbackFileSource.list(getApplicationContext(), cat);
+                    } catch (Throwable t) {
+                        // list() 自己已经包了 Throwable，这一层是防它以后被改窄，
+                        // 也防 getApplicationContext() 在已销毁的 Activity 上返回
+                        // 意外结果；统一走同一个写回入口，证据不会丢。
+                        failure = t;
                     }
-                });
-            }
-        }, "feedback-pick-load").start();
+                    final List<FeedbackFileSource.Item> result = got;
+                    final Throwable err = failure;
+                    MAIN.post(new Runnable() {
+                        public void run() {
+                            // 三个前置条件缺一不可：Activity 正在收尾、页面已销毁，
+                            // 或者期间又发起了一轮加载（seq 变过），都不能再碰视图。
+                            if (isFinishing() || isDestroyed() || seq != p.seq) return;
+                            if (err != null) {
+                                failPage(p, "list", err);
+                                return;
+                            }
+                            try {
+                                p.loadingNow = false;
+                                p.loaded = true;
+                                p.items.clear();
+                                if (result != null) p.items.addAll(result);
+                                p.adapter.notifyDataSetChanged();
+                                p.loading.setVisibility(View.GONE);
+                                boolean none = p.items.isEmpty();
+                                p.empty.setVisibility(none ? View.VISIBLE : View.GONE);
+                                p.empty.setText(FeedbackFileSource.categoryEmpty(cat));
+                                // 空列表上 setSelection(0) 在 4.4 的 ListView 里仍会
+                                // 按旧行号布局并取视图，是这条路径最容易越界的地方；
+                                // 判空之后再选，没内容就只显示空态文案。
+                                if (!none && !p.items.isEmpty()) p.list.setSelection(0);
+                            } catch (Throwable t) {
+                                // 写回列表本身失败（notify 撞上布局中、空态文案取不到）：
+                                // 整栏降级，用户看到「读取失败：文件」而不是被踢回编辑页。
+                                failPage(p, "post", t);
+                            }
+                        }
+                    });
+                }
+            }, "feedback-pick-load").start();
+        } catch (Throwable t) {
+            failPage(p, "thread", t);
+        }
+    }
+
+    /**
+     * 把一栏降级成空态：记录分类与阶段，界面只显示「读取失败：<栏名>」。
+     *
+     * <p><b>为什么连这里也要 try/catch</b>：它在 catch 块里被调用，如果 setText /
+     * notify 再抛（Activity 已在销毁途中、ListView 正在布局），异常会从 catch 里
+     * 逃出去，一次失败变成两次崩溃，用户照样被踢回反馈页。
+     *
+     * <p><b>兜住后用户看到什么</b>：这一栏空白 + 顶部说明照旧，可以再点一次同一
+     * 个页签重试（{@code loaded} 不置 true），其它栏与已勾选项完全不受影响。
+     */
+    private void failPage(Page p, String stage, Throwable t) {
+        if (p == null) return;
+        LogUtil.e(TAG, "cat=" + p.cat + " stage=" + stage + " failed", t);
+        p.loadingNow = false;
+        p.loaded = false;
+        try {
+            p.items.clear();
+            p.adapter.notifyDataSetChanged();
+            p.loading.setVisibility(View.GONE);
+            p.empty.setVisibility(View.VISIBLE);
+            p.empty.setText(Strings.get(R.string.mainactivity_023,
+                    FeedbackFileSource.categoryName(p.cat)));
+        } catch (Throwable again) {
+            // 已经在失败处理里，这里再抛没人接；视图状态补不上可以接受，
+            // 堆栈已由上一行 LogUtil.e 落盘。
+            LogUtil.w(TAG, "failPage ui cat=" + p.cat + " failed: " + again.getMessage());
+        }
     }
 
     // ------------------------------------------------------------ 勾选
@@ -354,7 +448,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
     private void notifyCurrentPage() {
         if (pages == null || page < 0 || page >= pages.length) return;
-        pages[page].adapter.notifyDataSetChanged();
+        Page p = pages[page];
+        if (p == null || p.adapter == null) return;
+        p.adapter.notifyDataSetChanged();
     }
 
     private int available() {
@@ -410,22 +506,30 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                 final int miss = skipped;
                 MAIN.post(new Runnable() {
                     public void run() {
-                        if (isFinishing()) return;
-                        preparing = false;
-                        pager.setSwipeEnabled(true);
-                        loadingOf(page).setVisibility(View.GONE);
-                        refreshBar();
-                        if (miss > 0) {
-                            AcToast.show(FeedbackFilePickerActivity.this,
-                                    Strings.get(R.string.feedbackfilepickeractivity_032));
+                        if (isFinishing() || isDestroyed()) return;
+                        // 打码线程可能跑了好几秒，回来时页面可能已被系统回收；
+                        // setResult / finish / 恢复按钮任何一步失败都不值得再崩一次，
+                        // 兜住并记一条，用户最多是停在原页。
+                        try {
+                            preparing = false;
+                            pager.setSwipeEnabled(true);
+                            TextView busy = loadingOf(page);
+                            if (busy != null) busy.setVisibility(View.GONE);
+                            refreshBar();
+                            if (miss > 0) {
+                                AcToast.show(FeedbackFilePickerActivity.this,
+                                        Strings.get(R.string.feedbackfilepickeractivity_032));
+                            }
+                            if (paths.isEmpty()) return;
+                            Intent intent = new Intent();
+                            intent.putStringArrayListExtra(EXTRA_PATHS, paths);
+                            intent.putStringArrayListExtra(EXTRA_NAMES, names);
+                            intent.putExtra(EXTRA_MASKED, flags);
+                            setResult(Activity.RESULT_OK, intent);
+                            finish();
+                        } catch (Throwable t) {
+                            LogUtil.e(TAG, "add callback failed", t);
                         }
-                        if (paths.isEmpty()) return;
-                        Intent data = new Intent();
-                        data.putStringArrayListExtra(EXTRA_PATHS, paths);
-                        data.putStringArrayListExtra(EXTRA_NAMES, names);
-                        data.putExtra(EXTRA_MASKED, flags);
-                        setResult(Activity.RESULT_OK, data);
-                        finish();
                     }
                 });
             }
@@ -433,7 +537,10 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     }
 
     private TextView loadingOf(int index) {
-        if (pages == null || index < 0 || index >= pages.length) {
+        if (pages == null || index < 0 || index >= pages.length
+                || pages[index] == null) {
+            // 页没建好时退回顶部说明栏：只要有一个能放「正在准备文件…」的
+            // TextView 就不至于 NPE，切换页签时的提示也就不会缺。
             return (TextView) findViewById(R.id.pick_hint);
         }
         return pages[index].loading;
@@ -654,31 +761,72 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
         public View getView(int position, View convertView, ViewGroup parent) {
             View row = convertView;
-            if (row == null) {
-                row = LayoutInflater.from(FeedbackFilePickerActivity.this)
-                        .inflate(R.layout.item_feedback_pick_file, parent, false);
-                ThemeRecolor.applyTo(row);
-                // 行里的「查看 / 预览」只建一次监听，靠 tag 拿当前行数据，滚动时不重复 new
-                TextView action = (TextView) row.findViewById(R.id.pick_action);
-                action.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        if (preparing) return;
-                        Object tag = v.getTag();
-                        if (!(tag instanceof FeedbackFileSource.Item)) return;
-                        openDetail((FeedbackFileSource.Item) tag);
-                    }
-                });
-            }
-            if (position < 0 || position >= page.items.size()) return row;
-
-            FeedbackFileSource.Item it = page.items.get(position);
+            // 整行渲染都包在 try 里，不只是 bind：inflate 走的是 Activity 的
+            // Factory2（会现场刷主题），再加上 ThemeRecolor 与监听注册，
+            // 任何一处抛异常都会沿 AbsListView.layoutChildren 冒到主线程。
+            // 这里返回 null 会让 ListView 自己 NPE，所以失败时必须给占位行。
             try {
-                bind(row, it);
+                if (row == null) {
+                    row = LayoutInflater.from(FeedbackFilePickerActivity.this)
+                            .inflate(R.layout.item_feedback_pick_file, parent, false);
+                    ThemeRecolor.applyTo(row);
+                    // 行里的「查看 / 预览」只建一次监听，靠 tag 拿当前行数据，滚动时不重复 new
+                    TextView action = (TextView) row.findViewById(R.id.pick_action);
+                    action.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            if (preparing) return;
+                            Object tag = v.getTag();
+                            if (!(tag instanceof FeedbackFileSource.Item)) return;
+                            openDetail((FeedbackFileSource.Item) tag);
+                        }
+                    });
+                }
+                if (position < 0 || position >= page.items.size()) return row;
+
+                FeedbackFileSource.Item it = page.items.get(position);
+                try {
+                    bind(row, it);
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "bind row %d failed: %s", position, t.getMessage());
+                    degrade(row, it);
+                }
+                return row;
             } catch (Throwable t) {
-                LogUtil.w(TAG, "bind row %d failed: %s", position, t.getMessage());
-                degrade(row, it);
+                // 连行布局都建不出来（资源被并行改动、ROM inflater 异常、主题刷色
+                // 中途失败）：给一行纯文字占位，用户看到「读取失败：文件」，
+                // 列表照常可以滚动与勾选其它行。
+                LogUtil.e(TAG, "getView pos=" + position + " failed", t);
+                return fallbackRow(row);
             }
-            return row;
+        }
+
+        /**
+         * getView 彻底失败时的占位行。
+         *
+         * <p><b>为什么必须返回非空</b>：AbsListView 拿到 null 会直接 NPE，
+         * 那比「这一行没内容」严重得多。已有 convertView 就原样复用（至少尺寸对），
+         * 否则临时造一个 TextView，参数用 AbsListView.LayoutParams，
+         * 避免 ListView 在 setupChild 里做类型转换。
+         */
+        private View fallbackRow(View row) {
+            if (row != null) return row;
+            try {
+                TextView tv = new TextView(FeedbackFilePickerActivity.this);
+                tv.setTextSize(12);
+                tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+                tv.setText(Strings.get(R.string.mainactivity_023,
+                        FeedbackFileSource.categoryName(page.cat)));
+                tv.setLayoutParams(new AbsListView.LayoutParams(
+                        AbsListView.LayoutParams.MATCH_PARENT,
+                        AbsListView.LayoutParams.WRAP_CONTENT));
+                return tv;
+            } catch (Throwable t) {
+                // 连 new TextView 都失败说明进程已经在 OOM 边缘；
+                // 已经没有更安全的返回值了（null 会让 ListView NPE），
+                // 原样把 row 交回去，至少维持住当前这一帧。
+                LogUtil.e(TAG, "fallbackRow failed", t);
+                return row;
+            }
         }
     }
 
