@@ -150,7 +150,10 @@ final class FeedbackFileSource {
                     break;
             }
         } catch (Throwable t) {
-            LogUtil.w(TAG, "list cat=%d failed: %s", category, t.getMessage());
+            // 这里返回空列表，界面会显示「还没有…」——如果只记 message，
+            // 用户报「这一栏是空的」时就分不清是真没有还是目录炸了。
+            // 带栈记录，日志里能直接看到是哪个目录/哪一步失败。
+            LogUtil.e(TAG, "list cat=" + category + " failed", t);
         }
         return out;
     }
