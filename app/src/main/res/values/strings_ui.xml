@@ -1560,7 +1560,7 @@
     <string name="themepreviewactivity_010">&lt;div&gt;AI：这是一段回复，含 &lt;a href=\'#\'&gt;链接&lt;/a&gt; 与代码块。&lt;/div&gt;</string>
     <string name="themepreviewactivity_011">&lt;pre&gt;val x = 1  // 代码块样例&lt;/pre&gt;</string>
     <string name="themeprompttemplateactivity_001">主题生成提示词</string>
-    <string name="themeprompttemplateactivity_002">已恢复内置默认模板</string>
+    <string name="themeprompttemplateactivity_002">内容为空，已改用内置默认模板</string>
     <string name="themeprompttemplateactivity_003">已保存。模板没有 {desc}，需求会自动追加到末尾</string>
     <string name="themeprompttemplateactivity_004">已保存预设</string>
     <string name="themeprompttemplateactivity_005">恢复默认模板</string>
@@ -2113,10 +2113,12 @@
     <string name="activity_theme_preview_013">ⓘ 说明行：主题只覆盖颜色与字体，不改布局</string>
     <string name="activity_theme_preview_014">应用此主题</string>
     <string name="activity_theme_preview_015">返回</string>
-    <string name="activity_theme_prompt_001">占位符（生成时替换，共 19 个）：\n{desc} —— 你的主题需求，必填；模板里没写会自动追加到末尾。\n设备：{android} 系统版本 · {api} API 级别 · {model} 机型 · {brand} 厂商 · {cpu_abi} CPU 架构 · {app_version} 应用版本 · {app_package} 包名 · {locale} 语言 · {ua} User-Agent · {webview} WebView 版本\n屏幕：{screen} 分辨率 · {density} 屏幕密度\n时间：{date} 日期 · {time} 时间 · {datetime} 日期+时间 · {weekday} 星期 · {timezone} 时区\n存储：{free_storage} 可用空间\n\n留空即恢复内置默认。改坏了不影响已有主题。</string>
+    <string name="activity_theme_prompt_001">占位符（生成时替换，共 19 个）：\n{desc} —— 你的主题需求，必填；模板里没写会自动追加到末尾。\n设备：{android} 系统版本 · {api} API 级别 · {model} 机型 · {brand} 厂商 · {cpu_abi} CPU 架构 · {app_version} 应用版本 · {app_package} 包名 · {locale} 语言 · {ua} User-Agent · {webview} WebView 版本\n屏幕：{screen} 分辨率 · {density} 屏幕密度\n时间：{date} 日期 · {time} 时间 · {datetime} 日期+时间 · {weekday} 星期 · {timezone} 时区\n存储：{free_storage} 可用空间\n\n改坏了不影响已有主题。</string>
     <string name="activity_theme_prompt_002">在此编辑主题生成提示词模板…</string>
     <string name="activity_theme_prompt_003">恢复默认</string>
     <string name="activity_theme_prompt_004">保存</string>
+    <string name="activity_theme_prompt_005">当前使用内置默认模板。改完点保存，就换成你自己的模板。</string>
+    <string name="activity_theme_prompt_006">当前使用自定义模板。把内容清空再保存，会回到内置默认模板。</string>
     <string name="activity_tools_001">返回</string>
     <string name="activity_tools_002">小工具</string>
     <string name="activity_tools_003">代码库</string>
@@ -2333,6 +2335,7 @@
     <string name="chatstreamrunner_029">网络异常，检查网络后重试</string>
     <string name="chatstreamrunner_030">这个模型不能完全关闭思考，思考过程已折叠起来</string>
     <string name="chatstreamrunner_031">API 服务器连接成功，等待回复</string>
+    <string name="chatstreamrunner_032">模型正在思考，还没开始回答（已等 %1$d 秒）。把思考档位调低能少等一会儿。</string>
     <!-- 反馈附件：应用内文件选择 -->
     <string name="feedbackcomposeactivity_040">应用内添加</string>
     <string name="feedbackcomposeactivity_041">应用内文件内容会随反馈上传，配置里的密钥自动打码。</string>
