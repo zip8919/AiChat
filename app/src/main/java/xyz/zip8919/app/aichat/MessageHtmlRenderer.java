@@ -227,7 +227,7 @@ public class MessageHtmlRenderer {
             }
             sb.append(renderAttachmentCards(msg.attachments));
             // 失败卡片：摘要 + 查看详情 + 重试，紧跟在气泡下方
-            if (msg.sendFailed) sb.append(renderErrorCard(msg, index));
+            if (msg.sendFailed) sb.append(renderErrorCard(msg));
             sb.append(renderMeta(msg));
             // 菜单按钮不带下标：删除一条消息后 reindexFrom 只改 data-idx，烤在
             // onclick 里的旧下标会让按钮指向别的消息、或者越界后什么都不弹。
@@ -242,7 +242,7 @@ public class MessageHtmlRenderer {
                // 来源区在 .content 之外，独立折叠；不参与正文，也不进入请求体
                "<div class=\"sources\">" + renderSourcesInner(msg.sources) + "</div>" +
                // 工具轮次中途失败：保留已展示的思考/工具卡片，卡片提供「从出错处重试」
-               (msg.sendFailed ? renderAssistantErrorCard(msg, index) : "") +
+               (msg.sendFailed ? renderAssistantErrorCard(msg) : "") +
                renderMeta(msg) +
                "<div class=\"ai-menu-wrap\"><button class=\"msg-menu-btn\" onclick=\"if(window.__msgMenu)window.__msgMenu(this);event.stopPropagation();return false;\">" + MENU_DOTS + "</button></div></div>\n";
     }
@@ -580,45 +580,51 @@ public class MessageHtmlRenderer {
         return shown == 0 ? "" : sb.toString();
     }
 
-    /** 失败用户消息下方的错误卡片：摘要 + 「查看详情」+「重试」。 */
-    public static String renderErrorCard(Message msg, int index) {
+    /**
+     * 失败用户消息下方的错误卡片：摘要 + 「查看详情」+「重试」。
+     *
+     * <p>按钮不带下标：删除一条消息后 {@code reindexFrom} 只改 {@code .msg} 的
+     * data-idx，烤进 onclick 的旧下标会让按钮指向隔壁那条，越界时桥方法静默 return、
+     * 点了没反应。这里只写动作名，下标由页面在点击当下现取（见 RendererAssets
+     * 的 {@code __errAction}），与菜单按钮、附件卡片同一口径。
+     */
+    public static String renderErrorCard(Message msg) {
         if (msg == null || !msg.sendFailed) return "";
-        String idx = String.valueOf(index);
+        // 资源片段以 ";" 开头，接在前缀的 __errAction(this,'detail') 后面
         return "<div class=\"error-card\">" +
                Strings.get(R.string.messagehtmlrenderer_015) +
                "<div class=\"err-summary\">" + esc(errorSummary(msg.errorDetail)) + "</div>" +
                "<div class=\"err-actions\">" +
-               "<button class=\"err-btn\" onclick=\"if(window.Android)Android.showErrorDetail('" + idx +
+               "<button class=\"err-btn\" onclick=\"if(window.__errAction)window.__errAction(this,'detail')" +
                Strings.get(R.string.messagehtmlrenderer_016) +
-               "<button class=\"err-btn retry\" onclick=\"if(window.Android)Android.retryFailedUserMessage('" + idx +
+               "<button class=\"err-btn retry\" onclick=\"if(window.__errAction)window.__errAction(this,'retryUser')" +
                Strings.get(R.string.messagehtmlrenderer_017) +
                "</div></div>";
     }
 
     /** 工具轮次中途失败 / 手动中断时，挂在 AI 气泡下方的错误卡片。 */
-    public static String renderAssistantErrorCard(Message msg, int index) {
+    public static String renderAssistantErrorCard(Message msg) {
         if (msg == null || !msg.sendFailed) return "";
-        String idx = String.valueOf(index);
         boolean canResume = msg.toolHistory != null && msg.toolHistory.length() > 2;
         // 中断消息一律给「继续生成」：DeepSeek 官方走 /beta 前缀续写，
         // 其他服务商把已生成内容当上下文重新请求。原来的两个重试入口保留，
         // 续写效果不理想或端点不支持时，用户还能从头重来。
-        String continueBtn = "<button class=\"err-btn retry\" onclick=\"if(window.Android)Android.continueGeneration('"
-                + idx + Strings.get(R.string.messagehtmlrenderer_018);
+        String continueBtn = "<button class=\"err-btn retry\" onclick=\"if(window.__errAction)window.__errAction(this,'continue')"
+                + Strings.get(R.string.messagehtmlrenderer_018);
         return "<div class=\"error-card inline\">" +
                Strings.get(R.string.messagehtmlrenderer_019) +
                "<div class=\"err-summary\">" + esc(errorSummary(msg.errorDetail)) + "</div>" +
                "<div class=\"err-actions\">" +
-               "<button class=\"err-btn\" onclick=\"if(window.Android)Android.showErrorDetail('" + idx +
+               "<button class=\"err-btn\" onclick=\"if(window.__errAction)window.__errAction(this,'detail')" +
                Strings.get(R.string.messagehtmlrenderer_020) +
                continueBtn +
                (canResume
-                   ? "<button class=\"err-btn retry\" onclick=\"if(window.Android)Android.retryFailedAssistant('"
-                     + idx + Strings.get(R.string.messagehtmlrenderer_021)
+                   ? "<button class=\"err-btn retry\" onclick=\"if(window.__errAction)window.__errAction(this,'retryAssistant')"
+                     + Strings.get(R.string.messagehtmlrenderer_021)
                    // 没有工具历史（手动中断、首轮就断）：给一个重新回复入口，
                    // 否则这条消息只能看不能动
-                   : "<button class=\"err-btn retry\" onclick=\"if(window.Android)Android.retryInterrupted('"
-                     + idx + Strings.get(R.string.messagehtmlrenderer_022)) +
+                   : "<button class=\"err-btn retry\" onclick=\"if(window.__errAction)window.__errAction(this,'retryInterrupted')"
+                     + Strings.get(R.string.messagehtmlrenderer_022)) +
                "</div></div>";
     }
 
