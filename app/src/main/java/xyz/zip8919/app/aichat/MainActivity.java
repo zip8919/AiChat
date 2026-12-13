@@ -2355,7 +2355,7 @@ public class MainActivity extends ThemedActivity {
                                 Message um = messages.get(userIdx);
                                 um.sendFailed = true;
                                 um.errorDetail = Strings.get(R.string.mainactivity_051);
-                                String card = MessageHtmlRenderer.renderErrorCard(um, userIdx);
+                                String card = MessageHtmlRenderer.renderErrorCard(um);
                                 webViewEvalJs("markUserFailed(" + userIdx + ",'" + jsEscape(card) + "')");
                                 conversationManager.saveCurrentConversation();
                             }
@@ -2481,7 +2481,7 @@ public class MainActivity extends ThemedActivity {
         Message am = messages.get(aiIndex);
         if (am == null || !am.isAssistant()) return;
         webViewEvalJs("finalizeLast(" + aiIndex + ")");
-        String card = MessageHtmlRenderer.renderAssistantErrorCard(am, aiIndex);
+        String card = MessageHtmlRenderer.renderAssistantErrorCard(am);
         if (card.length() > 0) {
             webViewEvalJs("markAssistantFailed(" + aiIndex + ",'" + jsEscape(card) + "')");
         }
@@ -3933,7 +3933,7 @@ public class MainActivity extends ThemedActivity {
                         // base 层现在就是这条消息的全文渲染，与 content 对齐；
                         // 不更新会让续跑的增量渲染把「已推送」当成旧前缀，重复追加。
                         lastStreamTrace = content == null ? "" : content;
-                        String card = MessageHtmlRenderer.renderAssistantErrorCard(messages.get(aiIndex), aiIndex);
+                        String card = MessageHtmlRenderer.renderAssistantErrorCard(messages.get(aiIndex));
                         webViewEvalJs("markAssistantFailed(" + aiIndex + ",'" + jsEscape(card) + "')");
                         conversationManager.saveCurrentConversation();
                     }
@@ -3965,7 +3965,7 @@ public class MainActivity extends ThemedActivity {
                 if (requestGeneration.get() != generation) return;
                 if (idx >= messages.size()) return;
                 webViewEvalJs("finalizeLast(" + idx + ")");
-                String card = MessageHtmlRenderer.renderAssistantErrorCard(messages.get(idx), idx);
+                String card = MessageHtmlRenderer.renderAssistantErrorCard(messages.get(idx));
                 webViewEvalJs("markAssistantFailed(" + idx + ",'" + jsEscape(card) + "')");
                 if (conversationManager != null) conversationManager.saveCurrentConversation();
                 offerRenderFix();
@@ -4014,7 +4014,7 @@ public class MainActivity extends ThemedActivity {
                 um.sendFailed = true;
                 um.errorDetail = detail == null ? "" : detail;
                 LogUtil.i(TAG, "markSendFailed: userIdx=%d detailLen=%d", userIdx, um.errorDetail.length());
-                String cardHtml = MessageHtmlRenderer.renderErrorCard(um, userIdx);
+                String cardHtml = MessageHtmlRenderer.renderErrorCard(um);
                 webViewEvalJs("markUserFailed(" + userIdx + ",'" + jsEscape(cardHtml) + "')");
                 conversationManager.saveCurrentConversation();
             }
