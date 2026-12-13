@@ -284,11 +284,27 @@ final class MathRenderer {
                 isArrow = true;
             } else if (c == '<' && i + 2 < len
                     && formula.charAt(i + 1) == '=' && formula.charAt(i + 2) == '>') {
-                // <=> 可逆箭头
+                // <=> 可逆箭头：不用 \rightleftharpoons，见 SAFE_REVERSIBLE
                 arrowLen = 3;
-                arrowCmd = "\\rightleftharpoons";
+                arrowCmd = SAFE_REVERSIBLE;
                 isArrow = true;
                 isBidirectional = true;
+            } else if (unicodeArrowCmd(c) != null) {
+                // 模型直接打出来的 Unicode 箭头（⇌、→ 这类）。字体里没有这些码位，
+                // 原样交给 jlatexmath 就是一片空白，见 unicodeArrowCmd 的注释。
+                boolean reversible = isReversibleArrow(c);
+                arrowLen = 1;
+                isArrow = true;
+                isBidirectional = reversible;
+                // 单步箭头后面紧跟 [条件] 时用 xrightarrow / xleftarrow，与 -> 同一套写法；
+                // 可逆箭头没有原生条件版本，条件仍叠在上下（见 appendCeArrow）。
+                boolean hasCond = i + 1 < len && formula.charAt(i + 1) == '[';
+                if (hasCond && !reversible) {
+                    arrowCmd = (c == '\u2190' || c == '\u27F5')
+                            ? "\\xleftarrow" : "\\xrightarrow";
+                } else {
+                    arrowCmd = unicodeArrowCmd(c);
+                }
             }
 
             if (isArrow) {
@@ -390,6 +406,50 @@ final class MathRenderer {
      *
      * <p>{@code ->} / {@code <-} 带条件时用 {@code \xrightarrow[下]{上}}，库里原生支持。
      */
+    /**
+     * 可逆箭头的安全写法。
+     *
+     * <p>库的符号表把 {@code \rightleftharpoons} 映射到 msam10 的 173 号槽位，而这个码位
+     * 在 Unicode 里是 U+00AD（软连字符，格式类字符）。Android 的绘制路径是
+     * {@code Canvas.drawChars}，字体栈会把格式字符当零宽不可见处理——公式其它部分都在，
+     * 只有可逆符号空着。桌面 AWT 不做这层过滤，所以同一串在桌面上正常，
+     * 这也是为什么单元渲染看不出问题。
+     *
+     * <p>改用「上箭头向右 + 下箭头向左」叠加：形态与可逆符号一致，两枚箭头来自
+     * cmsy10（码位 33 / 195），不会被当成格式字符跳过。
+     */
+    private static final String SAFE_REVERSIBLE = "\\overset{\\rightarrow}{\\leftarrow}";
+
+    /**
+     * Unicode 箭头 → jlatexmath 认得的命令；不是箭头返回 null。
+     *
+     * <p><b>为什么必须换</b>：模型写化学式时经常直接打出 {@code ⇌}，而不是
+     * {@code \rightleftharpoons}。jlatexmath 的字体只覆盖 ASCII 与符号表里的码位，
+     * {@code cmr10} / {@code msam10} 的 cmap 里都没有 U+21CC 这些码位——解析不报错，
+     * 绘制时该处空白。用户看到的就是「其它都在，只有可逆符号没显示」，
+     * 与 {@code \xrightleftharpoons} 那种整条退化是两种现象。
+     */
+    private static String unicodeArrowCmd(char c) {
+        switch (c) {
+            case '\u21CC': return "\\rightleftharpoons";
+            case '\u21CB': return "\\leftrightharpoons";
+            case '\u21C4': return "\\rightleftarrows";
+            case '\u21C6': return "\\leftrightarrows";
+            case '\u2192': return "\\rightarrow";
+            case '\u2190': return "\\leftarrow";
+            case '\u27F6': return "\\longrightarrow";
+            case '\u27F5': return "\\longleftarrow";
+            case '\u27F9': return "\\Rightarrow";
+            case '\u27FA': return "\\Leftrightarrow";
+            default: return null;
+        }
+    }
+
+    /** 可逆 / 双向箭头：条件叠在箭头上下（上面 overset、下面 underset）。 */
+    private static boolean isReversibleArrow(char c) {
+        return c == '\u21CC' || c == '\u21CB' || c == '\u21C4' || c == '\u21C6';
+    }
+
     private static void appendCeArrow(StringBuilder out, String arrowCmd,
                                       String above, String below, boolean bidirectional) {
         if (bidirectional) {
@@ -698,10 +758,23 @@ final class MathRenderer {
                     if (!appendTextCommand(s, pos, out, cmd)) return null;
                     continue;
                 }
+                // 可逆箭头换成不会在 Android 上消失的写法，见 SAFE_REVERSIBLE：
+                // 模型直接写 \rightleftharpoons 与 \ce{} 里的 <=> 都走这里
+                if (cmd.equals("\\rightleftharpoons")) {
+                    out.append(SAFE_REVERSIBLE);
+                    continue;
+                }
                 // 其余命令原样保留；后面的 {...} 由循环递归处理，其中的汉字会被换成
                 // \text{\sf …}，于是 \mathrm{CH_3 浓 H_2O} 变成
                 // \mathrm{CH_3 \text{\sf 浓} H_2O}，ASCII 仍走数学字体。
                 out.append(cmd);
+                continue;
+            }
+            String unicodeArrow = unicodeArrowCmd(c);
+            if (unicodeArrow != null) {
+                // $…$ / \[…\] 里的 ⇌、→ 同样要换：字体缺码位时它是空白，不报错
+                out.append(unicodeArrow);
+                pos[0]++;
                 continue;
             }
             if (isCjkChar(c)) {
@@ -731,7 +804,7 @@ final class MathRenderer {
      * 不认识的宏原样留给下游（让 ParseException 走 fallback，避免把别的语法改坏）。
      */
     private static String degradeArrowFor(String cmd) {
-        if (cmd.equals("\\xrightleftharpoons")) return "\\rightleftharpoons";
+        if (cmd.equals("\\xrightleftharpoons")) return SAFE_REVERSIBLE;
         if (cmd.equals("\\xleftrightarrow")) return "\\leftrightarrow";
         if (cmd.equals("\\xlongequal")) return "=";
         if (cmd.equals("\\xRightarrow")) return "\\Rightarrow";
