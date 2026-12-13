@@ -407,8 +407,10 @@ public class FeedbackComposeActivity extends ThemedActivity {
         setBusy(true);
         String appVersion = SystemInfo.appVersion(this);
         String device = SystemInfo.deviceModel() + " / Android " + SystemInfo.androidVersion();
+        // 带上设备标识：之后在同一台设备上还能回到这条反馈里补充内容
+        String deviceId = DeviceId.get(this);
 
-        FeedbackApi.submit(this, title, body, nickname, contact, appVersion, device,
+        FeedbackApi.submit(this, title, body, nickname, contact, appVersion, device, deviceId,
                 new ArrayList<FeedbackApi.UploadFile>(files), new FeedbackApi.Callback() {
                     public void onSuccess(JSONObject data) {
                         setBusy(false);
