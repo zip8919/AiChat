@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -16,8 +17,10 @@ import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 闪退记录页。
@@ -42,6 +45,15 @@ public class CrashActivity extends ThemedActivity {
     private Button uploadBtn;
     private boolean uploading;
 
+    /** 多选态：普通动作区让位，底部换成选择操作。 */
+    private boolean selecting;
+    /** 已选记录的指纹集合：列表刷新后行位置会变，用指纹才对得上。 */
+    private final Set<String> checked = new HashSet<String>();
+    private View normalActions;
+    private View selectActions;
+    private TextView selectCount;
+    private Button selectAllBtn;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -55,6 +67,11 @@ public class CrashActivity extends ThemedActivity {
         adapter = new CrashAdapter();
         list.setAdapter(adapter);
         list.setEmptyView(emptyView);
+
+        normalActions = findViewById(R.id.crash_normal_actions);
+        selectActions = findViewById(R.id.crash_select_actions);
+        selectCount = (TextView) findViewById(R.id.crash_select_count);
+        selectAllBtn = (Button) findViewById(R.id.crash_select_all);
 
         uploadBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -71,6 +88,35 @@ public class CrashActivity extends ThemedActivity {
         dismiss.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
+            }
+        });
+        Button multi = (Button) findViewById(R.id.crash_multi);
+        multi.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                enterSelect(null);
+            }
+        });
+        Button clear = (Button) findViewById(R.id.crash_clear);
+        clear.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmClearAll();
+            }
+        });
+        selectAllBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                toggleSelectAll();
+            }
+        });
+        Button delete = (Button) findViewById(R.id.crash_delete);
+        delete.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmDeleteSelected();
+            }
+        });
+        Button cancelSelect = (Button) findViewById(R.id.crash_select_cancel);
+        cancelSelect.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                exitSelect();
             }
         });
 
@@ -97,6 +143,17 @@ public class CrashActivity extends ThemedActivity {
                 // 标出哪些已经上传过，界面上才能给出不同的说法
                 for (int i = 0; i < items.size(); i++) {
                     items.get(i).uploaded = CrashStore.isUploaded(CrashActivity.this, items.get(i));
+                }
+                if (selecting) {
+                    // 删完最后一条或外部清空后，多选态要自动退出
+                    if (items.isEmpty()) {
+                        exitSelect();
+                    } else {
+                        Set<String> alive = new HashSet<String>();
+                        for (int i = 0; i < items.size(); i++) alive.add(items.get(i).fingerprint());
+                        checked.retainAll(alive);
+                        updateSelectUi();
+                    }
                 }
                 adapter.notifyDataSetChanged();
                 emptyView.setText(Strings.get(R.string.crashactivity_004));
@@ -167,6 +224,163 @@ public class CrashActivity extends ThemedActivity {
         }
     }
 
+    /** 进入多选态；带一条记录时直接把它勾上（长按行用）。 */
+    private void enterSelect(CrashRecord first) {
+        if (items.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_004));
+            return;
+        }
+        selecting = true;
+        checked.clear();
+        if (first != null) checked.add(first.fingerprint());
+        if (normalActions != null) normalActions.setVisibility(View.GONE);
+        if (selectActions != null) selectActions.setVisibility(View.VISIBLE);
+        adapter.notifyDataSetChanged();
+        updateSelectUi();
+    }
+
+    private void exitSelect() {
+        selecting = false;
+        checked.clear();
+        if (normalActions != null) normalActions.setVisibility(View.VISIBLE);
+        if (selectActions != null) selectActions.setVisibility(View.GONE);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void toggleCheck(CrashRecord r) {
+        if (r == null) return;
+        String fp = r.fingerprint();
+        if (!checked.add(fp)) checked.remove(fp);
+        adapter.notifyDataSetChanged();
+        updateSelectUi();
+    }
+
+    private void updateSelectUi() {
+        if (selectCount == null) return;
+        selectCount.setText(Strings.get(R.string.crashactivity_026, checked.size(), items.size()));
+        boolean all = !items.isEmpty() && checked.size() >= items.size();
+        if (selectAllBtn != null) {
+            selectAllBtn.setText(Strings.get(all
+                    ? R.string.crashactivity_028 : R.string.crashactivity_027));
+        }
+    }
+
+    private void toggleSelectAll() {
+        boolean all = !items.isEmpty() && checked.size() >= items.size();
+        checked.clear();
+        if (!all) {
+            for (int i = 0; i < items.size(); i++) checked.add(items.get(i).fingerprint());
+        }
+        adapter.notifyDataSetChanged();
+        updateSelectUi();
+    }
+
+    /** 当前勾选的记录。按列表顺序返回，删除确认里显示条数用得上。 */
+    private List<CrashRecord> selectedRecords() {
+        List<CrashRecord> out = new ArrayList<CrashRecord>();
+        for (int i = 0; i < items.size(); i++) {
+            CrashRecord r = items.get(i);
+            if (checked.contains(r.fingerprint())) out.add(r);
+        }
+        return out;
+    }
+
+    private void confirmDeleteSelected() {
+        final List<CrashRecord> selected = selectedRecords();
+        if (selected.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_038));
+            return;
+        }
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.crashactivity_032))
+                .setMessage(Strings.get(R.string.crashactivity_033))
+                .setPositiveButton(Strings.get(R.string.crashactivity_034),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                deleteRecords(selected);
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.crashactivity_030), null)
+                .show();
+    }
+
+    private void confirmDeleteOne(final CrashRecord r) {
+        if (r == null) return;
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.crashactivity_039))
+                .setMessage(Strings.get(R.string.crashactivity_033))
+                .setPositiveButton(Strings.get(R.string.crashactivity_034),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                List<CrashRecord> one = new ArrayList<CrashRecord>();
+                                one.add(r);
+                                deleteRecords(one);
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.crashactivity_030), null)
+                .show();
+    }
+
+    /** 删除选中的记录：写盘在后台，完成后重新读列表。 */
+    private void deleteRecords(final List<CrashRecord> selected) {
+        new Thread(new Runnable() {
+            public void run() {
+                final int removed = CrashStore.deleteRecords(CrashActivity.this, selected);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (removed < 0) {
+                            AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_037));
+                            return;
+                        }
+                        if (removed > 0) {
+                            AcToast.show(CrashActivity.this,
+                                    Strings.get(R.string.crashactivity_035, removed));
+                        }
+                        exitSelect();
+                        load();
+                    }
+                });
+            }
+        }, "crash-delete").start();
+    }
+
+    private void confirmClearAll() {
+        if (items.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.crashactivity_004));
+            return;
+        }
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.crashactivity_031))
+                .setMessage(Strings.get(R.string.crashactivity_033))
+                .setPositiveButton(Strings.get(R.string.crashactivity_025),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                clearAll();
+                            }
+                        })
+                .setNegativeButton(Strings.get(R.string.crashactivity_030), null)
+                .show();
+    }
+
+    private void clearAll() {
+        new Thread(new Runnable() {
+            public void run() {
+                final boolean ok = CrashStore.clearAll(CrashActivity.this);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (!ok) {
+                            AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_037));
+                            return;
+                        }
+                        AcToast.show(CrashActivity.this, Strings.get(R.string.crashactivity_036));
+                        exitSelect();
+                        load();
+                    }
+                });
+            }
+        }, "crash-clear").start();
+    }
+
     /** 导出成文本文件，用户自己拿去发。 */
     private void exportFile() {
         if (items.isEmpty()) {
@@ -221,6 +435,12 @@ public class CrashActivity extends ThemedActivity {
                             }
                         })
                 .setNegativeButton(Strings.get(R.string.crashactivity_008), null)
+                .setNeutralButton(Strings.get(R.string.crashactivity_040),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                confirmDeleteOne(r);
+                            }
+                        })
                 .show();
     }
 
@@ -260,17 +480,22 @@ public class CrashActivity extends ThemedActivity {
     }
 
     /** 一行：异常类型 + 位置 + 时间与机型。位置用醒目色，它是最有用的信息。 */
-    private void bind(View row, CrashRecord r) {
+    private void bind(View row, final CrashRecord r) {
         TextView title = (TextView) row.findViewById(R.id.item_crash_title);
         TextView location = (TextView) row.findViewById(R.id.item_crash_location);
         TextView meta = (TextView) row.findViewById(R.id.item_crash_meta);
         TextView uploaded = (TextView) row.findViewById(R.id.item_crash_uploaded);
+        CheckBox check = (CheckBox) row.findViewById(R.id.item_crash_check);
 
         title.setText(r.errorTypeShort());
         location.setText(r.location.length() > 0
                 ? r.location : Strings.get(R.string.crashactivity_017));
         // 已经发出去的那份标一下，用户不用猜哪几条还欠着
         uploaded.setVisibility(r.uploaded ? View.VISIBLE : View.GONE);
+        if (check != null) {
+            check.setVisibility(selecting ? View.VISIBLE : View.GONE);
+            check.setChecked(checked.contains(r.fingerprint()));
+        }
 
         StringBuilder sb = new StringBuilder();
         if (r.time.length() > 0) sb.append(r.time);
@@ -282,7 +507,18 @@ public class CrashActivity extends ThemedActivity {
 
         row.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                showStack(r);
+                if (selecting) {
+                    toggleCheck(r);
+                } else {
+                    showStack(r);
+                }
+            }
+        });
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                if (selecting) return false;
+                enterSelect(r);
+                return true;
             }
         });
         // 列表行是 LayoutInflater 出来的，不在 Activity 的 inflater 上，
