@@ -168,25 +168,36 @@ final class FileActions {
         }
         new Thread(new Runnable() {
             public void run() {
-                final String content = StorageManager.getInstance(a.getApplicationContext())
-                        .readFile(f.getAbsolutePath());
-                if (content == null) {
+                try {
+                    final String content = StorageManager.getInstance(a.getApplicationContext())
+                            .readFile(f.getAbsolutePath());
+                    if (content == null) {
+                        a.runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (a.isFinishing() || a.isDestroyed()) return;
+                                AcToast.show(a, Strings.get(R.string.fileactions_009));
+                            }
+                        });
+                        return;
+                    }
+                    final String lang = sniffLang(f.getName(), content);
+                    final String html = buildHighlightHtml(content, lang);
                     a.runOnUiThread(new Runnable() {
                         public void run() {
                             if (a.isFinishing() || a.isDestroyed()) return;
-                            AcToast.show(a, Strings.get(R.string.fileactions_009));
+                            try {
+                                showTextDialog(a, f, content, lang, html);
+                            } catch (Throwable t) {
+                                // 4.4 上 Activity 已结束时 show() 抛 BadTokenException，
+                                // 未捕获就是整页闪退；提示一次即可，不能让主线程挂掉
+                                LogUtil.w(TAG, "showTextDialog failed: %s", t.getMessage());
+                                AcToast.show(a, Strings.get(R.string.fileactions_005));
+                            }
                         }
                     });
-                    return;
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "viewText failed: %s : %s", f.getName(), t.getMessage());
                 }
-                final String lang = sniffLang(f.getName(), content);
-                final String html = buildHighlightHtml(content, lang);
-                a.runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (a.isFinishing() || a.isDestroyed()) return;
-                        showTextDialog(a, f, content, lang, html);
-                    }
-                });
             }
         }, "aichat-view-text").start();
     }
@@ -362,28 +373,37 @@ final class FileActions {
         }
         new Thread(new Runnable() {
             public void run() {
-                final String content = StorageManager.getInstance(a.getApplicationContext())
-                        .readFile(f.getAbsolutePath());
-                a.runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (a.isFinishing() || a.isDestroyed()) return;
-                        if (content == null) {
-                            AcToast.show(a, Strings.get(R.string.fileactions_019));
-                            return;
+                try {
+                    final String content = StorageManager.getInstance(a.getApplicationContext())
+                            .readFile(f.getAbsolutePath());
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (a.isFinishing() || a.isDestroyed()) return;
+                            if (content == null) {
+                                AcToast.show(a, Strings.get(R.string.fileactions_019));
+                                return;
+                            }
+                            String lang = sniffLang(name, content);
+                            LogUtil.i(TAG, "previewCode: %s lang=%s", name, lang);
+                            try {
+                                // 判据看后缀：.mjs / .jsx / .cjs 在高亮表里没有对应语言（lang 为空），
+                                // 但它们是脚本，运行器才是该去的地方
+                                if (FileKinds.isRunnable(lang) || FileKinds.isScriptFile(name)) {
+                                    a.startActivity(MainActivity.newJsRunnerIntent(a, content,
+                                            lang.length() > 0 ? lang : "js"));
+                                } else {
+                                    // 查看器默认源码视图；html / svg / md 右上角还能切到渲染效果
+                                    viewer.showDocument(name, lang, content);
+                                }
+                            } catch (Throwable t) {
+                                LogUtil.w(TAG, "previewCode failed: %s : %s", name, t.getMessage());
+                                AcToast.show(a, Strings.get(R.string.fileactions_005));
+                            }
                         }
-                        String lang = sniffLang(name, content);
-                        LogUtil.i(TAG, "previewCode: %s lang=%s", name, lang);
-                        // 判据看后缀：.mjs / .jsx / .cjs 在高亮表里没有对应语言（lang 为空），
-                        // 但它们是脚本，运行器才是该去的地方
-                        if (FileKinds.isRunnable(lang) || FileKinds.isScriptFile(name)) {
-                            a.startActivity(MainActivity.newJsRunnerIntent(a, content,
-                                    lang.length() > 0 ? lang : "js"));
-                        } else {
-                            // 查看器默认源码视图；html / svg / md 右上角还能切到渲染效果
-                            viewer.showDocument(name, lang, content);
-                        }
-                    }
-                });
+                    });
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "previewCode read failed: %s : %s", name, t.getMessage());
+                }
             }
         }, "aichat-preview-code").start();
     }
@@ -453,17 +473,27 @@ final class FileActions {
         }
         new Thread(new Runnable() {
             public void run() {
-                final String uri = readImageDataUri(f);
-                a.runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (a.isFinishing() || a.isDestroyed()) return;
-                        if (uri == null) {
-                            AcToast.showLong(a, Strings.get(R.string.fileactions_024));
-                            return;
+                try {
+                    final String uri = readImageDataUri(f);
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (a.isFinishing() || a.isDestroyed()) return;
+                            if (uri == null) {
+                                AcToast.showLong(a, Strings.get(R.string.fileactions_024));
+                                return;
+                            }
+                            try {
+                                showImageDialog(a, f, uri);
+                            } catch (Throwable t) {
+                                LogUtil.w(TAG, "showImageDialog failed: %s : %s",
+                                        f.getName(), t.getMessage());
+                                AcToast.show(a, Strings.get(R.string.fileactions_005));
+                            }
                         }
-                        showImageDialog(a, f, uri);
-                    }
-                });
+                    });
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "previewImage failed: %s : %s", f.getName(), t.getMessage());
+                }
             }
         }, "aichat-preview-image").start();
     }
