@@ -376,6 +376,7 @@ public class StorageFilesActivity extends ThemedActivity {
         }
 
         public Object getItem(int position) {
+            if (position < 0 || position >= files.size()) return null;
             return files.get(position);
         }
 
@@ -389,6 +390,8 @@ public class StorageFilesActivity extends ThemedActivity {
                 row = LayoutInflater.from(StorageFilesActivity.this)
                         .inflate(R.layout.item_storage_file, parent, false);
             }
+            // 4.4 的 AbsListView 在数据清空后仍可能按旧行号要视图
+            if (position < 0 || position >= files.size()) return row;
             File f = files.get(position);
             String name = f.getName();
             long[] mm = fileMeta.get(name);
