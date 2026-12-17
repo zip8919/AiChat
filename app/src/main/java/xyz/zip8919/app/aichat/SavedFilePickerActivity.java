@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.ImageView;
@@ -122,21 +123,31 @@ public class SavedFilePickerActivity extends ThemedActivity {
 
     private void reload() {
         files.clear();
-        File[] all = exportsDir().listFiles();
-        if (all != null) {
-            for (int i = 0; i < all.length; i++) {
-                if (all[i].isFile()) files.add(all[i]);
+        try {
+            File[] all = exportsDir().listFiles();
+            if (all != null) {
+                for (int i = 0; i < all.length; i++) {
+                    try {
+                        if (all[i].isFile()) files.add(all[i]);
+                    } catch (Throwable t) {
+                        LogUtil.w(TAG, "skip file %d: %s", i, t.getMessage());
+                    }
+                }
             }
+            // 最近改过的排前面：刚导出的那个通常就是这次要用的
+            Collections.sort(files, new Comparator<File>() {
+                public int compare(File a, File b) {
+                    long x = a.lastModified();
+                    long y = b.lastModified();
+                    if (x == y) return a.getName().compareToIgnoreCase(b.getName());
+                    return x > y ? -1 : 1;
+                }
+            });
+        } catch (Throwable t) {
+            // 目录读不了（权限、存储卸载）时退回空态，不能把整页带崩
+            LogUtil.e(TAG, "reload scan failed", t);
+            files.clear();
         }
-        // 最近改过的排前面：刚导出的那个通常就是这次要用的
-        Collections.sort(files, new Comparator<File>() {
-            public int compare(File a, File b) {
-                long x = a.lastModified();
-                long y = b.lastModified();
-                if (x == y) return a.getName().compareToIgnoreCase(b.getName());
-                return x > y ? -1 : 1;
-            }
-        });
         boolean none = files.isEmpty();
         // 空目录要把「怎么办」写出来，不能只留一片白
         empty.setVisibility(none ? View.VISIBLE : View.GONE);
@@ -154,6 +165,7 @@ public class SavedFilePickerActivity extends ThemedActivity {
         }
 
         public Object getItem(int position) {
+            if (position < 0 || position >= files.size()) return null;
             return files.get(position);
         }
 
@@ -163,25 +175,58 @@ public class SavedFilePickerActivity extends ThemedActivity {
 
         public View getView(int position, View convertView, ViewGroup parent) {
             View row = convertView;
-            if (row == null) {
-                row = LayoutInflater.from(SavedFilePickerActivity.this)
-                        .inflate(R.layout.item_storage_file, parent, false);
+            // 整行渲染都包在 try 里：4.4 的 AbsListView 在数据变化后仍可能按旧行号
+            // 要视图，inflate（走 Activity 的 Factory2，会现场刷主题）、主题着色、
+            // 图标绑定任何一处抛异常都会沿 layoutChildren 冒到主线程杀进程。
+            try {
+                if (row == null) {
+                    row = LayoutInflater.from(SavedFilePickerActivity.this)
+                            .inflate(R.layout.item_storage_file, parent, false);
+                }
+                if (position < 0 || position >= files.size()) return row;
+                File f = files.get(position);
+                String name = f.getName();
+                ((TextView) row.findViewById(R.id.file_name)).setText(name);
+                String ext = "";
+                int dot = name.lastIndexOf('.');
+                if (dot > 0 && dot < name.length() - 1) {
+                    ext = name.substring(dot + 1).toUpperCase(Locale.US) + " · ";
+                }
+                ((TextView) row.findViewById(R.id.file_cat)).setText(
+                        ext + fmt.format(new Date(f.lastModified())));
+                ((TextView) row.findViewById(R.id.file_size)).setText(StorageReport.size(f.length()));
+                ThemeRecolor.applyTo(row);
+                FileIconBinder.bind((ImageView) row.findViewById(R.id.file_icon), f);
+                row.setBackgroundColor(ThemeRecolor.listBg(row.getContext()));
+                return row;
+            } catch (Throwable t) {
+                LogUtil.e(TAG, "getView pos=" + position + " failed", t);
+                return fallbackRow(row);
             }
-            File f = files.get(position);
-            String name = f.getName();
-            ((TextView) row.findViewById(R.id.file_name)).setText(name);
-            String ext = "";
-            int dot = name.lastIndexOf('.');
-            if (dot > 0 && dot < name.length() - 1) {
-                ext = name.substring(dot + 1).toUpperCase(Locale.US) + " · ";
+        }
+
+        /**
+         * getView 彻底失败时的占位行。
+         *
+         * <p>返回 null 会让 AbsListView 自己 NPE，那比一行没内容严重得多。
+         * 已有 convertView 就原样复用，否则临时造一个 TextView 并指定
+         * AbsListView.LayoutParams，避免 ListView 在 setupChild 里做类型转换。
+         */
+        private View fallbackRow(View row) {
+            if (row != null) return row;
+            try {
+                TextView tv = new TextView(SavedFilePickerActivity.this);
+                tv.setTextSize(12);
+                tv.setPadding(14, 12, 14, 12);
+                tv.setText(Strings.get(R.string.savedpicker_006));
+                tv.setLayoutParams(new AbsListView.LayoutParams(
+                        AbsListView.LayoutParams.MATCH_PARENT,
+                        AbsListView.LayoutParams.WRAP_CONTENT));
+                return tv;
+            } catch (Throwable t) {
+                LogUtil.e(TAG, "fallbackRow failed", t);
+                return new View(SavedFilePickerActivity.this);
             }
-            ((TextView) row.findViewById(R.id.file_cat)).setText(
-                    ext + fmt.format(new Date(f.lastModified())));
-            ((TextView) row.findViewById(R.id.file_size)).setText(StorageReport.size(f.length()));
-            ThemeRecolor.applyTo(row);
-            FileIconBinder.bind((ImageView) row.findViewById(R.id.file_icon), f);
-            row.setBackgroundColor(ThemeRecolor.listBg(row.getContext()));
-            return row;
         }
     }
 }
