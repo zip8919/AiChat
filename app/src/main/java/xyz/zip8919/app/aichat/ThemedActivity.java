@@ -54,14 +54,23 @@ public class ThemedActivity extends Activity {
                 forceApplyAppearance();
             }
         };
-        m.addChangeListener(pageListener);
+        try {
+            m.addChangeListener(pageListener);
+        } catch (Throwable t) {
+            // 注册监听失败只是「切主题不即时刷新」，绝不能把页面启动带崩
+            LogUtil.w(TAG, "addChangeListener failed: " + t.getMessage());
+        }
 
         installInflateHook();
     }
 
     @Override
     protected void onDestroy() {
-        AppearanceManager.getInstance(this).removeChangeListener(pageListener);
+        try {
+            AppearanceManager.getInstance(this).removeChangeListener(pageListener);
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "removeChangeListener failed: " + t.getMessage());
+        }
         pageListener = null;
         super.onDestroy();
     }
@@ -163,9 +172,14 @@ public class ThemedActivity extends Activity {
         // 这批 View 就永远刷不到 —— 表现正是实机上的
         // 「有时切深浅色后，设置页部分控件要重进 APP 才生效」。
         // 一次性遍历几十个 View 的开销远低于用户重进 APP 的成本，故无条件刷。
-        AppearanceManager m = AppearanceManager.getInstance(this);
-        appliedRevision = m.getRevision();
-        m.applyTo(this);
+        try {
+            AppearanceManager m = AppearanceManager.getInstance(this);
+            appliedRevision = m.getRevision();
+            m.applyTo(this);
+        } catch (Throwable t) {
+            // applyTo 内部已有兜底，这里再兜一层：onResume 抛异常 = 页面打不开
+            LogUtil.w(TAG, "onResume applyTo failed: " + t.getMessage());
+        }
     }
 
     @Override
