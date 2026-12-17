@@ -57,29 +57,101 @@
             android:text="@string/crashactivity_005"/>
 
         <LinearLayout
-            android:orientation="horizontal"
+            android:id="@+id/crash_normal_actions"
+            android:orientation="vertical"
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <Button
-                android:id="@+id/crash_upload"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="@string/crashactivity_006"/>
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/crash_upload"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_006"/>
+
+                <Button
+                    android:id="@+id/crash_export"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_007"/>
+            </LinearLayout>
+
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/crash_multi"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_024"/>
+
+                <Button
+                    android:id="@+id/crash_clear"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_025"/>
+            </LinearLayout>
 
             <Button
-                android:id="@+id/crash_export"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:id="@+id/crash_dismiss"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/crashactivity_007"/>
+                android:text="@string/crashactivity_008"/>
         </LinearLayout>
 
-        <Button
-            android:id="@+id/crash_dismiss"
+        <!-- 多选态：普通动作让位，只留选择相关操作 -->
+        <LinearLayout
+            android:id="@+id/crash_select_actions"
+            android:orientation="vertical"
+            android:visibility="gone"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/crashactivity_008"/>
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/crash_select_count"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"
+                android:paddingBottom="6dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/crashactivity_026"/>
+
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/crash_select_all"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_027"/>
+
+                <Button
+                    android:id="@+id/crash_delete"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_029"/>
+
+                <Button
+                    android:id="@+id/crash_select_cancel"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crashactivity_030"/>
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
