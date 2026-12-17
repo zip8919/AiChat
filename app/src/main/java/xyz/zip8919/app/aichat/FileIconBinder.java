@@ -54,22 +54,33 @@ final class FileIconBinder {
     static void bind(final ImageView iv, final File f) {
         if (iv == null) return;
         if (f == null || !FileKinds.looksLikeImage(f.getName(), null)) {
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setImageDrawable(FileIcons.of(iv.getContext(), f == null ? "" : f.getName()));
-            iv.setTag(R.id.file_icon_path_tag, null);
+            try {
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setImageDrawable(FileIcons.of(iv.getContext(), f == null ? "" : f.getName()));
+                iv.setTag(R.id.file_icon_path_tag, null);
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "bind icon failed: %s : %s", f == null ? "" : f.getName(), t.getMessage());
+            }
             return;
         }
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        load(f, new Sink() {
-            public void tag(String key) { iv.setTag(R.id.file_icon_path_tag, key); }
-            public String tag() { Object o = iv.getTag(R.id.file_icon_path_tag); return o instanceof String ? (String) o : null; }
-            public void placeholder(Drawable d) { iv.setImageDrawable(d); }
-            public void bitmap(Bitmap b) { iv.setImageBitmap(b); }
-            public int sizePx() {
-                return Math.round(FileIcons.SIZE_DP
-                        * iv.getContext().getResources().getDisplayMetrics().density);
-            }
-        }, iv.getContext());
+        // 整体兜住：4.4 上线程池创建失败（pthread_create failed）、
+        // LruCache 取样失败、或 View 已被回收时 setImageDrawable 都可能抛，
+        // 而这里在 getView 的 catch 之外（bind 后还有 setBackgroundColor 等）。
+        try {
+            load(f, new Sink() {
+                public void tag(String key) { iv.setTag(R.id.file_icon_path_tag, key); }
+                public String tag() { Object o = iv.getTag(R.id.file_icon_path_tag); return o instanceof String ? (String) o : null; }
+                public void placeholder(Drawable d) { iv.setImageDrawable(d); }
+                public void bitmap(Bitmap b) { iv.setImageBitmap(b); }
+                public int sizePx() {
+                    return Math.round(FileIcons.SIZE_DP
+                            * iv.getContext().getResources().getDisplayMetrics().density);
+                }
+            }, iv.getContext());
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "bind failed: %s : %s", f.getName(), t.getMessage());
+        }
     }
 
     /** 绑到 CheckedTextView 的左侧 compound drawable（代码库列表）。 */
@@ -77,20 +88,28 @@ final class FileIconBinder {
         if (tv == null) return;
         tv.setCompoundDrawablePadding(dp(tv, 8));
         if (f == null || !FileKinds.looksLikeImage(f.getName(), null)) {
-            setCompound(tv, FileIcons.of(tv.getContext(), f == null ? "" : f.getName()), dp(tv, FileIcons.SIZE_DP));
-            tv.setTag(R.id.file_icon_path_tag, null);
+            try {
+                setCompound(tv, FileIcons.of(tv.getContext(), f == null ? "" : f.getName()), dp(tv, FileIcons.SIZE_DP));
+                tv.setTag(R.id.file_icon_path_tag, null);
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "bindCompound icon failed: %s : %s", f == null ? "" : f.getName(), t.getMessage());
+            }
             return;
         }
-        load(f, new Sink() {
-            public void tag(String key) { tv.setTag(R.id.file_icon_path_tag, key); }
-            public String tag() { Object o = tv.getTag(R.id.file_icon_path_tag); return o instanceof String ? (String) o : null; }
-            public void placeholder(Drawable d) { setCompound(tv, d, dp(tv, FileIcons.SIZE_DP)); }
-            public void bitmap(Bitmap b) {
-                setCompound(tv, new BitmapDrawable(tv.getContext().getResources(), b),
-                        dp(tv, FileIcons.SIZE_DP));
-            }
-            public int sizePx() { return dp(tv, FileIcons.SIZE_DP); }
-        }, tv.getContext());
+        try {
+            load(f, new Sink() {
+                public void tag(String key) { tv.setTag(R.id.file_icon_path_tag, key); }
+                public String tag() { Object o = tv.getTag(R.id.file_icon_path_tag); return o instanceof String ? (String) o : null; }
+                public void placeholder(Drawable d) { setCompound(tv, d, dp(tv, FileIcons.SIZE_DP)); }
+                public void bitmap(Bitmap b) {
+                    setCompound(tv, new BitmapDrawable(tv.getContext().getResources(), b),
+                            dp(tv, FileIcons.SIZE_DP));
+                }
+                public int sizePx() { return dp(tv, FileIcons.SIZE_DP); }
+            }, tv.getContext());
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "bindCompound failed: %s : %s", f.getName(), t.getMessage());
+        }
     }
 
     private static void setCompound(TextView tv, Drawable d, int size) {
@@ -111,6 +130,17 @@ final class FileIconBinder {
     }
 
     private static void load(final File f, final Sink sink, final android.content.Context ctx) {
+        try {
+            loadInner(f, sink, ctx);
+        } catch (Throwable t) {
+            // lookLikeImage 只认 png/jpg/gif/webp/bmp，其余走图标分支；图片分支里
+            // FileKinds / FileIconBinder 的任何异常都应在 bind 的 catch 里兜住，
+            // 这里再加一层，防止 load 内联后漏网
+            LogUtil.w(TAG, "load failed: %s : %s", f.getName(), t.getMessage());
+        }
+    }
+
+    private static void loadInner(final File f, final Sink sink, final android.content.Context ctx) {
         final String key = f.getAbsolutePath() + "|" + f.lastModified() + "|" + f.length();
         sink.tag(key);
         Bitmap cached = CACHE.get(key);
@@ -123,18 +153,36 @@ final class FileIconBinder {
         placeholder.setBounds(0, 0, sink.sizePx(), sink.sizePx());
         sink.placeholder(placeholder);
         final int target = sink.sizePx() * 2;   // 2 倍显示尺寸，缩略图不会糊
-        DECODER.execute(new Runnable() {
-            public void run() {
-                final Bitmap bmp = decode(f.getAbsolutePath(), target);
-                if (bmp != null) CACHE.put(key, bmp);
-                MAIN.post(new Runnable() {
-                    public void run() {
-                        if (!key.equals(sink.tag())) return;   // 行已被复用，丢弃
-                        if (bmp != null && !bmp.isRecycled()) sink.bitmap(bmp);
+        try {
+            DECODER.execute(new Runnable() {
+                public void run() {
+                    final Bitmap bmp = decode(f.getAbsolutePath(), target);
+                    if (bmp != null) {
+                        try { CACHE.put(key, bmp); } catch (Throwable ignored) { }
                     }
-                });
-            }
-        });
+                    // 这条 Runnable 在主线程消息队列里跑，外面没有任何 catch：
+                    // 行被复用/页面已退出时 iv.setImageBitmap 仍可能抛（OOM、
+                    // IllegalStateException），不兜住就是一次整页退出。
+                    try {
+                        MAIN.post(new Runnable() {
+                            public void run() {
+                                try {
+                                    if (!key.equals(sink.tag())) return;   // 行已被复用，丢弃
+                                    if (bmp != null && !bmp.isRecycled()) sink.bitmap(bmp);
+                                } catch (Throwable t) {
+                                    LogUtil.w(TAG, "apply icon failed: %s", t.getMessage());
+                                }
+                            }
+                        });
+                    } catch (Throwable t) {
+                        LogUtil.w(TAG, "post icon failed: %s", t.getMessage());
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            // 线程池拒绝/创建失败：保留占位图标，不影响列表继续滚动
+            LogUtil.w(TAG, "decode schedule failed: %s : %s", f.getName(), t.getMessage());
+        }
     }
 
     /** 采样解码；任何失败都返回 null，调用方保留占位图标。 */
