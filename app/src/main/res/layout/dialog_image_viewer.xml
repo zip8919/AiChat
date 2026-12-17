@@ -122,16 +122,6 @@
             android:textSize="20sp"
             android:textColor="#FFFFFF"
             android:background="@android:color/transparent" />
-
-        <!-- 导出当前预览为 PNG / JPEG，落到 exports/（小工具可预览） -->
-        <Button
-            android:id="@+id/viewer_export"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:text="@string/dialog_image_viewer_001"
-            android:textSize="16sp"
-            android:textColor="#FFFFFF"
-            android:background="@android:color/transparent" />
     </LinearLayout>
 
     <!-- 顶部文件名（文件查看器专用，其余模式隐藏） -->
@@ -224,6 +214,17 @@
             android:layout_height="44dp"
             android:text="−"
             android:textSize="26sp"
+            android:textColor="#FFFFFF"
+            android:background="@android:color/transparent" />
+
+        <!-- 导出当前预览为 PNG / JPEG，落到 exports/（小工具可预览）。
+             放在左侧竖排而不是顶栏：258dp 窄屏上顶栏四个按钮加右侧「源码」会重叠。 -->
+        <Button
+            android:id="@+id/viewer_export"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:text="@string/dialog_image_viewer_001"
+            android:textSize="16sp"
             android:textColor="#FFFFFF"
             android:background="@android:color/transparent" />
     </LinearLayout>
