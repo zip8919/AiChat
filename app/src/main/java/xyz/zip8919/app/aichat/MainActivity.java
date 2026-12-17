@@ -1519,33 +1519,47 @@ public class MainActivity extends ThemedActivity {
      * {@link Message#attachments}，气泡下方画成独立卡片（文件名 + 大小 + token 估算）。
      */
     private void importTextFile(final Uri uri) {
-        new Thread(new Runnable() {
-            public void run() {
-                LoadedText text = null;
-                String err = null;
-                String name = null;
-                try {
-                    name = queryDisplayName(uri);
-                    text = readTextLimited(uri, MAX_IMPORT_BYTES);
-                } catch (Exception e) {
-                    err = e.getMessage();
-                }
-                final LoadedText loaded = text;
-                final String error = err;
-                final String fileName = name;
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (loaded == null) {
-                            LogUtil.w(TAG, "importTextFile failed: %s", error);
-                            AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_023,
-                                    error == null ? Strings.get(R.string.mainactivity_014) : error));
-                            return;
-                        }
-                        addAttachment(fileName, loaded.text, loaded.bytes);
+        try {
+            new Thread(new Runnable() {
+                public void run() {
+                    LoadedText text = null;
+                    String err = null;
+                    String name = null;
+                    try {
+                        name = queryDisplayName(uri);
+                        text = readTextLimited(uri, MAX_IMPORT_BYTES);
+                    } catch (Throwable e) {
+                        // 4.4 上读大文件可能 OutOfMemoryError，只 catch Exception 会直接杀进程
+                        err = e.getMessage();
                     }
-                });
-            }
-        }, "aichat-import-text").start();
+                    final LoadedText loaded = text;
+                    final String error = err;
+                    final String fileName = name;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            try {
+                                if (isFinishing() || isDestroyed()) return;
+                                if (loaded == null) {
+                                    LogUtil.w(TAG, "importTextFile failed: %s", error);
+                                    AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_023,
+                                            error == null ? Strings.get(R.string.mainactivity_014) : error));
+                                    return;
+                                }
+                                addAttachment(fileName, loaded.text, loaded.bytes);
+                            } catch (Throwable t) {
+                                // 附件条刷新失败不能把聊天页主线程带崩
+                                LogUtil.w(TAG, "importTextFile callback failed: %s", t.getMessage());
+                            }
+                        }
+                    });
+                }
+            }, "aichat-import-text").start();
+        } catch (Throwable t) {
+            // pthread_create failed（4.4 低内存机连续点选时会出现）
+            LogUtil.w(TAG, "importTextFile start failed: %s", t.getMessage());
+            AcToast.show(this, Strings.get(R.string.mainactivity_023,
+                    Strings.get(R.string.mainactivity_014)));
+        }
     }
 
     /**
@@ -1563,41 +1577,55 @@ public class MainActivity extends ThemedActivity {
      *                      null 时从 Uri 查
      */
     private void importImageFile(final Uri uri, final String preferredName) {
-        new Thread(new Runnable() {
-            public void run() {
-                AttachmentText.File file = null;
-                String err = null;
-                try {
-                    String name = preferredName != null && preferredName.length() > 0
-                            ? preferredName : queryDisplayName(uri);
-                    // 有些 ROM 的选择器不认 type 过滤，把 .txt 也放回来；先按扩展名/MIME 挡一道
-                    if (!FileKinds.looksLikeImage(name, getContentResolver().getType(uri))) {
-                        throw new Exception(Strings.get(R.string.mainactivity_025));
-                    }
-                    file = AttachmentFiles.importImage(MainActivity.this, uri, name,
-                            AttachmentFiles.maxImageBytes());
-                } catch (Exception e) {
-                    err = e.getMessage();
-                } catch (OutOfMemoryError e) {
-                    // 超大图解码失败是这种设备上的常见结局，必须兜住，否则直接崩
-                    err = Strings.get(R.string.mainactivity_026);
-                    LogUtil.w(TAG, "importImageFile OOM: %s", e.getMessage());
-                }
-                final AttachmentText.File loaded = file;
-                final String error = err;
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (loaded == null) {
-                            LogUtil.w(TAG, "importImageFile failed: %s", error);
-                            AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_027,
-                                    error == null ? Strings.get(R.string.mainactivity_014) : error));
-                            return;
+        try {
+            new Thread(new Runnable() {
+                public void run() {
+                    AttachmentText.File file = null;
+                    String err = null;
+                    try {
+                        String name = preferredName != null && preferredName.length() > 0
+                                ? preferredName : queryDisplayName(uri);
+                        // 有些 ROM 的选择器不认 type 过滤，把 .txt 也放回来；先按扩展名/MIME 挡一道
+                        if (!FileKinds.looksLikeImage(name, getContentResolver().getType(uri))) {
+                            throw new Exception(Strings.get(R.string.mainactivity_025));
                         }
-                        addAttachment(loaded);
+                        file = AttachmentFiles.importImage(MainActivity.this, uri, name,
+                                AttachmentFiles.maxImageBytes());
+                    } catch (Exception e) {
+                        err = e.getMessage();
+                    } catch (OutOfMemoryError e) {
+                        // 超大图解码失败是这种设备上的常见结局，必须兜住，否则直接崩
+                        err = Strings.get(R.string.mainactivity_026);
+                        LogUtil.w(TAG, "importImageFile OOM: %s", e.getMessage());
+                    } catch (Throwable e) {
+                        err = e.getMessage();
+                        LogUtil.w(TAG, "importImageFile failed: %s", e.getMessage());
                     }
-                });
-            }
-        }, "aichat-import-image").start();
+                    final AttachmentText.File loaded = file;
+                    final String error = err;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            try {
+                                if (isFinishing() || isDestroyed()) return;
+                                if (loaded == null) {
+                                    LogUtil.w(TAG, "importImageFile failed: %s", error);
+                                    AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_027,
+                                            error == null ? Strings.get(R.string.mainactivity_014) : error));
+                                    return;
+                                }
+                                addAttachment(loaded);
+                            } catch (Throwable t) {
+                                LogUtil.w(TAG, "importImageFile callback failed: %s", t.getMessage());
+                            }
+                        }
+                    });
+                }
+            }, "aichat-import-image").start();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "importImageFile start failed: %s", t.getMessage());
+            AcToast.showLong(this, Strings.get(R.string.mainactivity_027,
+                    Strings.get(R.string.mainactivity_014)));
+        }
     }
 
     /** 取文件显示名；查询失败时退回 URI 末段，至少比「未命名」强。 */
