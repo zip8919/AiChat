@@ -167,6 +167,89 @@ final class CrashStore {
     }
 
     /**
+     * 清空全部闪退记录：删掉 crash.log，并清掉待查看标记。
+     *
+     * <p>只删记录本身；已上传指纹保留，否则同样的日志在清空后重传会被当成新记录。
+     */
+    static boolean clearAll(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            java.io.File f = CrashCatcher.crashLogFile(ctx);
+            if (f != null && f.exists() && !f.delete()) return false;
+            clearPending(ctx);
+            return true;
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "clearAll failed: %s", t.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 删除选中的几条闪退记录，其余分段原样写回 crash.log。
+     *
+     * <p>按分段拼回去而不是重新序列化：原始日志里可能有截断或字段超长的内容，
+     * 重新格式化会悄悄改掉没删的记录。一条都不剩时直接删文件。
+     *
+     * @return 实际删掉的分段数；写盘失败返回 -1
+     */
+    static int deleteRecords(Context ctx, List<CrashRecord> records) {
+        if (ctx == null || records == null || records.isEmpty()) return 0;
+        try {
+            java.io.File f = CrashCatcher.crashLogFile(ctx);
+            if (f == null || !f.isFile()) return 0;
+            java.util.Set<String> drop = new java.util.HashSet<String>();
+            for (int i = 0; i < records.size(); i++) {
+                CrashRecord r = records.get(i);
+                if (r != null) drop.add(r.fingerprint());
+            }
+            String text = readCrashLog(ctx);
+            int mark = text.indexOf(CrashKit.SECTION_MARK);
+            if (mark < 0) return 0;
+            String prefix = text.substring(0, mark);
+            StringBuilder keep = new StringBuilder();
+            int removed = 0;
+            int kept = 0;
+            int pos = mark;
+            while (pos >= 0 && pos < text.length()) {
+                int next = text.indexOf(CrashKit.SECTION_MARK, pos + CrashKit.SECTION_MARK.length());
+                int end = next < 0 ? text.length() : next;
+                String section = text.substring(pos, end);
+                List<CrashRecord> parsed = CrashKit.parse(section);
+                if (parsed.size() == 1 && drop.contains(parsed.get(0).fingerprint())) {
+                    removed++;
+                } else {
+                    if (kept == 0 && prefix.length() > 0) keep.append(prefix);
+                    keep.append(section);
+                    kept++;
+                }
+                pos = next;
+            }
+            if (removed == 0) return 0;
+            if (kept == 0) {
+                if (!f.delete()) return -1;
+                return removed;
+            }
+            java.io.FileOutputStream fos = null;
+            try {
+                fos = new java.io.FileOutputStream(f, false);
+                fos.write(keep.toString().getBytes("UTF-8"));
+                fos.flush();
+            } finally {
+                if (fos != null) {
+                    try {
+                        fos.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            return removed;
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "deleteRecords failed: %s", t.getMessage());
+            return -1;
+        }
+    }
+
+    /**
      * 读出本机的闪退记录，新的在前。
      *
      * <p>读文件放在后台线程：crash.log 最多 128 KB，在主线程读会卡一下。
