@@ -333,11 +333,17 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
             releasePageBusy(page);
             return;
         }
-        imageDialog.show();
+        try {
+            imageDialog.show();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "imageDialog.show failed: " + t.getMessage());
+            releasePageBusy(page);
+            return;
+        }
         imageTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
         // 点击那一下的反馈。页面若不接管，转场由这里给出；页面已接管时，整段等待
         // 早已有转圈，dialog 直接出第一张，不重复闪一下。
@@ -673,12 +679,18 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
             releasePageBusy(page);
             return;
         }
         tableTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
-        tableDialog.show();
+        try {
+            tableDialog.show();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "tableDialog.show failed: " + t.getMessage());
+            releasePageBusy(page);
+            return;
+        }
         // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
         armLoadingWatchdog(tableLoading, tableWatchdog);
         tablePage = page;
@@ -1165,8 +1177,14 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) return;
-        docDialog.show();
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        try {
+            docDialog.show();
+        } catch (Throwable t) {
+            // 已结束时 show() 抛 BadTokenException，主线程未捕获 = 闪退
+            LogUtil.w(TAG, "docDialog.show failed: " + t.getMessage());
+            return;
+        }
         // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
         armLoadingWatchdog(docLoading, docWatchdog);
         // 附件正文要先在后台跑高亮 / Markdown，构建期间整页是空的：
@@ -1678,39 +1696,44 @@ final class ViewerController {
 
     /** 页面销毁时释放三个预览 WebView，避免持有已销毁的 Activity。 */
     void destroy() {
-        // 顺序不能反：每个对话框的 onDismiss 里也会 destroy 自己的 WebView。
-        // 先 destroy 再 dismiss，回调拿到的就是已经销毁的实例（第二次 destroy 直接崩）。
-        if (imageDialog != null) {
-            imageDialog.dismiss();
-            imageDialog = null;
-        }
-        if (tableDialog != null) {
-            tableDialog.dismiss();
-            tableDialog = null;
-        }
-        if (codeDialog != null) {
-            codeDialog.dismiss();
-            codeDialog = null;
-        }
-        if (docDialog != null) {
-            docDialog.dismiss();
-            docDialog = null;
-        }
-        if (imageWebView != null) {
-            imageWebView.destroy();
-            imageWebView = null;
-        }
-        if (tableWebView != null) {
-            tableWebView.destroy();
-            tableWebView = null;
-        }
-        if (codeWebView != null) {
-            codeWebView.destroy();
-            codeWebView = null;
-        }
-        if (docWebView != null) {
-            docWebView.destroy();
-            docWebView = null;
+        // 任何一步抛异常都不能打断后续释放（否则泄漏 WebView，且 onDestroy 抛 = 闪退）
+        try {
+            // 顺序不能反：每个对话框的 onDismiss 里也会 destroy 自己的 WebView。
+            // 先 destroy 再 dismiss，回调拿到的就是已经销毁的实例（第二次 destroy 直接崩）。
+            if (imageDialog != null) {
+                try { imageDialog.dismiss(); } catch (Throwable ignored) {}
+                imageDialog = null;
+            }
+            if (tableDialog != null) {
+                try { tableDialog.dismiss(); } catch (Throwable ignored) {}
+                tableDialog = null;
+            }
+            if (codeDialog != null) {
+                try { codeDialog.dismiss(); } catch (Throwable ignored) {}
+                codeDialog = null;
+            }
+            if (docDialog != null) {
+                try { docDialog.dismiss(); } catch (Throwable ignored) {}
+                docDialog = null;
+            }
+            if (imageWebView != null) {
+                try { imageWebView.destroy(); } catch (Throwable ignored) {}
+                imageWebView = null;
+            }
+            if (tableWebView != null) {
+                try { tableWebView.destroy(); } catch (Throwable ignored) {}
+                tableWebView = null;
+            }
+            if (codeWebView != null) {
+                try { codeWebView.destroy(); } catch (Throwable ignored) {}
+                codeWebView = null;
+            }
+            if (docWebView != null) {
+                try { docWebView.destroy(); } catch (Throwable ignored) {}
+                docWebView = null;
+            }
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "destroy failed: %s", t.getMessage());
         }
     }
 }
