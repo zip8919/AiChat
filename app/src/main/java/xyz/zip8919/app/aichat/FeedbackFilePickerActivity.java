@@ -842,7 +842,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         // 会话用标题、主题用主题名，其余用文件名：只给文件名时用户认不出是哪一份
         boolean hasTitle = it.title != null && it.title.length() > 0
                 && !it.title.equals(it.file.getName());
-        name.setText(hasTitle ? it.title : it.file.getName());
+        // 会话标题是用户文本，可能带换行：4.4 上 middle 省略的单行 TextView 遇换行
+        // 会在 onMeasure 里越界（见 TextKit.oneLine），必须先单行化
+        name.setText(TextKit.oneLine(hasTitle ? it.title : it.file.getName()));
 
         String size = Formatter.formatShortFileSize(this, it.file.length());
         String time = DateFormat.format("MM-dd HH:mm", it.updatedAt).toString();
@@ -886,7 +888,7 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
         TextView note = (TextView) row.findViewById(R.id.pick_note);
         TextView action = (TextView) row.findViewById(R.id.pick_action);
         TextView state = (TextView) row.findViewById(R.id.pick_state);
-        if (name != null) name.setText(it.file.getName());
+        if (name != null) name.setText(TextKit.oneLine(it.file.getName()));
         if (meta != null) meta.setText("");
         if (note != null) note.setVisibility(View.GONE);
         if (action != null) action.setVisibility(View.GONE);
