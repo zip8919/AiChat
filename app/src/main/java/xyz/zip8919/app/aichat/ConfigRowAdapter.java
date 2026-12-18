@@ -151,7 +151,7 @@ class ConfigRowAdapter extends BaseAdapter {
         Row r = rows.get(p);
         h.check.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
         h.check.setChecked(checked.contains(r.key));
-        h.title.setText(r.title);
+        h.title.setText(TextKit.oneLine(r.title));
         h.sub.setText(r.sub == null ? "" : r.sub);
         h.sub.setVisibility(r.sub == null || r.sub.length() == 0 ? View.GONE : View.VISIBLE);
         h.badge.setText(r.badge);
