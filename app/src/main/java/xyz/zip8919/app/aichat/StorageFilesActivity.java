@@ -397,7 +397,7 @@ public class StorageFilesActivity extends ThemedActivity {
             long[] mm = fileMeta.get(name);
             long size = mm != null ? mm[0] : f.length();
             long mtime = mm != null ? mm[1] : f.lastModified();
-            ((TextView) row.findViewById(R.id.file_name)).setText(name);
+            ((TextView) row.findViewById(R.id.file_name)).setText(TextKit.oneLine(name));
             String ext = "";
             int dot = name.lastIndexOf('.');
             if (dot > 0 && dot < name.length() - 1) {
