@@ -429,7 +429,8 @@ public class StorageActivity extends ThemedActivity {
             final StorageReport.Entry e = r.top.get(i);
             View row = inflater.inflate(R.layout.item_storage_file, topList, false);
             ThemeRecolor.applyTo(row);
-            ((TextView) row.findViewById(R.id.file_name)).setText(e.file.getName());
+            ((TextView) row.findViewById(R.id.file_name)).setText(
+                    TextKit.oneLine(e.file.getName()));
             ((TextView) row.findViewById(R.id.file_cat)).setText(
                     StorageReport.categoryName(e.category)
                             + (e.category == StorageReport.CAT_CONVERSATION ? Strings.get(R.string.storageactivity_070) : ""));
