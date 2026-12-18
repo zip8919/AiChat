@@ -270,7 +270,7 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         name.setTextColor(sel ? primary : textPrimary);
         name.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
         if (m.template.length() > 0) {
-            sub.setText(m.template);
+            sub.setText(TextKit.oneLine(m.template));
             sub.setTextColor(secondary);
             sub.setVisibility(View.VISIBLE);
         } else {
@@ -524,7 +524,8 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
         btnSwitchAsset.setEnabled(!r.assets.isEmpty());
         btnAction.setEnabled(asset != null);
         assetView.setText(asset == null ? Strings.get(R.string.updateactivity_034)
-                : Strings.get(R.string.updateactivity_035, asset.name, formatSize(asset.size)));
+                : TextKit.oneLine(Strings.get(R.string.updateactivity_035,
+                        asset.name, formatSize(asset.size))));
         // 内置源已扩到 80+ 项：不再进页面就自动跑一次全量测速。
         // 那是分钟级长任务，还会把用户上次选中的源悄悄换成某个陌生域名。
         // 改成明确提示，测速由用户点按钮或长按单个源触发。
@@ -1056,7 +1057,8 @@ public class UpdateActivity extends ThemedActivity implements UpdateManager.Call
                         // 否则 install 的后台线程回来会弹出切换前那个包的安装器。
                         installPending = false;
                         btnAction.setEnabled(true);
-                        assetView.setText(Strings.get(R.string.updateactivity_102, asset.name, formatSize(asset.size)));
+                        assetView.setText(TextKit.oneLine(Strings.get(R.string.updateactivity_102,
+                                asset.name, formatSize(asset.size))));
                         btnAction.setText(Strings.get(R.string.updateactivity_103));
                         setOpenVisible(false);
                         progressText.setText(Strings.get(R.string.updateactivity_104));
