@@ -405,7 +405,7 @@ public class FeedbackDetailActivity extends ThemedActivity {
             label.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
             label.setSingleLine(true);
             label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            label.setText(name);
+            label.setText(TextKit.oneLine(name));
             textBox.addView(label);
 
             if (sizeText.length() > 0) {
