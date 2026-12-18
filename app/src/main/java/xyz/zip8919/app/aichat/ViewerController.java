@@ -1080,7 +1080,7 @@ final class ViewerController {
         });
         bindExport(view, docWebView, "doc", null);
 
-        title.setText(docName);
+        title.setText(TextKit.oneLine(docName));
         title.setVisibility(View.VISIBLE);
         // 标题右侧要让开「预览」按钮；没有预览按钮时只让开关闭按钮，
         // 否则长文件名的尾部会被压到 ✕ 底下（GONE 的锚点规则会被忽略）。
