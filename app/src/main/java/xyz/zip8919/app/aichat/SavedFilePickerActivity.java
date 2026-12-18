@@ -186,7 +186,7 @@ public class SavedFilePickerActivity extends ThemedActivity {
                 if (position < 0 || position >= files.size()) return row;
                 File f = files.get(position);
                 String name = f.getName();
-                ((TextView) row.findViewById(R.id.file_name)).setText(name);
+                ((TextView) row.findViewById(R.id.file_name)).setText(TextKit.oneLine(name));
                 String ext = "";
                 int dot = name.lastIndexOf('.');
                 if (dot > 0 && dot < name.length() - 1) {
