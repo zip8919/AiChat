@@ -58,7 +58,7 @@ class ModelSpinnerAdapter extends BaseAdapter {
         TextView providerTv = (TextView) v.findViewById(R.id.model_item_provider);
         ModelInfo m = models.get(position);
         // 显示名优先：请求里发的是 m.name，但界面上应该看到用户自己起的名字
-        String name = (m == null) ? "" : m.label();
+        String name = TextKit.oneLine(m == null ? "" : m.label());
 
         bindProvider(providerTv, m);
         // 模型名本身也要跟主题：深色下 layout 的 @color/text_primary 是黑字。
@@ -102,7 +102,7 @@ class ModelSpinnerAdapter extends BaseAdapter {
 
         nameTv.setTextSize(15f);
         nameTv.setSingleLine(true);
-        nameTv.setText(m == null ? "" : m.label());
+        nameTv.setText(TextKit.oneLine(m == null ? "" : m.label()));
         nameTv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         bindProvider(providerTv, m);
         // 模型名本身也要跟主题：深色下 layout 的 @color/text_primary 是黑字。
