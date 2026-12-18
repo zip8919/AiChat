@@ -73,7 +73,9 @@ public class CropActivity extends ThemedActivity {
         rotateBtn = (Button) findViewById(R.id.crop_rotate);
 
         TextView head = (TextView) findViewById(R.id.crop_head);
-        if (displayName != null && displayName.length() > 0) head.setText(displayName);
+        if (displayName != null && displayName.length() > 0) {
+            head.setText(TextKit.oneLine(displayName));
+        }
         // 文件名太长会把标题挤到「完成」底下
         head.setSingleLine(true);
         head.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
