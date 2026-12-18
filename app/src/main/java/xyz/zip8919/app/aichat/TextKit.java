@@ -18,6 +18,23 @@ final class TextKit {
         return s.substring(0, n);
     }
 
+    /**
+     * 单行化：把换行、回车换成空格。
+     *
+     * <p><b>为什么单行标签必须做这一步</b>：4.4（API 19）的
+     * {@code StaticLayout.calculateEllipsis} 有缺陷——{@code ellipsize="middle"} 且
+     * {@code maxLines="1"} 的 TextView，文本里带换行时（测量出的那一行为空）会去读
+     * {@code widths[-1]}，抛 {@code ArrayIndexOutOfBoundsException: index=-1}。
+     * 抛出点在 {@code onMeasure} 的布局阶段，列表行的 try/catch 兜不到，整页退出。
+     * 单行标签本来也显示不了换行，绑定时统一抹平即可根治。
+     */
+    static String oneLine(CharSequence text) {
+        if (text == null) return "";
+        String s = text.toString();
+        if (s.indexOf('\n') < 0 && s.indexOf('\r') < 0) return s;
+        return s.replace('\n', ' ').replace('\r', ' ');
+    }
+
     /** 单行化 + 截断，用于状态提示、标题这类要求短文本的地方。 */
     static String shorten(String text, int max) {
         if (text == null) return "";
