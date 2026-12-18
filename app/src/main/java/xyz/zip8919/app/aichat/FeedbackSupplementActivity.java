@@ -309,7 +309,7 @@ public class FeedbackSupplementActivity extends ThemedActivity {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         String size = file.size >= 0 ? Formatter.formatShortFileSize(this, file.size) : "";
-        name.setText(size.length() == 0 ? file.name : file.name + "  " + size);
+        name.setText(TextKit.oneLine(size.length() == 0 ? file.name : file.name + "  " + size));
         row.addView(name, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
