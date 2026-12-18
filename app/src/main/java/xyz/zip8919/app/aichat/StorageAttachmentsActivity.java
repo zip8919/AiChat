@@ -608,7 +608,7 @@ public class StorageAttachmentsActivity extends ThemedActivity {
             }
 
             final Item it = data.get(position);
-            h.name.setText(displayName(it.name));
+            h.name.setText(TextKit.oneLine(displayName(it.name)));
             h.size.setText(StorageReport.size(it.bytes));
             String when = TIME_FMT.format(new Date(it.mtime));
             h.sub.setText(it.refs > 0
