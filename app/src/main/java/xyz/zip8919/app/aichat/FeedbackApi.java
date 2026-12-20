@@ -123,9 +123,13 @@ final class FeedbackApi {
                     } finally {
                         out.close();
                     }
+                    final long t0 = System.currentTimeMillis();
+                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
                     int code = conn.getResponseCode();
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
+                    DebugNet.record(Strings.context(), conn, reqHdrs, "POST", BASE + path, "{}", code,
+                            text, System.currentTimeMillis() - t0, null);
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message", Strings.get(R.string.feedbackcomposeactivity_033)));
@@ -212,9 +216,13 @@ final class FeedbackApi {
                     conn.setReadTimeout(READ_TIMEOUT);
                     conn.setRequestProperty("Accept", "application/json");
                     conn.setRequestProperty("User-Agent", "AiChat-Android");
+                    final long t0 = System.currentTimeMillis();
+                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
                     int code = conn.getResponseCode();
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
+                    DebugNet.record(Strings.context(), conn, reqHdrs, "GET", BASE + path, null, code,
+                            text, System.currentTimeMillis() - t0, null);
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message",
@@ -263,8 +271,12 @@ final class FeedbackApi {
             }
         }
 
+        final long t0 = System.currentTimeMillis();
+        final String reqHdrs = DebugNet.snapshotHeaders(conn);
         int code = conn.getResponseCode();
         String text = readAll(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
+        DebugNet.record(Strings.context(), conn, reqHdrs, "POST", BASE + path, null, code, text,
+                System.currentTimeMillis() - t0, null);
         JSONObject data = new JSONObject(text);
         if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
             throw new IOException(data.optString("message", "HTTP " + code));
