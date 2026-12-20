@@ -215,6 +215,12 @@
             </LinearLayout>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/light_gray" android:layout_marginTop="4dp" android:layout_marginBottom="8dp" />
             <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
+                <TextView android:textSize="12sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/activity_settings_080" />
+                <Switch android:id="@+id/debug_mode_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <TextView android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:text="@string/activity_settings_081" android:id="@+id/desc_debug_mode" />
+            <Button android:textSize="14sp" android:id="@+id/debug_capture_button" android:text="@string/activity_settings_082" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp" />
+            <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
                 <TextView android:textSize="12sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/activity_settings_073" />
                 <Switch android:id="@+id/diag_log_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
