@@ -17,7 +17,8 @@ import android.widget.Toast;
  * （有的要求只输出 JSON、有的要少注释），写死在代码里只能等发版，所以放出来给用户改。
  *
  * <p>安全边界：内容只影响「生成提示词」这段文本，不参与 CSS 渲染，也不进系统提示词；
- * 写坏了最差结果是提示词不好用，不会让应用崩溃或主题失效。留空即回退内置默认。
+ * 写坏了最差结果是提示词不好用，不会让应用崩溃或主题失效。留空保存就是空模板，
+ * 不再自动回退内置默认；要默认用「恢复默认」。
  */
 public class ThemePromptTemplateActivity extends ThemedActivity {
 
@@ -61,9 +62,8 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
     /**
      * 标出当前用的是哪一套模板。
      *
-     * <p>清空内容保存会静默回退到内置默认：此前只弹一次「已恢复内置默认模板」，
-     * 用户很容易读成「保存成功」，再进这一页也看不出自己改的东西还在不在。
-     * 状态常驻在编辑区上方，切换后立刻反映，不依赖那一次 Toast。
+     * <p>状态常驻在编辑区上方，切换后立刻反映，不依赖那一次 Toast：用户保存后
+     * 能一眼看到当前用的是自己的模板还是内置默认。保存过空模板也算自定义。
      */
     private void refreshState() {
         if (stateView == null) return;
@@ -75,8 +75,9 @@ public class ThemePromptTemplateActivity extends ThemedActivity {
     private void save() {
         String text = templateEdit.getText().toString();
         if (text.trim().length() == 0) {
-            ThemePromptStore.reset(this);
-            toast(Strings.get(R.string.themeprompttemplateactivity_002));
+            // 空着保存就是空模板：不回退内置默认（要默认请点「恢复默认」）
+            ThemePromptStore.setTemplate(this, "");
+            toast(Strings.get(R.string.themeprompttemplateactivity_014));
         } else {
             if (text.indexOf("{desc}") < 0) {
                 // 不是错误，只是容易踩：允许保存，但把后果说清楚
