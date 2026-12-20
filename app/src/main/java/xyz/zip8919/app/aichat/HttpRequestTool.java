@@ -167,6 +167,7 @@ final class HttpRequestTool {
                 }
             }
 
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
             long cost = System.currentTimeMillis() - start;
             LogUtil.i(TAG, "http_request %s %s -> %d in %d ms", method, urlStr, code, cost);
@@ -199,6 +200,8 @@ final class HttpRequestTool {
             }
             out.put("headers", outHeaders);
             out.put("body", text);
+            DebugNet.record(Strings.context(), conn, reqHdrs, method, urlStr, body, code, text,
+                    cost, null);
             return out.toString();
         } catch (Exception e) {
             LogUtil.w(TAG, "http_request failed: %s", e.getMessage());
