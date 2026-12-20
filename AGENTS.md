@@ -780,10 +780,20 @@ rounds done: sources=5 apiText=842 toolHistory=4
 - **抓包记录**：`DebugCapture` 落盘到 `files/debug_capture/`（`index.json` + `<id>.json`），最多 `KEEP=60` 条，
   新在前。每条含时间、方法、URL、状态码、耗时、请求头/体、响应头/体、错误。
   `Authorization` / `api-key` / `cookie` 等头与 URL 里的 `key`/`token` 参数脱敏（只留长度）。
-- **埋点**：`DebugNet` 统一入口。对话请求在 `ChatStreamRunner`（每轮一记录，重试各记一条，含流式正文拼装），
-  其余调用点（`HttpRequestTool` / `TavilyTool` / `WebSearchTool` / `ApiClient` / `ProviderTester` /
-  `FeedbackApi` / `CrashApi`）在响应回来后 `DebugNet.record(...)` 记一条。开关关着时 `start()` 返回 null，
-  调用点只剩一次判空。
+- **在途记录**：请求一发出就用 `DebugCapture.activeAdd` 登记到内存（不落盘，最多 `MAX_ACTIVE=30` 条），
+  列表里排最上面显示「进行中」，耗时每拍实时算；`Recorder` 每次改字段都换一份快照
+  （`copy()`）再 `updateActive`，列表线程读到的永远是自洽版本。请求结束 `finish()` 落盘并
+  `activeRemove`，列表自动切成带状态码的那条。进程被杀时内存清空，不留假「进行中」。
+  注意：在途条目只有 `DebugNet.start` 建的才有（由 `Recorder` 维护）；`DebugNet.record` 这类
+  一次性写入的老入口已删除，别再新增。
+- **埋点**：`DebugNet` 统一入口。调用点用 `DebugNet.track(method, url)` 建句柄，发请求前
+  `startTrack(cap, reqHdrs)` 建在途记录并 `request(headers, body)`，拿到状态码后 `status(code, headers)`，
+  读完 `response(body)` 再 `finish()`；`finally` 里 `endTrack(cap, ...)` 兜底（没完成就记「请求已中断」并落盘），
+  保证在途列表不残留。对话请求在 `ChatStreamRunner`（每轮一条，重试各记一条，含流式正文拼装与
+  `progress(chars)` 实时字数），其余调用点在 `HttpRequestTool` / `TavilyTool` / `WebSearchTool` /
+  `ApiClient` / `ProviderTester` / `FeedbackApi` / `CrashApi`。开关关着时 `start()` 返回 null。
 - **界面**：列表项一行是「方法 + 状态徽章 + 时间」，下面两行是 URL 与耗时/大小；点一条看详情（可复制）。
-  底部「导出文件」「清空记录」。导出走 `StorageManager.saveExport` + `FileActions.share`，文件名 `capture-MMdd-HHmmss.txt`。
+  列表每秒轮询 `DebugCapture.changeSeq()`，变了或有在途条目就后台重读，当前页在 `onPause` 停轮询；
+  在途条目的详情弹窗随列表刷新同步更新文字。底部「导出文件」「清空记录」。导出只导已完成的记录
+  （只有在途时提示稍后再导），走 `StorageManager.saveExport` + `FileActions.share`，文件名 `capture-MMdd-HHmmss.txt`。
 - **不变量**：记录绝不抛异常、不阻塞；正文各自有长度上限（请求 64 KB、响应 128 KB 字符），超出标注原始长度。
