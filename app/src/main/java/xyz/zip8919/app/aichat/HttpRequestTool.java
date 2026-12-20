@@ -125,6 +125,8 @@ final class HttpRequestTool {
         JSONObject headers = args.optJSONObject("headers");
 
         HttpURLConnection conn = null;
+        // 抓包追踪：发出前就登记为在途，列表页立刻能看到这一条「进行中」
+        final DebugNet.Track cap = DebugNet.track(method, urlStr);
         try {
             URL url = new URL(urlStr);
             String protocol = url.getProtocol();
@@ -156,6 +158,10 @@ final class HttpRequestTool {
                     conn.setRequestProperty(k, v);
                 }
             }
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            // 先建在途再发请求体：请求体写出后连接就建立，getRequestProperties 会抛
+            if (rec != null) rec.request(null, body);
             if (body != null && body.length() > 0) {
                 conn.setDoOutput(true);
                 // getOutputStream() 同一连接只能取一次，取出后必须关掉才算写完
@@ -167,10 +173,10 @@ final class HttpRequestTool {
                 }
             }
 
-            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
             long cost = System.currentTimeMillis() - start;
             LogUtil.i(TAG, "http_request %s %s -> %d in %d ms", method, urlStr, code, cost);
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
 
             InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
             int limit = responseLimit();
@@ -200,13 +206,18 @@ final class HttpRequestTool {
             }
             out.put("headers", outHeaders);
             out.put("body", text);
-            DebugNet.record(Strings.context(), conn, reqHdrs, method, urlStr, body, code, text,
-                    cost, null);
+            if (rec != null) {
+                rec.response(text);
+                rec.finish();
+            }
             return out.toString();
         } catch (Exception e) {
             LogUtil.w(TAG, "http_request failed: %s", e.getMessage());
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
             return error(e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
+            // 任何提前 return 的路径都在这里收尾；已 finish 的不会再记
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) { }
             }
