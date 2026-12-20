@@ -1017,6 +1017,11 @@ final class ChatStreamRunner {
                             if (now - lastPush[0] < interval) return;
                             lastPush[0] = now;
                             renderer.onProgress(st.trace.toString(), display.toString());
+                            // 流式期间抓包条目同步显示已收到的字符数：列表里能看出
+                            // 「这条还在收、已经收了多少」，而不是只有一个进行中徽章
+                            if (cap != null && display != null) {
+                                cap.progress(display.length());
+                            }
                         }
                     },
                     new SseRound.Abort() {
