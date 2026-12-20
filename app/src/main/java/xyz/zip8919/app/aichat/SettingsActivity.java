@@ -137,6 +137,8 @@ public class SettingsActivity extends ThemedActivity {
     /** loadSettings 期间置 true：否则 setChecked 会当成用户操作，弹出风险确认。 */
     private boolean bindingSwitches;
     private Switch retry429Switch, retry429BackoffSwitch;
+    /** 调试模式开关：打开后挂悬浮球并记录 HTTP 请求。 */
+    private Switch debugModeSwitch;
     /** 请求诊断记录开关；导出/清空按钮同组。 */
     private Switch diagLogSwitch;
     private EditText retry429MaxEdit, retry429BaseEdit, retry429MaxWaitEdit;
@@ -249,6 +251,18 @@ public class SettingsActivity extends ThemedActivity {
         retry429MaxEdit = (EditText) findViewById(R.id.retry_429_max_edit);
         retry429BaseEdit = (EditText) findViewById(R.id.retry_429_base_edit);
         retry429MaxWaitEdit = (EditText) findViewById(R.id.retry_429_max_wait_edit);
+        debugModeSwitch = (Switch) findViewById(R.id.debug_mode_switch);
+        debugModeSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                if (bindingSwitches) return;
+                onDebugModeToggled(checked);
+            }
+        });
+        findViewById(R.id.debug_capture_button).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, DebugCaptureActivity.class));
+            }
+        });
         diagLogSwitch = (Switch) findViewById(R.id.diag_log_switch);
         // 立即生效，不等「保存」：用户填完设置去复现问题，回来就该有记录。
         diagLogSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -630,6 +644,7 @@ public class SettingsActivity extends ThemedActivity {
         retry429MaxEdit.setText(String.valueOf(getRetry429MaxAttempts(this)));
         retry429BaseEdit.setText(String.valueOf(getRetry429BaseSeconds(this)));
         retry429MaxWaitEdit.setText(String.valueOf(getRetry429MaxWaitSeconds(this)));
+        debugModeSwitch.setChecked(DebugCapture.isEnabled(this));
         diagLogSwitch.setChecked(RequestDiag.isEnabled(this));
         searchBackendSpinner.setSelection(
                 SEARCH_BACKEND_DEEPSEEK.equals(getSearchBackend(this)) ? 1 : 0);
@@ -730,6 +745,23 @@ public class SettingsActivity extends ThemedActivity {
      * 计算命中。改一个字，从那个字开始往后的全部内容都要重算——不是「多花一点」，
      * 而是整段上下文按未命中计费。用户有权知道这件事再决定，而不是月底看账单。
      */
+    /** 调试模式开关：打开时挂悬浮球，没给悬浮窗权限就引导去开；关掉立即摘球。 */
+    private void onDebugModeToggled(boolean checked) {
+        boolean ok = DebugFloat.setEnabled(this, checked);
+        LogUtil.d(TAG, "debug mode -> %s", checked);
+        if (checked && !ok) {
+            // 没权限：把开关拨回去，并引导去系统设置
+            bindingSwitches = true;
+            debugModeSwitch.setChecked(false);
+            bindingSwitches = false;
+            AcToast.show(this, Strings.get(R.string.debugcapture_030));
+            DebugFloat.openOverlaySettings(this);
+            return;
+        }
+        AcToast.show(this, Strings.get(checked
+                ? R.string.debugcapture_031 : R.string.debugcapture_032));
+    }
+
     /**
      * 导出最近 3 次请求记录到导出目录。
      *
