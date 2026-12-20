@@ -6,6 +6,7 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -567,6 +568,16 @@ final class ChatStreamRunner {
                                 OffDiag.snippet(errBody));
                     }
 
+                    // 400/422 若明显不是参数被拒（资源池没有绑定、模型不存在、余额不足），
+                    // 去掉 tools / thinking / stream_options 也不可能通过，只会把一次发送
+                    // 变成 3 个必然失败的请求，让用户以为「重复发了好几次」。这类直接失败。
+                    boolean paramRejected = (code == 400 || code == 422)
+                            && !isUnrelatedToParams(errBody);
+                    if (!paramRejected && (code == 400 || code == 422)) {
+                        diagEvent(st, "degrade-skip", "not a parameter rejection: HTTP " + code);
+                        LogUtil.w(TAG, "HTTP %d not a parameter error, skip degrade: %s",
+                                code, LogUtil.preview(ErrorReport.providerMessage(errBody), 200));
+                    }
                     // 降级顺序很关键：usage 排在最后。
                     // onUsageUnsupported() 会把这个 provider「不支持 stream_options」永久写进
                     // prefs，之后再也不会请求 usage（token/缓存命中统计永久丢失且不自愈）。
@@ -574,7 +585,7 @@ final class ChatStreamRunner {
                     // 就会把「不支持 tools」误记成「不支持 usage」。
                     // 一级降级：端点不认识 tools 参数。首轮 400 时去掉工具与搜索
                     // 系统提示重试一次，保证原有普通对话不受联网开关影响。
-                    if ((code == 400 || code == 422) && toolsEnabled && round == 0 && !fallbackTried) {
+                    if (paramRejected && toolsEnabled && round == 0 && !fallbackTried) {
                         diagEvent(st, "degrade", "drop tools after HTTP " + code);
                         fallbackTried = true;
                         toolsEnabled = false;
@@ -599,8 +610,7 @@ final class ChatStreamRunner {
                     //      端点对多余的对象字段同样会报错；
                     //   3) 整套去掉，回到端点默认。走到这里说明这家对任何关闭写法都
                     //      直接拒收，记下来，档位里不再列「关闭」。
-                    if ((code == 400 || code == 422) && sendThinking && thinkingOff
-                            && !offNativeDropped) {
+                    if (paramRejected && sendThinking && thinkingOff && !offNativeDropped) {
                         offNativeDropped = true;
                         diagEvent(st, "degrade", "thinking-off: drop provider field after HTTP " + code);
                         LogUtil.w(TAG, "thinking-off rejected, retry without provider-declared field");
@@ -610,7 +620,7 @@ final class ChatStreamRunner {
                         session.setConnection(null);
                         continue;
                     }
-                    if ((code == 400 || code == 422) && sendThinking && thinkingOff) {
+                    if (paramRejected && sendThinking && thinkingOff) {
                         diagEvent(st, "degrade", "thinking-off rejected in every form");
                         ThinkingOff.rememberCannotOff(modelOriginal);
                         sendThinking = false;
@@ -627,7 +637,7 @@ final class ChatStreamRunner {
                     }
 
                     // 开着思考时端点不认参数：整套去掉再发一次，别让用户卡死在这里。
-                    if ((code == 400 || code == 422) && sendThinking && !thinkingDowngraded) {
+                    if (paramRejected && sendThinking && !thinkingDowngraded) {
                         diagEvent(st, "degrade", "drop thinking params after HTTP " + code);
                         thinkingDowngraded = true;
                         sendThinking = false;
@@ -640,7 +650,7 @@ final class ChatStreamRunner {
 
                     // 三级降级（最后）：端点不认 stream_options。严格校验参数的网关会直接 400。
                     // 去掉它重发，并让宿主记住，避免每次对话都白吃一个 400。
-                    if ((code == 400 || code == 422) && includeUsage && !usageDowngraded) {
+                    if (paramRejected && includeUsage && !usageDowngraded) {
                         diagEvent(st, "degrade", "drop stream_options after HTTP " + code);
                         usageDowngraded = true;
                         includeUsage = false;
@@ -1210,6 +1220,21 @@ final class ChatStreamRunner {
      * （一次回答动辄几十上百条），这里优先放「内容 + 思考 + 工具调用」的可读拼装，
      * 没有可读内容时退回原始错误体。
      */
+    /**
+     * 400/422 的响应体是否明显与请求参数无关：资源池没有匹配绑定、模型不存在、
+     * 余额/额度不足。这类错误换 tools / thinking / stream_options 都过不了，
+     * 降级重试只会白白多发请求。
+     */
+    private static boolean isUnrelatedToParams(String errBody) {
+        if (errBody == null || errBody.length() == 0) return false;
+        String s = errBody.toLowerCase(Locale.US);
+        return s.contains("resourcepool") || s.contains("resource_pool")
+                || s.contains("no matching binding") || s.contains("no_matching_binding")
+                || s.contains("model_not_found") || s.contains("model not found")
+                || s.contains("insufficient_balance") || s.contains("insufficient balance")
+                || s.contains("insufficient_quota") || s.contains("insufficient quota");
+    }
+
     private static String capText(SseRound.Result rr) {
         if (rr == null) return "";
         StringBuilder sb = new StringBuilder();
