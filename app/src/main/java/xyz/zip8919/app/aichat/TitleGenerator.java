@@ -74,7 +74,10 @@ final class TitleGenerator {
                     LogUtil.d(TAG, "generate: using %s @ %s", tmi.name, provider.name);
 
                     List<Message> msgs = new ArrayList<Message>();
-                    msgs.add(new Message(Message.ROLE_SYSTEM, titlePrompt));
+                    // 标题提示词留空保存时，请求里不放空的 system 消息
+                    if (titlePrompt != null && titlePrompt.length() > 0) {
+                        msgs.add(new Message(Message.ROLE_SYSTEM, titlePrompt));
+                    }
                     msgs.add(new Message(Message.ROLE_USER,
                             Strings.get(R.string.titlegenerator_001) + firstMessage));
 
