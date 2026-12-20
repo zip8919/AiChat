@@ -77,9 +77,14 @@ final class CrashApi {
                     } finally {
                         out.close();
                     }
+                    final long t0 = System.currentTimeMillis();
+                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
                     int code = conn.getResponseCode();
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
+                    DebugNet.record(Strings.context(), conn, reqHdrs, "POST",
+                            FeedbackApi.BASE + "/api/crash", payload, code, text,
+                            System.currentTimeMillis() - t0, null);
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message",
