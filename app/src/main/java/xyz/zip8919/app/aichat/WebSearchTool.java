@@ -655,11 +655,15 @@ public class WebSearchTool {
                     os.close();
                 }
 
+                final long t0 = System.currentTimeMillis();
+                final String reqHdrs = DebugNet.snapshotHeaders(conn);
                 int code = conn.getResponseCode();
                 InputStream stream = code == 200 ? conn.getInputStream() : conn.getErrorStream();
                 String response = readStream(stream, MAX_RESPONSE_CHARS);
                 result.code = code;
                 result.body = response;
+                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr,
+                        payload, code, response, System.currentTimeMillis() - t0, null);
                 if (code == 200) {
                     LogUtil.d(TAG, "postJson %s <- HTTP 200, %d chars", path, response.length());
                     return result;
