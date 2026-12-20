@@ -35,6 +35,12 @@ import org.json.JSONObject;
  * <p><b>线程</b>：记录可以从任意线程（对话请求线程、工具线程）写入，UI 线程读。
  * 全部经 {@code synchronized (LOCK)} 串行化；每条记录只追加一次、写完不再改，
  * 所以读到的总是完整条目。
+ *
+ * <p><b>在途记录（{@link #active}）</b>：请求发出后、响应回来前，条目先放在内存里，
+ * 不进索引文件。列表页把在途条目排在磁盘记录之前、每秒刷新一次，所以正在请求的
+ * 请求也会出现在最上面；请求结束时由 {@code DebugNet.Recorder.finish} 调
+ * {@link #complete} 落盘并移出内存。进程被杀时内存自然清空，不会留下「永远在请求」
+ * 的脏条目——这正是放在内存而不落盘的原因。
  */
 final class DebugCapture {
 
@@ -56,6 +62,16 @@ final class DebugCapture {
     static final int MAX_URL_HINT = 200;
 
     private static final Object LOCK = new Object();
+
+    /** 正在请求中的记录（内存，不落盘）。最新发起的在前。 */
+    private static final List<Entry> active = new ArrayList<Entry>();
+
+    /** 在途记录上限：请求线程异常退出时残留的条目不能无限涨。 */
+    private static final int MAX_ACTIVE = 30;
+
+
+    /** 记录变化计数（新增 / 完成 / 清空），列表页轮询时用来判断要不要刷新。 */
+    private static int changeSeq;
 
     private DebugCapture() {
     }
@@ -102,8 +118,11 @@ final class DebugCapture {
         /** 流式请求：记录实际读到的响应总字符数（正文可能被截断存储）。 */
         int responseChars;
         boolean responseTruncated;
+        /** 正在请求中（只存在于 {@link #active} 列表里，不落盘）。 */
+        boolean active;
 
         String statusText() {
+            if (active) return Strings.get(R.string.debugcapture_033);
             if (code <= 0) return error == null || error.length() == 0 ? "-" : "ERR";
             return String.valueOf(code);
         }
@@ -116,6 +135,14 @@ final class DebugCapture {
             if (durationMs < 0) return "-";
             if (durationMs < 1000) return durationMs + " ms";
             return String.format(Locale.US, "%.1f s", durationMs / 1000.0);
+        }
+
+        /** 请求进行中：耗时显示为「已等 N 毫秒」，由列表每秒刷新一次。 */
+        String durationTextForDisplay() {
+            if (!active) return durationText();
+            long ms = Math.max(0L, System.currentTimeMillis() - startedAt);
+            if (ms < 1000) return ms + " ms";
+            return String.format(Locale.US, "%.1f s", ms / 1000.0);
         }
 
         String hostPath() {
@@ -217,13 +244,125 @@ final class DebugCapture {
                     }
                 }
             }
+            bumpChange();
             DebugFloat.onCaptureChanged();
         } catch (Throwable t) {
             LogUtil.w(TAG, "add failed: %s", t.getMessage());
         }
     }
 
+    // ---------- 在途记录 ----------
+
+    /**
+     * 登记一条正在请求中的记录：只放内存、不落盘，列表页会把它排在最前面。
+     * 请求结束时由 {@code DebugNet.Recorder.finish} 落盘并调 {@link #activeRemove}。
+     * 同 id 重复登记只保留最早那条（避免并发线程重复加）。
+     */
+    static void activeAdd(Entry e) {
+        if (e == null) return;
+        synchronized (LOCK) {
+            if (e.id == null || e.id.length() == 0) return;
+            for (int i = 0; i < active.size(); i++) {
+                if (e.id.equals(active.get(i).id)) return;
+            }
+            e.active = true;
+            e.durationMs = -1;
+            active.add(0, e);
+            while (active.size() > MAX_ACTIVE) active.remove(active.size() - 1);
+        }
+        bumpChange();
+        DebugFloat.onCaptureChanged();
+    }
+
+    /**
+     * 在途条目内容变了：用同一 id 的新快照替换内存里那条（还没在途列表里就忽略）。
+     * 只替换「在途」的那一份，不动磁盘记录。
+     */
+    static void updateActive(Entry s) {
+        if (s == null || s.id == null || s.id.length() == 0) return;
+        synchronized (LOCK) {
+            for (int i = 0; i < active.size(); i++) {
+                Entry cur = active.get(i);
+                if (s.id.equals(cur.id)) {
+                    s.active = true;
+                    active.set(i, s);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** 请求结束：从在途列表移除（是否落盘由调用方另行 {@link #add}）。 */
+    static void activeRemove(String id) {
+        if (id == null || id.length() == 0) return;
+        boolean removed = false;
+        synchronized (LOCK) {
+            for (int i = active.size() - 1; i >= 0; i--) {
+                if (id.equals(active.get(i).id)) {
+                    active.remove(i);
+                    removed = true;
+                }
+            }
+        }
+        if (removed) {
+            bumpChange();
+            DebugFloat.onCaptureChanged();
+        }
+    }
+
+    /** 正在请求中的记录快照（最新发起的在前）。 */
+    static List<Entry> activeList() {
+        synchronized (LOCK) {
+            return new ArrayList<Entry>(active);
+        }
+    }
+
+    /** 变更计数：列表页轮询它，变了才重读磁盘。 */
+    static int changeSeq() {
+        synchronized (LOCK) {
+            return changeSeq;
+        }
+    }
+
+    /** 在途条目的内容变了（请求头、状态码、响应体等）：计数 +1，列表页下一拍刷新。 */
+    static void touchActive() {
+        bumpChange();
+    }
+
+    private static void bumpChange() {
+        synchronized (LOCK) {
+            changeSeq++;
+        }
+    }
+
     // ---------- 读取 ----------
+
+    /**
+     * 列表页用的合并视图：在途记录在前（最新发起的在最上），磁盘记录在后。
+     * 在途条目的 {@code active} 为 true，耗时按当前时间实时算。
+     */
+    static List<Entry> listForDisplay(Context ctx) {
+        List<Entry> out = new ArrayList<Entry>();
+        List<Entry> live = activeList();
+        out.addAll(live);
+        List<Entry> disk = list(ctx);
+        if (!live.isEmpty()) {
+            for (int i = 0; i < disk.size(); i++) {
+                Entry d = disk.get(i);
+                boolean dup = false;
+                for (int k = 0; k < live.size(); k++) {
+                    if (d.id != null && d.id.equals(live.get(k).id)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) out.add(d);
+            }
+        } else {
+            out.addAll(disk);
+        }
+        return out;
+    }
 
     /** 所有记录，新在前。读不到的条目跳过。 */
     static List<Entry> list(Context ctx) {
@@ -284,6 +423,7 @@ final class DebugCapture {
                 LogUtil.w(TAG, "clear failed: %s", t.getMessage());
             }
         }
+        bumpChange();
     }
 
     // ---------- 导出 ----------
