@@ -132,6 +132,7 @@ public class ApiClient {
                 setupTLS((HttpsURLConnection) conn);
             }
 
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
             out.code = code;
             LogUtil.d(TAG, "queryBalance HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
@@ -169,6 +170,8 @@ public class ApiClient {
             out.body = body;
             LogUtil.i(TAG, "queryBalance <- len=%d body=%s", body.length(),
                     LogUtil.preview(body, 500));
+            DebugNet.record(Strings.context(), conn, reqHdrs, "GET", balanceUrl, null, code, body,
+                    System.currentTimeMillis() - startTs, null);
             return out;
         } catch (Exception e) {
             LogUtil.e(TAG, "queryBalance EXCEPTION: " + e.getMessage(), e);
@@ -232,10 +235,13 @@ public class ApiClient {
             os.write(payload.getBytes("UTF-8"));
             os.close();
 
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
             LogUtil.d(TAG, "doRequest HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
             if (code != 200) {
                 LogUtil.e(TAG, "doRequest FAILED: HTTP %d", code);
+                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code,
+                        null, System.currentTimeMillis() - startTs, "HTTP " + code);
                 throw new Exception("HTTP " + code);
             }
 
@@ -257,6 +263,8 @@ public class ApiClient {
                 LogUtil.d(TAG, "doRequest <- %d chars in %d ms: %s", raw.length(),
                         System.currentTimeMillis() - startTs, LogUtil.preview(raw, 500));
             }
+            DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code, raw,
+                    System.currentTimeMillis() - startTs, null);
             return raw;
         } catch (Exception e) {
             LogUtil.e(TAG, "doRequest EXCEPTION: " + e.getMessage(), e);
@@ -298,9 +306,11 @@ public class ApiClient {
                 os.close();
             }
 
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
             LogUtil.d(TAG, "doRequestWithError HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
             if (code != 200) {
+                String errText = result.error;
                 // Read error body
                 try {
                     // 无错误体时 getErrorStream() 返回 null，需判空避免 NPE 被吞
@@ -329,6 +339,9 @@ public class ApiClient {
                     result.error = "HTTP " + code;
                     LogUtil.e(TAG, "doRequestWithError FAILED: HTTP %d (error body unreadable: %s)", code, e.getMessage());
                 }
+                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code,
+                        null, System.currentTimeMillis() - startTs,
+                        errText == null ? "HTTP " + code : errText);
                 return result;
             }
 
@@ -361,6 +374,8 @@ public class ApiClient {
                 LogUtil.d(TAG, "doRequestWithError <- %d chars in %d ms: %s", raw.length(),
                         System.currentTimeMillis() - startTs, LogUtil.preview(raw, 500));
             }
+            DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code, raw,
+                    System.currentTimeMillis() - startTs, null);
         } catch (Exception e) {
             LogUtil.e(TAG, "doRequestWithError EXCEPTION: " + e.getMessage(), e);
             result.error = e.getMessage();
