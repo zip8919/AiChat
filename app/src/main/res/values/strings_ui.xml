@@ -2505,4 +2505,9 @@
     <string name="debugcapture_030">悬浮窗权限没开，请在系统设置里允许「显示在其他应用上层」后再打开</string>
     <string name="debugcapture_031">调试模式已打开</string>
     <string name="debugcapture_032">调试模式已关闭</string>
+    <string name="debugcapture_033">进行中</string>
+    <string name="debugcapture_034">请求还在进行中，完成后再导出</string>
+    <string name="debugcapture_035">请求还没结束，状态和响应稍后更新。</string>
+    <string name="debugcapture_036">请求已中断</string>
+    <string name="debugcapture_037">已收到 %1$d 字</string>
 </resources>
