@@ -59,9 +59,11 @@ final class CrashApi {
         new Thread(new Runnable() {
             public void run() {
                 HttpURLConnection conn = null;
+                final String urlStr = FeedbackApi.BASE + "/api/crash";
+                final DebugNet.Track cap = DebugNet.track("POST", urlStr);
                 try {
                     String payload = buildPayload(app, records);
-                    conn = (HttpURLConnection) new URL(FeedbackApi.BASE + "/api/crash").openConnection();
+                    conn = (HttpURLConnection) new URL(urlStr).openConnection();
                     conn.setRequestMethod("POST");
                     conn.setDoOutput(true);
                     conn.setConnectTimeout(CONNECT_TIMEOUT);
@@ -71,20 +73,23 @@ final class CrashApi {
                     conn.setRequestProperty("User-Agent", "AiChat-Android");
                     byte[] body = payload.getBytes("UTF-8");
                     conn.setFixedLengthStreamingMode(body.length);
+                    final String hdrs = DebugNet.snapshotHeaders(conn);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, hdrs);
+                    if (rec != null) rec.request(null, payload);
                     OutputStream out = conn.getOutputStream();
                     try {
                         out.write(body);
                     } finally {
                         out.close();
                     }
-                    final long t0 = System.currentTimeMillis();
-                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
                     int code = conn.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
-                    DebugNet.record(Strings.context(), conn, reqHdrs, "POST",
-                            FeedbackApi.BASE + "/api/crash", payload, code, text,
-                            System.currentTimeMillis() - t0, null);
+                    if (rec != null) {
+                        rec.response(text);
+                        rec.finish();
+                    }
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message",
@@ -94,9 +99,11 @@ final class CrashApi {
                     postSuccess(callback, data.optInt("count", records.size()));
                 } catch (Exception e) {
                     LogUtil.w(TAG, "upload failed: %s", e.getMessage());
+                    DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
                     postError(callback, Strings.get(R.string.crashactivity_012,
                             Strings.get(R.string.feedbackactivity_012)));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     if (conn != null) conn.disconnect();
                 }
             }
