@@ -261,11 +261,15 @@ final class ProviderTester {
                 os.flush();
                 os.close();
             }
+            final long t0 = System.currentTimeMillis();
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             out.httpCode = conn.getResponseCode();
             InputStream in = out.httpCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
             out.body = read(in);
             LogUtil.d(TAG, "%s %s -> %d (%d chars)", method, url, out.httpCode,
                     out.body == null ? 0 : out.body.length());
+            DebugNet.record(Strings.context(), conn, reqHdrs, method, url, body, out.httpCode,
+                    out.body, System.currentTimeMillis() - t0, null);
         } catch (Exception e) {
             out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
             LogUtil.w(TAG, "%s %s failed: %s", method, url, out.error);
