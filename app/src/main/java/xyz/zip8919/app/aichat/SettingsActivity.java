@@ -7,7 +7,9 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -127,6 +129,8 @@ public class SettingsActivity extends ThemedActivity {
     private Button promptModeButton;
     /** 只读态看不了全屏编辑，这个按钮跟着状态一起隐藏。 */
     private Button systemPromptFullscreen;
+    /** 三个提示词输入框的清空按钮：有内容才显示，只读态不显示。 */
+    private Button systemPromptClear, titlePromptClear, jsEnvPromptClear;
     private EditText tavilyKeyEdit;
     private EditText webSearchMaxCallsEdit;
     private EditText jsEnvPromptEdit;
@@ -228,6 +232,7 @@ public class SettingsActivity extends ThemedActivity {
         });
         promptModeButton = (Button) findViewById(R.id.prompt_mode_button);
         systemPromptFullscreen = (Button) findViewById(R.id.system_prompt_fullscreen);
+        systemPromptClear = (Button) findViewById(R.id.system_prompt_clear);
         // 一个按钮承担两态：内置默认时「改用自定义」，自定义时「恢复默认」。
         // 分开放两个按钮在 258dp 的标题行上排不下，且两态互斥，不会同时出现。
         promptModeButton.setOnClickListener(new View.OnClickListener() {
@@ -596,6 +601,8 @@ public class SettingsActivity extends ThemedActivity {
             });
         }
         if (custom) systemPromptEdit.setOnClickListener(null);
+        // 只读态的清空按钮要跟着隐藏：它和全屏按钮一样，只在自定义态才有意义
+        updatePromptClearButtons();
         View hint = findViewById(R.id.system_prompt_mode_hint);
         if (hint != null) hint.setVisibility(custom ? View.GONE : View.VISIBLE);
         // 占位符胶囊只读态不能点：插进去就会改动只读内容，和「不可改」自相矛盾
@@ -1589,10 +1596,22 @@ public class SettingsActivity extends ThemedActivity {
         bindFullscreenButton(R.id.system_prompt_fullscreen, systemPromptEdit, REQ_FULLSCREEN_SYSTEM);
         bindFullscreenButton(R.id.title_prompt_fullscreen, titlePromptEdit, REQ_FULLSCREEN_TITLE);
         bindFullscreenButton(R.id.js_env_prompt_fullscreen, jsEnvPromptEdit, REQ_FULLSCREEN_JS);
+        titlePromptClear = (Button) findViewById(R.id.title_prompt_clear);
+        jsEnvPromptClear = (Button) findViewById(R.id.js_env_prompt_clear);
+        bindClearButton(R.id.system_prompt_clear, systemPromptEdit, R.string.settingsactivity_009);
+        bindClearButton(R.id.title_prompt_clear, titlePromptEdit, R.string.settingsactivity_082);
+        bindClearButton(R.id.js_env_prompt_clear, jsEnvPromptEdit, R.string.settingsactivity_083);
 
         EditText[] editors = new EditText[]{systemPromptEdit, titlePromptEdit, jsEnvPromptEdit};
         for (int i = 0; i < editors.length; i++) {
             final EditText edit = editors[i];
+            edit.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+                public void onTextChanged(CharSequence s, int st, int b, int c) { }
+                public void afterTextChanged(Editable s) {
+                    updatePromptClearButtons();
+                }
+            });
             edit.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 public void onFocusChange(View v, boolean hasFocus) {
                     if (hasFocus) {
@@ -1621,6 +1640,56 @@ public class SettingsActivity extends ThemedActivity {
                             }
                         }
                     });
+        }
+        updatePromptClearButtons();
+    }
+
+    /**
+     * 给提示词输入框挂清空按钮：点了先确认，再清掉全部文字。
+     *
+     * <p>清空只改输入框里的草稿，点「保存」才落盘；和全屏编辑页的清空一样不可撤销，
+     * 所以必须二次确认。这里不弹提示：输入框变空本身就看得见。
+     */
+    private void bindClearButton(int buttonId, final EditText edit, final int titleRes) {
+        View b = findViewById(buttonId);
+        if (b == null) return;
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final int len = edit.getText().length();
+                if (len == 0) return;
+                AcDialog.builder(SettingsActivity.this)
+                        .setTitle(Strings.get(titleRes))
+                        .setMessage(Strings.get(R.string.settingsactivity_010, len))
+                        .setPositiveButton(Strings.get(R.string.settingsactivity_012), new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                edit.setText("");
+                                edit.requestFocus();
+                                LogUtil.i(TAG, "prompt cleared: %d chars", len);
+                            }
+                        })
+                        .setNegativeButton(Strings.get(R.string.cancel), null)
+                        .show();
+            }
+        });
+    }
+
+    /**
+     * 有内容才显示清空按钮；系统提示词在内置默认（只读）态下连全屏都隐藏，
+     * 清空也不能出现，否则会让人以为默认内容能改。
+     */
+    private void updatePromptClearButtons() {
+        if (systemPromptClear != null) {
+            systemPromptClear.setVisibility(
+                    customPromptDraft && systemPromptEdit.getText().length() > 0
+                            ? View.VISIBLE : View.GONE);
+        }
+        if (titlePromptClear != null) {
+            titlePromptClear.setVisibility(
+                    titlePromptEdit.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        }
+        if (jsEnvPromptClear != null) {
+            jsEnvPromptClear.setVisibility(
+                    jsEnvPromptEdit.getText().length() > 0 ? View.VISIBLE : View.GONE);
         }
     }
 
