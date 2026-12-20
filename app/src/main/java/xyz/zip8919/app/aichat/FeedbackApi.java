@@ -106,6 +106,7 @@ final class FeedbackApi {
         new Thread(new Runnable() {
             public void run() {
                 HttpURLConnection conn = null;
+                final DebugNet.Track cap = DebugNet.track("POST", BASE + path);
                 try {
                     conn = (HttpURLConnection) new URL(BASE + path).openConnection();
                     conn.setRequestMethod("POST");
@@ -117,19 +118,23 @@ final class FeedbackApi {
                     conn.setRequestProperty("User-Agent", "AiChat-Android");
                     byte[] body = "{}".getBytes("UTF-8");
                     conn.setFixedLengthStreamingMode(body.length);
+                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+                    if (rec != null) rec.request(null, "{}");
                     OutputStream out = conn.getOutputStream();
                     try {
                         out.write(body);
                     } finally {
                         out.close();
                     }
-                    final long t0 = System.currentTimeMillis();
-                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
                     int code = conn.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
-                    DebugNet.record(Strings.context(), conn, reqHdrs, "POST", BASE + path, "{}", code,
-                            text, System.currentTimeMillis() - t0, null);
+                    if (rec != null) {
+                        rec.response(text);
+                        rec.finish();
+                    }
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message", Strings.get(R.string.feedbackcomposeactivity_033)));
@@ -138,8 +143,10 @@ final class FeedbackApi {
                     postSuccess(callback, data);
                 } catch (Exception e) {
                     LogUtil.w(TAG, "undo %s failed: %s", id, e.getMessage());
+                    DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
                     postError(callback, Strings.get(R.string.feedbackcomposeactivity_033));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     if (conn != null) conn.disconnect();
                 }
             }
@@ -209,6 +216,7 @@ final class FeedbackApi {
         new Thread(new Runnable() {
             public void run() {
                 HttpURLConnection conn = null;
+                final DebugNet.Track cap = DebugNet.track("GET", BASE + path);
                 try {
                     conn = (HttpURLConnection) new URL(BASE + path).openConnection();
                     conn.setRequestMethod("GET");
@@ -216,13 +224,16 @@ final class FeedbackApi {
                     conn.setReadTimeout(READ_TIMEOUT);
                     conn.setRequestProperty("Accept", "application/json");
                     conn.setRequestProperty("User-Agent", "AiChat-Android");
-                    final long t0 = System.currentTimeMillis();
                     final String reqHdrs = DebugNet.snapshotHeaders(conn);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
                     int code = conn.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
                     String text = readAll(code >= 200 && code < 300
                             ? conn.getInputStream() : conn.getErrorStream());
-                    DebugNet.record(Strings.context(), conn, reqHdrs, "GET", BASE + path, null, code,
-                            text, System.currentTimeMillis() - t0, null);
+                    if (rec != null) {
+                        rec.response(text);
+                        rec.finish();
+                    }
                     JSONObject data = new JSONObject(text);
                     if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
                         postError(callback, data.optString("message",
@@ -232,8 +243,10 @@ final class FeedbackApi {
                     postSuccess(callback, data);
                 } catch (Exception e) {
                     LogUtil.w(TAG, "get %s failed: %s", path, e.getMessage());
+                    DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
                     postError(callback, Strings.get(R.string.feedbackactivity_012));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     if (conn != null) conn.disconnect();
                 }
             }
@@ -254,6 +267,10 @@ final class FeedbackApi {
         conn.setRequestProperty("User-Agent", "AiChat-Android");
         conn.setChunkedStreamingMode(8192);
 
+        final DebugNet.Track cap = DebugNet.track("POST", BASE + path);
+        final String reqHdrs = DebugNet.snapshotHeaders(conn);
+        final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+        if (rec != null) rec.request(null, "(multipart)");
         OutputStream os = new BufferedOutputStream(conn.getOutputStream());
         try {
             for (int i = 0; i < fields.size(); i++) {
@@ -271,17 +288,25 @@ final class FeedbackApi {
             }
         }
 
-        final long t0 = System.currentTimeMillis();
-        final String reqHdrs = DebugNet.snapshotHeaders(conn);
-        int code = conn.getResponseCode();
-        String text = readAll(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
-        DebugNet.record(Strings.context(), conn, reqHdrs, "POST", BASE + path, null, code, text,
-                System.currentTimeMillis() - t0, null);
-        JSONObject data = new JSONObject(text);
-        if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
-            throw new IOException(data.optString("message", "HTTP " + code));
+        try {
+            int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
+            String text = readAll(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
+            if (rec != null) {
+                rec.response(text);
+                rec.finish();
+            }
+            JSONObject data = new JSONObject(text);
+            if (code < 200 || code >= 300 || !data.optBoolean("ok")) {
+                throw new IOException(data.optString("message", "HTTP " + code));
+            }
+            return data;
+        } catch (Exception e) {
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+            throw e;
+        } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
         }
-        return data;
     }
 
     private static void writeField(OutputStream os, String boundary, String name, String value)
