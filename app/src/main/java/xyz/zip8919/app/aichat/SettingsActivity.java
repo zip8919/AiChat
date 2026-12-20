@@ -574,10 +574,10 @@ public class SettingsActivity extends ThemedActivity {
         customPromptDraft = custom;
         if (custom) {
             if (!keepText) {
+                // 保存过什么就显示什么：用户把提示词清空并保存后，这里就是空的，
+                // 不再把内置默认模板塞回去（「切到自定义」是否首次进入另看提示）。
                 String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
-                systemPromptEdit.setText(
-                        saved == null || saved.trim().length() == 0
-                                ? defaultSystemPromptTemplate() : saved);
+                systemPromptEdit.setText(saved == null ? "" : saved);
             }
             systemPromptEdit.setKeyListener(systemPromptKeyListener);
             systemPromptEdit.setCursorVisible(true);
@@ -637,7 +637,9 @@ public class SettingsActivity extends ThemedActivity {
 
     private void loadSettings() {
         applyPromptMode(PromptMode.isCustom(this), false);
-        titlePromptEdit.setText(prefs.getString(KEY_TITLE_PROMPT, Strings.get(DEFAULT_TITLE_PROMPT_ID)));
+        // 存过空串就显示空框；只有键不存在（从没保存过）才显示默认说明
+        String savedTitle = prefs.getString(KEY_TITLE_PROMPT, null);
+        titlePromptEdit.setText(savedTitle == null ? Strings.get(DEFAULT_TITLE_PROMPT_ID) : savedTitle);
         autoTitleSwitch.setChecked(prefs.getBoolean(KEY_AUTO_TITLE_ENABLED, true));
         quickScanSwitch.setChecked(prefs.getBoolean(KEY_QUICK_SCAN_ENABLED, false));
         webSearchSwitch.setChecked(prefs.getBoolean(KEY_WEB_SEARCH_ENABLED, true));
@@ -679,7 +681,8 @@ public class SettingsActivity extends ThemedActivity {
                 KEY_VISION_MAX_PX, DEFAULT_VISION_MAX_PX)));
         visionMaxImagesEdit.setText(String.valueOf(intPref(
                 KEY_VISION_MAX_IMAGES, DEFAULT_VISION_MAX_IMAGES)));
-        jsEnvPromptEdit.setText(prefs.getString(KEY_JS_ENV_PROMPT, Strings.get(DEFAULT_JS_ENV_PROMPT_ID)));
+        String savedJsEnv = prefs.getString(KEY_JS_ENV_PROMPT, null);
+        jsEnvPromptEdit.setText(savedJsEnv == null ? Strings.get(DEFAULT_JS_ENV_PROMPT_ID) : savedJsEnv);
         logSwitch.setChecked(prefs.getBoolean(KEY_LOG_ENABLED, true));
         realtimeRenderSwitch.setChecked(prefs.getBoolean(KEY_REALTIME_RENDER, false));
         streamSwitch.setChecked(prefs.getBoolean(KEY_STREAM_ENABLED, true));
@@ -842,10 +845,10 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private void doSaveSettings() {
-        // 自定义内容被删空等同于恢复内置默认：宁可回到默认，也不要发一个空提示词
+        // 空着保存就是空着：不回退内置默认。自定义模式下清空并保存，会把空串落盘；
+        // 仍保持自定义状态，之后 getSystemPrompt 返回空，请求里不带 system 消息。
         boolean custom = customPromptDraft;
         String prompt = custom ? systemPromptEdit.getText().toString().trim() : "";
-        if (custom && prompt.length() == 0) custom = false;
         boolean autoTitle = autoTitleSwitch.isChecked();
         boolean logEnabled = logSwitch.isChecked();
 
@@ -880,9 +883,8 @@ public class SettingsActivity extends ThemedActivity {
         editor.putBoolean(KEY_STREAM_ENABLED, streamSwitch.isChecked());
         editor.putBoolean(KEY_SMOOTH_STREAM, smoothStreamSwitch.isChecked());
 
-        // 代码执行提示词留空等于恢复默认，避免用户删光后拿到一句空提示
+        // 标题提示词与 JS 环境提示词同样如实保存空串，不回退默认文案
         String jsEnvPrompt = jsEnvPromptEdit.getText().toString().trim();
-        if (jsEnvPrompt.length() == 0) jsEnvPrompt = Strings.get(DEFAULT_JS_ENV_PROMPT_ID);
         editor.putString(KEY_JS_ENV_PROMPT, jsEnvPrompt);
 
         // 每轮工具调用上限：空值 / 非数字 / 越界一律回退，绝不把非法值写进配置
@@ -1225,8 +1227,9 @@ public class SettingsActivity extends ThemedActivity {
      * 当前生效的系统提示词，占位符已替换成当前设备的真实值。
      *
      * <p>来源由 {@link PromptMode} 决定：内置默认每次现取资源里的正文，所以应用一
-     * 升级就是最新的一版；自定义才读 {@code system_prompt}。自定义内容为空时也
-     * 退回内置默认，绝不把空提示词发给模型。
+     * 升级就是最新的一版；自定义才读 {@code system_prompt}。自定义内容为空时
+     * 返回空串：用户把提示词清空并保存，就应当是什么都不加的对话，而不是偷偷
+     * 换回默认提示词（那等于保存没有生效）。
      *
      * <p>与代码执行器提示词共用 {@link SystemInfo#fillPlaceholders}：用户写「现在是 Android
      * {android}，WebView 是 {webview}」，模型拿到的就是这台机器的版本，不用每次手改。
@@ -1237,7 +1240,7 @@ public class SettingsActivity extends ThemedActivity {
         }
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
         String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
-        if (saved == null || saved.trim().length() == 0) return defaultSystemPrompt(context);
+        if (saved == null || saved.trim().length() == 0) return "";
         return SystemInfo.fillPlaceholders(saved, context);
     }
 
@@ -1425,14 +1428,13 @@ public class SettingsActivity extends ThemedActivity {
 
     /**
      * 代码执行器的环境提示词，已把 {android}/{api}/{webview} 等占位符换成真实值。
-     * 拿不到设置时返回填充过占位符的默认文案，绝不会返回空串。
+     * 没保存过时用内置默认；保存过空串就返回空串，不回退默认。
      */
     public static String getJsEnvPrompt(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
         String template = prefs.getString(KEY_JS_ENV_PROMPT, Strings.get(DEFAULT_JS_ENV_PROMPT_ID));
-        if (template == null || template.trim().length() == 0) {
-            template = Strings.get(DEFAULT_JS_ENV_PROMPT_ID);
-        }
+        // 未设置过（拿不到键）才用默认；保存过空串就返回空串，不再回退默认
+        if (template == null) template = "";
         return SystemInfo.fillPlaceholders(template, context);
     }
 
@@ -1440,7 +1442,7 @@ public class SettingsActivity extends ThemedActivity {
     public static String getJsEnvPromptTemplate(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
         String v = prefs.getString(KEY_JS_ENV_PROMPT, Strings.get(DEFAULT_JS_ENV_PROMPT_ID));
-        return v == null || v.trim().length() == 0 ? Strings.get(DEFAULT_JS_ENV_PROMPT_ID) : v;
+        return v == null ? "" : v;
     }
 
     public static String getTitleModel(Context context) {
@@ -1463,8 +1465,10 @@ public class SettingsActivity extends ThemedActivity {
      */
     public static String getTitlePrompt(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, 0);
-        return SystemInfo.fillPlaceholders(
-                prefs.getString(KEY_TITLE_PROMPT, Strings.get(DEFAULT_TITLE_PROMPT_ID)), context);
+        // 没保存过（键不存在）才用默认；保存过空串就返回空串
+        String template = prefs.getString(KEY_TITLE_PROMPT, null);
+        if (template == null) template = Strings.get(DEFAULT_TITLE_PROMPT_ID);
+        return SystemInfo.fillPlaceholders(template, context);
     }
 
     // ---- Presets ----
