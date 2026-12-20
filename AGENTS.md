@@ -768,3 +768,22 @@ rounds done: sources=5 apiText=842 toolHistory=4
 ```
 
 失败时最后一行是 `failed=true`，往前找 `request failed: HTTP xxx` 或 `streaming request exception`。错误卡片里的细节与 `ErrorReport` 一致。
+
+### 14.5 调试模式（悬浮球 + 抓包记录）
+
+「调试模式」把 HTTP 请求做成一份可翻的列表，供查看与导出。
+
+- **开关**：设置 → 调试与性能 → 「调试模式」，键 `debug_mode_enabled`（`aichat_settings`）。打开时挂悬浮球；
+  没给悬浮窗权限（API 23+ 的「显示在其他应用上层」）就提示并跳系统设置，开关拨回。
+- **悬浮球**：`DebugFloat` 用 `WindowManager` 挂 `TYPE_PHONE`（API 26+ 用 `TYPE_APPLICATION_OVERLAY`）窗口。
+  按下超过系统 slop 算拖动，否则算点击 → 打开 `DebugCaptureActivity`。冷启时 `AcApp` 按开关恢复。
+- **抓包记录**：`DebugCapture` 落盘到 `files/debug_capture/`（`index.json` + `<id>.json`），最多 `KEEP=60` 条，
+  新在前。每条含时间、方法、URL、状态码、耗时、请求头/体、响应头/体、错误。
+  `Authorization` / `api-key` / `cookie` 等头与 URL 里的 `key`/`token` 参数脱敏（只留长度）。
+- **埋点**：`DebugNet` 统一入口。对话请求在 `ChatStreamRunner`（每轮一记录，重试各记一条，含流式正文拼装），
+  其余调用点（`HttpRequestTool` / `TavilyTool` / `WebSearchTool` / `ApiClient` / `ProviderTester` /
+  `FeedbackApi` / `CrashApi`）在响应回来后 `DebugNet.record(...)` 记一条。开关关着时 `start()` 返回 null，
+  调用点只剩一次判空。
+- **界面**：列表项一行是「方法 + 状态徽章 + 时间」，下面两行是 URL 与耗时/大小；点一条看详情（可复制）。
+  底部「导出文件」「清空记录」。导出走 `StorageManager.saveExport` + `FileActions.share`，文件名 `capture-MMdd-HHmmss.txt`。
+- **不变量**：记录绝不抛异常、不阻塞；正文各自有长度上限（请求 64 KB、响应 128 KB 字符），超出标注原始长度。
