@@ -230,6 +230,7 @@ final class ProviderTester {
     private static Raw request(String method, String url, String apiKey, String body) {
         Raw out = new Raw();
         HttpURLConnection conn = null;
+        final DebugNet.Track cap = DebugNet.track(method, url);
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             // TLS 兼容必须赶在任何会触发建连的调用之前。getOutputStream() 一旦被调，
@@ -251,6 +252,9 @@ final class ProviderTester {
             if (apiKey != null && apiKey.trim().length() > 0) {
                 conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
             }
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, body);
             if (body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -261,19 +265,22 @@ final class ProviderTester {
                 os.flush();
                 os.close();
             }
-            final long t0 = System.currentTimeMillis();
-            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             out.httpCode = conn.getResponseCode();
+            if (rec != null) rec.status(out.httpCode, DebugNet.readResponseHeaders(conn));
             InputStream in = out.httpCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
             out.body = read(in);
             LogUtil.d(TAG, "%s %s -> %d (%d chars)", method, url, out.httpCode,
                     out.body == null ? 0 : out.body.length());
-            DebugNet.record(Strings.context(), conn, reqHdrs, method, url, body, out.httpCode,
-                    out.body, System.currentTimeMillis() - t0, null);
+            if (rec != null) {
+                rec.response(out.body);
+                rec.finish();
+            }
         } catch (Exception e) {
             out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
             LogUtil.w(TAG, "%s %s failed: %s", method, url, out.error);
+            DebugNet.endTrack(cap, out.error);
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
         return out;
