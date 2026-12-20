@@ -18,6 +18,8 @@ public class AcApp extends Application {
         // 必须在任何页面读取系统提示词之前跑完，所以放在 Application 里。
         PromptMode.migrateIfNeeded(this);
         CrashCatcher.install(this);
+        // 调试模式开着就把悬浮球挂回来（没给悬浮窗权限时自己吞掉，不影响启动）
+        DebugFloat.restore(this);
         // 诊断日志也只在 debug 构建里生效，内部按 BuildConfig.DEBUG 自行判断
         ThinkLog.init(this);
         if (OffDiag.ENABLED) {
