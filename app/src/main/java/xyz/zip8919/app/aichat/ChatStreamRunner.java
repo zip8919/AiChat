@@ -458,6 +458,10 @@ final class ChatStreamRunner {
                 // 统计按「界面上的名字」记：用户看报表时要能对上模型下拉里的那一项
                 UsageStats.get().onRequest(modelLabelOf(job.modelName), providerLabelOf(job.providerName));
                 final long roundStartMs = System.currentTimeMillis();
+                endCap();
+                cap = DebugNet.start("POST", ChatTransport.endpointOf(job.provider,
+                        job.isContinue() && job.cont.officialPrefix));
+                if (cap != null) cap.request(ChatTransport.requestHeadersOf(job.provider), payload);
                 int code;
                 try {
                     conn = ChatTransport.open(job.provider,
@@ -474,6 +478,9 @@ final class ChatStreamRunner {
                     LogUtil.i(TAG, "HTTP %d in %d ms (round=%d)", code, System.currentTimeMillis() - reqMs, round);
                     diagEvent(st, "http", "code=" + code + " in " + (System.currentTimeMillis() - reqMs) + "ms");
                     diagHeaders(st, conn);
+                    if (cap != null) {
+                        cap.status(code, DebugNet.readResponseHeaders(conn));
+                    }
                 } catch (Exception openFail) {
                     // 连接阶段失败：还没有拿到任何状态码，服务端必然没有处理这次请求。
                     // 逐次重连；仍失败就把原因写进错误卡片，不让请求无声无息地消失。
@@ -482,6 +489,7 @@ final class ChatStreamRunner {
                         return;
                     }
                     diagEvent(st, "connect-failed", openFail.getClass().getName() + ": " + openFail.getMessage());
+                    if (cap != null) { cap.fail(describe(openFail)); endCap(); }
                     LogUtil.w(TAG, "connect phase failed (round=%d, attempt=%d): %s",
                             round, connectRetry, describe(openFail));
                     ChatTransport.close(conn);
@@ -521,6 +529,7 @@ final class ChatStreamRunner {
                         String body429 = ChatTransport.readErrorBody(conn);
                         if (body429 != null && body429.trim().length() > 0) last429Body = body429;
                         diagBody(st, "429-body", body429, 2000);
+                        if (cap != null) { cap.response(body429); endCap(); }
                         String reason429 = ErrorReport.providerMessage(last429Body);
                         if (reason429.length() > 160) reason429 = reason429.substring(0, 160) + "…";
                         int retryAfter = ChatTransport.retryAfterSeconds(conn);
@@ -552,6 +561,7 @@ final class ChatStreamRunner {
                     String errBody = ChatTransport.readErrorBody(conn);
                     LogUtil.e(TAG, "request failed: HTTP %d, body=%s", code, LogUtil.preview(errBody, 800));
                     diagBody(st, "error-body", errBody, 4000);
+                    if (cap != null) { cap.response(errBody); endCap(); }
                     if (OffDiag.ENABLED) {
                         OffDiag.log("请求 #%d 失败 HTTP=%d 响应体=%s", reqSeq - 1, code,
                                 OffDiag.snippet(errBody));
@@ -672,6 +682,8 @@ final class ChatStreamRunner {
                 startStallWatch(st, conn, job.generation);
                 SseRound.Result rr = readRound(conn, st, renderer, userWantsNoThinking);
                 st.chunks = rr.chunks;
+                if (cap != null) cap.response(capText(rr));
+                endCap();
                 // 「这条回复到底有没有内容」以「本轮正文是否到达」为准，不能用
                 // trace（它带着工具卡片那段很长、与空回复无关的 markdown 标记）。
                 if (rr.display.length() > 0) arrivedChars = true;
@@ -882,6 +894,8 @@ final class ChatStreamRunner {
             ui.nextSeq();
         } catch (Exception e) {
             st.failed = true;
+            if (cap != null) cap.fail(describe(e));
+            endCap();
             // 读超时 / 连接重置 / TLS 中断分开标记，导出记录时一眼能对上是哪一类
             outcomeCode = e instanceof SocketTimeoutException ? "read-timeout" : "exception";
             st.errorDetail = ErrorReport.build(job.providerName, job.modelName,
@@ -920,6 +934,7 @@ final class ChatStreamRunner {
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) { }
             }
+            endCap();
             diagEnd(st, outcomeCode, startMs);
             // 只有代数匹配才收尾：过期线程不得污染新请求的 UI 与持久化状态
             if (session.isCurrent(job.generation)) {
@@ -1175,6 +1190,40 @@ final class ChatStreamRunner {
         if (job.diag != null) job.diag.body(key, content, max);
     }
 
+    /** 收尾当前这一轮的抓包记录（幂等：finish 只生效一次）。 */
+    private void endCap() {
+        if (cap == null) return;
+        try {
+            cap.finish();
+        } catch (Throwable ignored) {
+        }
+        cap = null;
+    }
+
+    /**
+     * 抓包里要落的那份响应文本：流式响应的原文是 SSE 事件流，直接拼起来太长
+     * （一次回答动辄几十上百条），这里优先放「内容 + 思考 + 工具调用」的可读拼装，
+     * 没有可读内容时退回原始错误体。
+     */
+    private static String capText(SseRound.Result rr) {
+        if (rr == null) return "";
+        StringBuilder sb = new StringBuilder();
+        if (rr.content != null && rr.content.length() > 0) {
+            sb.append("content:\n").append(rr.content).append('\n');
+        }
+        if (rr.reasoning != null && rr.reasoning.length() > 0) {
+            sb.append("reasoning:\n").append(rr.reasoning).append('\n');
+        }
+        if (rr.toolCalls != null && rr.toolCalls.length() > 0) {
+            sb.append("tool_calls:\n").append(rr.toolCalls).append('\n');
+        }
+        if (rr.error != null) sb.append("error:\n").append(rr.error).append('\n');
+        if (rr.rawBody != null && rr.rawBody.length() > 0) {
+            sb.append("raw:\n").append(rr.rawBody).append('\n');
+        }
+        return sb.toString();
+    }
+
     private void diagEnd(State st, String outcome, long startMs) {
         if (job.diag == null) return;
         long total = System.currentTimeMillis() - startMs;
@@ -1308,6 +1357,9 @@ final class ChatStreamRunner {
 
     /** 当前正在执行的请求的 trace；{@link #execute()} 单线程写入。 */
     private volatile StringBuilder activeTrace;
+
+    /** 当前这一轮 HTTP 请求的抓包记录器（调试模式关着时为 null）。 */
+    private DebugNet.Recorder cap;
 
     /** 单次请求的可变状态。取代原方法里的六个 {@code final X[]} 单元素数组。 */
     static final class State {
