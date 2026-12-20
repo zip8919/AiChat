@@ -113,6 +113,7 @@ public class ApiClient {
         String p = (path == null || path.trim().length() == 0) ? "/user/balance" : path.trim();
         String balanceUrl = Endpoint.joinApi(provider.apiUrl, p);
         out.url = balanceUrl;
+        final DebugNet.Track cap = DebugNet.track("GET", balanceUrl);
         LogUtil.i(TAG, "queryBalance -> %s (%s)", balanceUrl, LogUtil.thread());
         try {
             URL url = new URL(balanceUrl);
@@ -133,7 +134,9 @@ public class ApiClient {
             }
 
             final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
             int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             out.code = code;
             LogUtil.d(TAG, "queryBalance HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
 
@@ -146,7 +149,10 @@ public class ApiClient {
                 LogUtil.w(TAG, "queryBalance non-200: HTTP %d", code);
                 in = conn.getErrorStream();
             }
-            if (in == null) return out;
+            if (in == null) {
+                if (rec != null) rec.finish();
+                return out;
+            }
 
             String enc = conn.getContentEncoding();
             if (enc != null && enc.toLowerCase().contains("gzip")) {
@@ -170,14 +176,18 @@ public class ApiClient {
             out.body = body;
             LogUtil.i(TAG, "queryBalance <- len=%d body=%s", body.length(),
                     LogUtil.preview(body, 500));
-            DebugNet.record(Strings.context(), conn, reqHdrs, "GET", balanceUrl, null, code, body,
-                    System.currentTimeMillis() - startTs, null);
+            if (rec != null) {
+                rec.response(body);
+                rec.finish();
+            }
             return out;
         } catch (Exception e) {
             LogUtil.e(TAG, "queryBalance EXCEPTION: " + e.getMessage(), e);
             out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
+            DebugNet.endTrack(cap, out.error);
             return out;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
     }
@@ -214,6 +224,7 @@ public class ApiClient {
             JSONObject body, int readTimeout) throws Exception {
         HttpURLConnection conn = null;
         long startTs = System.currentTimeMillis();
+        final DebugNet.Track cap = DebugNet.track("POST", urlStr);
         LogUtil.d(TAG, "doRequest -> %s (readTimeout=%d)", urlStr, readTimeout);
         try {
             URL url = new URL(urlStr);
@@ -231,17 +242,22 @@ public class ApiClient {
 
             String payload = body.toString();
             LogUtil.v(TAG, "doRequest body (%d chars): %s", payload.length(), LogUtil.preview(payload, 1500));
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, payload);
             OutputStream os = conn.getOutputStream();
             os.write(payload.getBytes("UTF-8"));
             os.close();
 
-            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             LogUtil.d(TAG, "doRequest HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
             if (code != 200) {
                 LogUtil.e(TAG, "doRequest FAILED: HTTP %d", code);
-                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code,
-                        null, System.currentTimeMillis() - startTs, "HTTP " + code);
+                if (rec != null) {
+                    rec.fail("HTTP " + code);
+                    rec.finish();
+                }
                 throw new Exception("HTTP " + code);
             }
 
@@ -263,13 +279,17 @@ public class ApiClient {
                 LogUtil.d(TAG, "doRequest <- %d chars in %d ms: %s", raw.length(),
                         System.currentTimeMillis() - startTs, LogUtil.preview(raw, 500));
             }
-            DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code, raw,
-                    System.currentTimeMillis() - startTs, null);
+            if (rec != null) {
+                rec.response(raw);
+                rec.finish();
+            }
             return raw;
         } catch (Exception e) {
             LogUtil.e(TAG, "doRequest EXCEPTION: " + e.getMessage(), e);
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
             throw e;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
     }
@@ -279,6 +299,7 @@ public class ApiClient {
         CallResult result = new CallResult();
         HttpURLConnection conn = null;
         long startTs = System.currentTimeMillis();
+        final DebugNet.Track cap = DebugNet.track("POST", urlStr);
         LogUtil.d(TAG, "doRequestWithError -> %s (readTimeout=%d)", urlStr, readTimeout);
         try {
             URL url = new URL(urlStr);
@@ -299,6 +320,9 @@ public class ApiClient {
 
             String payload = body.toString();
             LogUtil.v(TAG, "doRequestWithError body (%d chars): %s", payload.length(), LogUtil.preview(payload, 1500));
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, payload);
             OutputStream os = conn.getOutputStream();
             try {
                 os.write(payload.getBytes("UTF-8"));
@@ -306,8 +330,8 @@ public class ApiClient {
                 os.close();
             }
 
-            final String reqHdrs = DebugNet.snapshotHeaders(conn);
             int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             LogUtil.d(TAG, "doRequestWithError HTTP code=%d in %d ms", code, System.currentTimeMillis() - startTs);
             if (code != 200) {
                 String errText = result.error;
@@ -339,9 +363,11 @@ public class ApiClient {
                     result.error = "HTTP " + code;
                     LogUtil.e(TAG, "doRequestWithError FAILED: HTTP %d (error body unreadable: %s)", code, e.getMessage());
                 }
-                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code,
-                        null, System.currentTimeMillis() - startTs,
-                        errText == null ? "HTTP " + code : errText);
+                if (rec != null) {
+                    rec.response(result.error);
+                    rec.fail(errText == null ? "HTTP " + code : errText);
+                    rec.finish();
+                }
                 return result;
             }
 
@@ -374,12 +400,16 @@ public class ApiClient {
                 LogUtil.d(TAG, "doRequestWithError <- %d chars in %d ms: %s", raw.length(),
                         System.currentTimeMillis() - startTs, LogUtil.preview(raw, 500));
             }
-            DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr, payload, code, raw,
-                    System.currentTimeMillis() - startTs, null);
+            if (rec != null) {
+                rec.response(raw);
+                rec.finish();
+            }
         } catch (Exception e) {
             LogUtil.e(TAG, "doRequestWithError EXCEPTION: " + e.getMessage(), e);
             result.error = e.getMessage();
+            DebugNet.endTrack(cap, e.getMessage());
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
         return result;
