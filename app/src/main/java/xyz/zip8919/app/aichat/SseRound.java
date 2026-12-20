@@ -417,6 +417,16 @@ final class SseRound {
     }
 
     /**
+     * 取 JSON 字符串字段，缺失与显式 null 都返回空串。
+     * 不能直接用 {@code optString(name, "")}：org.json 在 Android 上遇到
+     * {@code JSONObject.NULL} 会返回字面量 "null"，把空值污染成 4 个字符。
+     */
+    private static String textOf(JSONObject o, String name) {
+        if (o == null || !o.has(name) || o.isNull(name)) return "";
+        return o.optString(name, "");
+    }
+
+    /**
      * 从「HTTP 200 + JSON 错误体」里取出可读的错误信息，不是错误体返回 null。
      *
      * <p>覆盖三种常见形态：
@@ -437,9 +447,9 @@ final class SseRound {
             if (err == null || err == JSONObject.NULL) return null;
             if (err instanceof JSONObject) {
                 JSONObject eo = (JSONObject) err;
-                String msg = eo.optString("message", "");
-                if (msg.length() == 0) msg = eo.optString("type", "");
-                if (msg.length() == 0) msg = eo.optString("code", "");
+                String msg = textOf(eo, "message");
+                if (msg.length() == 0) msg = textOf(eo, "type");
+                if (msg.length() == 0) msg = textOf(eo, "code");
                 return msg.length() == 0 ? null : msg;
             }
             String s = String.valueOf(err).trim();
@@ -454,8 +464,8 @@ final class SseRound {
         for (int i = 0; i < r.toolCalls.length(); i++) {
             JSONObject tc = r.toolCalls.optJSONObject(i);
             // name 为空的调用不会被 appendAssistant / ToolExecutor 执行，无需校验
-            if (tc == null || tc.optString("name", "").length() == 0) continue;
-            String args = tc.optString("arguments", "");
+            if (tc == null || textOf(tc, "name").length() == 0) continue;
+            String args = textOf(tc, "arguments");
             // 与 appendAssistant / parseArgs 一致：空参等价于 {}
             if (args.trim().length() == 0) continue;
             try {
@@ -520,17 +530,14 @@ final class SseRound {
             return;
         }
 
-        String reasoning = message.has("reasoning_content") && !message.isNull("reasoning_content")
-                ? message.optString("reasoning_content", "")
-                : (message.has("reasoning") && !message.isNull("reasoning")
-                        ? message.optString("reasoning", "") : "");
+        String reasoning = textOf(message, "reasoning_content");
+        if (reasoning.length() == 0) reasoning = textOf(message, "reasoning");
         if (reasoning.length() > 0) {
             r.display.append("[thinking]").append(reasoning).append("[/thinking]");
             r.thinkingChunks++;
             r.reasoning.append(reasoning);
         }
-        String content = message.has("content") && !message.isNull("content")
-                ? message.optString("content", "") : "";
+        String content = textOf(message, "content");
         if (r.park == Park.MARK && content.length() > 0) {
             // 非流式一次给全，直接按标记切：标记之前的进思考块，之后的是正文
             int at = indexOfCloseTag(content);
@@ -681,8 +688,12 @@ final class SseRound {
                 if (r.reasoningTokens == 0) r.reasoningTokens = UsageView.of(delta).reasoning;
                 // 有的网关只发 reasoning，不发 reasoning_content。只认前者时
                 // 「关掉之后还有没有推理」就永远判成没有，关闭结论全靠猜。
-                String rc = delta.optString("reasoning_content", "");
-                if (rc.length() == 0) rc = delta.optString("reasoning", "");
+                // JSON null 必须按空串算：Android 的 optString(name, "") 遇到
+                // 显式 null 会返回 "null"（4 个字符），DeepSeek 每个分片都带
+                // "reasoning_content": null，照单全收会把 "null" 拼进思考块和
+                // 抓包记录，还会把脏串当 reasoning_content 回传给下一轮。
+                String rc = textOf(delta, "reasoning_content");
+                if (rc.length() == 0) rc = textOf(delta, "reasoning");
                 if (rc.length() > 0) {
                     r.thinkingChunks++;
                     // 思考块一旦闭合就不再往里追加：有的端点在正文开始之后
