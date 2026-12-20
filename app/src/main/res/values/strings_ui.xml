@@ -1583,7 +1583,6 @@
     <string name="themepreviewactivity_010">&lt;div&gt;AI：这是一段回复，含 &lt;a href=\'#\'&gt;链接&lt;/a&gt; 与代码块。&lt;/div&gt;</string>
     <string name="themepreviewactivity_011">&lt;pre&gt;val x = 1  // 代码块样例&lt;/pre&gt;</string>
     <string name="themeprompttemplateactivity_001">主题生成提示词</string>
-    <string name="themeprompttemplateactivity_002">内容为空，已改用内置默认模板</string>
     <string name="themeprompttemplateactivity_003">已保存。模板没有 {desc}，需求会自动追加到末尾</string>
     <string name="themeprompttemplateactivity_004">已保存预设</string>
     <string name="themeprompttemplateactivity_005">恢复默认模板</string>
@@ -1595,6 +1594,7 @@
     <string name="themeprompttemplateactivity_011">放弃修改</string>
     <string name="themeprompttemplateactivity_012">保存并返回</string>
     <string name="themeprompttemplateactivity_013">继续编辑</string>
+    <string name="themeprompttemplateactivity_014">已保存为空模板</string>
     <string name="themerepository_001">未命名主题</string>
     <string name="themevalidator_027">只提供了%1$s配置，另一套将回退内置默认</string>
 <string name="themevalidator_001">文件内容为空</string>
@@ -2141,7 +2141,7 @@
     <string name="activity_theme_prompt_003">恢复默认</string>
     <string name="activity_theme_prompt_004">保存</string>
     <string name="activity_theme_prompt_005">当前使用内置默认模板。改完点保存，就换成你自己的模板。</string>
-    <string name="activity_theme_prompt_006">当前使用自定义模板。把内容清空再保存，会回到内置默认模板。</string>
+    <string name="activity_theme_prompt_006">当前使用自定义模板。把内容清空再保存，就会保存为空模板。</string>
     <string name="activity_tools_001">返回</string>
     <string name="activity_tools_002">小工具</string>
     <string name="activity_tools_003">代码库</string>
