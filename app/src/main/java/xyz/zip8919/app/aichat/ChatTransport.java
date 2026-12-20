@@ -256,6 +256,36 @@ final class ChatTransport {
         return base + "/beta";
     }
 
+    /** 对话端点的完整 URL（与 {@link #open} 拼出来的同一个地址），抓包记 URL 用。 */
+    static String endpointOf(ProviderInfo provider, boolean beta) {
+        try {
+            return beta
+                    ? Endpoint.join(betaBase(provider.apiUrl), provider.chatPath)
+                    : Endpoint.chatUrl(provider);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /**
+     * 请求头文本（与 {@link #open} 里设置的一致），抓包记录用。
+     * Authorization 的值只写长度，不落原文。
+     */
+    static String requestHeadersOf(ProviderInfo provider) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Content-Type: application/json\n");
+            String auth = "Bearer " + provider.apiKey;
+            sb.append("Authorization: <hidden len=").append(auth.length()).append(">\n");
+            sb.append("Cache-Control: no-cache\n");
+            sb.append("Accept: text/event-stream\n");
+            sb.append("X-Accel-Buffering: no\n");
+            return sb.toString().trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     static HttpURLConnection open(ProviderInfo provider) throws Exception {
         return open(provider, false);
     }
