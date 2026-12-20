@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <!-- 调试模式的悬浮球：targetSdk 18 下安装时授予；API 23+ 由用户在系统设置里开 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 
     <application
         android:name="xyz.zip8919.app.aichat.AcApp"
@@ -149,6 +151,14 @@
             android:label="@string/crashactivity_001"
             android:name="xyz.zip8919.app.aichat.CrashActivity"
             android:exported="false"
+            android:configChanges="screenSize|orientation|keyboardHidden"/>
+
+        <!-- 调试模式的抓包记录页：从设置开关或悬浮球进入 -->
+        <activity
+            android:label="@string/debugcapture_001"
+            android:name="xyz.zip8919.app.aichat.DebugCaptureActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
             android:configChanges="screenSize|orientation|keyboardHidden"/>
 
         <activity
