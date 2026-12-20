@@ -689,6 +689,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 | 主线程 | 扫描、解码、JSON 解析、渲染一律后台线程；`onResume` 不无条件遍历 View 树（用 `AppearanceManager.revision` 门控） |
 | HTTP | `HttpURLConnection`；连接超时 30s、读超时 120s。读超时**不能设 0**：设 0 后「服务端卡死」与「正在思考」无法区分，NAT 静默断连会让界面永久停在处理中，只能手动打断；120s 内任何字节（含 keep-alive）都会重置计时，正常思考不会误伤 |
 | 时间 / 格式化 | 不用 `java.time`（API 26+）；用 `SimpleDateFormat` / `Calendar`，并注意线程安全 |
+| JSON 解析 | 安卓自带的 org.json 里 `optString(name, "")` 遇到显式 `null` 返回字面量 `"null"`，不是空串。可空字段一律先 `isNull` 判断（或走 `SseRound.textOf`）；DeepSeek 每个流式分片都带 `"reasoning_content": null`，漏判会把 `null` 拼进思考块、抓包和下一轮回传 |
 
 ## 13. 安全与凭据
 
