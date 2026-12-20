@@ -13,10 +13,11 @@ import java.util.Map;
  * 只需在「发请求前、拿到状态码后、读完响应后」各调一次，具体裁剪、脱敏、落盘都在这里，
  * 调用点不重复这些逻辑，也不会因为抓包影响自己的流程。
  *
- * <p><b>生命周期</b>：{@link #start} 建一个 {@code Recorder}（不落盘），期间用
+ * <p><b>生命周期</b>：{@link #start} 建一个 {@code Recorder}，并立即把这条记录登记为
+ * 「在途」（内存里，不落盘），列表页会把它排在最上面显示「进行中」；期间用
  * {@link Recorder#request} / {@link Recorder#status} / {@link Recorder#response} /
- * {@link Recorder#fail} 填字段，最后 {@link Recorder#finish} 落一条。开关关闭时
- * {@code start} 返回 {@code null}，调用点只需判空。
+ * {@link Recorder#fail} 填字段（每步同步到在途条目），最后 {@link Recorder#finish}
+ * 落盘并移出在途。开关关闭时 {@code start} 返回 {@code null}，调用点只需判空。
  *
  * <p><b>不变量</b>：
  * <ol>
@@ -33,75 +34,80 @@ final class DebugNet {
     private DebugNet() {
     }
 
-    static boolean enabled() {
-        return DebugCapture.isEnabled(Strings.context());
-    }
-
     /** 开一条抓包记录；开关关着返回 null。 */
     static Recorder start(String method, String url) {
+        return start(method, url, null);
+    }
+
+    /**
+     * 开一条抓包记录，带上请求头快照（发请求前 {@link #snapshotHeaders} 拿到的）。
+     * 适用于不能先于发送估出请求头、必须从连接取的调用点。
+     */
+    static Recorder start(String method, String url, String reqHeaders) {
         Context ctx = Strings.context();
         if (ctx == null) return null;
         if (!DebugCapture.isEnabled(ctx)) return null;
         try {
-            return new Recorder(ctx, method, url);
+            Recorder r = new Recorder(ctx, method, url);
+            if (reqHeaders != null && reqHeaders.length() > 0) {
+                r.request(reqHeaders, null);
+            }
+            return r;
         } catch (Throwable t) {
             return null;
         }
     }
 
     /**
-     * 便捷入口：从 HttpURLConnection 的连接对象与请求体直接记一条完整记录。
-     * 适用于「一遍读完、不需要增量」的调用点（工具、余额、反馈等）。
+     * 一条记录对外的「句柄」：调用点只声明一条抓包，不用管它是否在记录。
+     * 追踪对象在真正落盘/在途登记时才创建；{@link #startTrack} 与 {@link #endTrack}
+     * 总是成对，结束时会做幂等收尾，保证在途列表不残留。
      */
-    static void record(Context ctx, HttpURLConnection conn, String method, String url,
-                       String requestBody, int code, String responseBody, long ms, String error) {
-        record(ctx, conn, null, method, url, requestBody, code, responseBody, ms, error);
-    }
+    static final class Track {
+        Recorder rec;
+        final String method;
+        final String url;
 
-    static void record(Context ctx, HttpURLConnection conn, String reqHeaders,
-                       String method, String url,
-                       String requestBody, int code, String responseBody, long ms, String error) {
-        if (ctx == null) return;
-        try {
-            if (!DebugCapture.isEnabled(ctx)) return;
-            DebugCapture.Entry e = new DebugCapture.Entry();
-            e.id = "cap-" + System.currentTimeMillis() + "-"
-                    + Integer.toHexString((int) (Math.random() * 0xffff));
-            e.startedAt = System.currentTimeMillis() - Math.max(0L, ms);
-            e.durationMs = ms;
-            e.method = method == null ? "GET" : method;
-            e.url = DebugCapture.maskUrl(url);
-            if (reqHeaders != null && reqHeaders.length() > 0) {
-                e.requestHeaders = DebugCapture.headersText(reqHeaders);
-            }
-            if (conn != null) {
-                e.responseHeaders = readResponseHeaders(conn);
-            }
-            // 正文保持原样（JSON 里的换行有意义），只做长度截断
-            e.requestBody = clip(requestBody, DebugCapture.MAX_REQUEST);
-            if (responseBody != null) {
-                if (responseBody.length() > DebugCapture.MAX_RESPONSE) {
-                    e.responseBody = TextKit.cut(responseBody, DebugCapture.MAX_RESPONSE);
-                    e.responseChars = responseBody.length();
-                    e.responseTruncated = true;
-                } else {
-                    e.responseBody = responseBody;
-                    e.responseChars = responseBody.length();
-                }
-            }
-            e.code = code;
-            e.error = error == null ? "" : error;
-            DebugCapture.add(ctx, e);
-        } catch (Throwable t) {
-            LogUtil.w(TAG, "record failed: %s", t.getMessage());
+        Track(String method, String url) {
+            this.method = method;
+            this.url = url;
         }
     }
 
-    /** 截断到上限，超了不标字符（调用方需要原始长度时自己记）。 */
-    static String clip(String s, int max) {
-        if (s == null) return "";
-        if (s.length() <= max) return s;
-        return TextKit.cut(s, max);
+    /** 建一个调用点句柄（只在追踪真正开始时才落记录）。 */
+    static Track track(String method, String url) {
+        return new Track(method, url);
+    }
+
+    /**
+     * 开始追踪一条请求：把「在途记录」放进内存列表，调用点拿到 Recorder 后填字段。
+     * 开关关着返回 null，调用点判空即可。同一句柄重复调用返回同一个 Recorder。
+     */
+    static Recorder startTrack(Track t, String reqHeaders) {
+        if (t == null) return null;
+        if (t.rec != null) return t.rec;
+        t.rec = start(t.method, t.url, reqHeaders);
+        return t.rec;
+    }
+
+    static Recorder startTrack(Track t) {
+        return startTrack(t, null);
+    }
+
+    /**
+     * 收尾追踪：还没完成就记一条「请求中断」并落盘，保证在途列表不残留。
+     * 幂等：已经 {@link Recorder#finish} 过的不会被再次记录。
+     */
+    static void endTrack(Track t, String errorIfUnfinished) {
+        if (t == null || t.rec == null) return;
+        Recorder r = t.rec;
+        t.rec = null;
+        if (!r.finished) {
+            if (errorIfUnfinished != null && errorIfUnfinished.length() > 0) {
+                r.fail(errorIfUnfinished);
+            }
+            r.finish();
+        }
     }
 
     /**
@@ -183,7 +189,10 @@ final class DebugNet {
      */
     static final class Recorder {
         private final Context app;
+        /** 请求线程自己改的字段。 */
         private final DebugCapture.Entry entry = new DebugCapture.Entry();
+        /** 最近一次发布给列表线程的快照（整体替换，列表线程只读它）。 */
+        private volatile DebugCapture.Entry snapshot;
         private boolean finished;
 
         Recorder(Context ctx, String method, String url) {
@@ -193,6 +202,47 @@ final class DebugNet {
             entry.code = -1;
             entry.method = method == null ? "GET" : method;
             entry.url = DebugCapture.maskUrl(url);
+            entry.id = "cap-" + entry.startedAt + "-"
+                    + Integer.toHexString(System.identityHashCode(this) & 0xffff);
+            // 先登记为在途：列表页立刻能看到这一条「进行中」，不用等响应回来
+            entry.active = true;
+            snapshot = copy(entry);
+            DebugCapture.activeAdd(snapshot);
+        }
+
+        /**
+         * 内容变了：换一份快照更新在途条目并通知列表页刷新。
+         * 快照各字段都是不可变值（字符串/基本类型），整体替换，列表线程读到的永远是
+         * 一个自洽的版本。
+         */
+        private void touch() {
+            try {
+                DebugCapture.Entry s = copy(entry);
+                s.active = true;
+                snapshot = s;
+                DebugCapture.updateActive(s);
+                DebugCapture.touchActive();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private static DebugCapture.Entry copy(DebugCapture.Entry e) {
+            DebugCapture.Entry s = new DebugCapture.Entry();
+            s.id = e.id;
+            s.startedAt = e.startedAt;
+            s.durationMs = e.durationMs;
+            s.method = e.method;
+            s.url = e.url;
+            s.requestHeaders = e.requestHeaders;
+            s.requestBody = e.requestBody;
+            s.code = e.code;
+            s.responseHeaders = e.responseHeaders;
+            s.responseBody = e.responseBody;
+            s.error = e.error;
+            s.responseChars = e.responseChars;
+            s.responseTruncated = e.responseTruncated;
+            s.active = e.active;
+            return s;
         }
 
         /** 记请求头与请求体（发出前）。 */
@@ -206,6 +256,7 @@ final class DebugNet {
                         entry.requestBody = body;
                     }
                 }
+                touch();
             } catch (Throwable ignored) {
             }
         }
@@ -215,6 +266,7 @@ final class DebugNet {
             try {
                 entry.code = code;
                 entry.responseHeaders = responseHeaders == null ? "" : responseHeaders;
+                touch();
             } catch (Throwable ignored) {
             }
         }
@@ -233,6 +285,17 @@ final class DebugNet {
                 } else {
                     entry.responseBody = body;
                 }
+                touch();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 流式进度：已收到的显示字符数（只更新在途条目里的实时字段，不落盘）。 */
+        void progress(int chars) {
+            try {
+                if (chars <= entry.responseChars) return;
+                entry.responseChars = chars;
+                touch();
             } catch (Throwable ignored) {
             }
         }
@@ -241,21 +304,24 @@ final class DebugNet {
         void fail(String error) {
             try {
                 entry.error = error == null ? "" : error;
+                touch();
             } catch (Throwable ignored) {
             }
         }
 
-        /** 更新耗时并落盘。重复调用只生效一次。 */
+        /** 更新耗时、移出在途并落盘。重复调用只生效一次。 */
         void finish() {
             if (finished) return;
             finished = true;
             try {
                 entry.durationMs = System.currentTimeMillis() - entry.startedAt;
+                entry.active = false;
                 if (entry.id == null || entry.id.length() == 0) {
                     entry.id = "cap-" + entry.startedAt + "-"
                             + Integer.toHexString(entry.hashCode() & 0xffff);
                 }
                 DebugCapture.add(app, entry);
+                DebugCapture.activeRemove(entry.id);
             } catch (Throwable t) {
                 LogUtil.w(TAG, "finish failed: %s", t.getMessage());
             }
