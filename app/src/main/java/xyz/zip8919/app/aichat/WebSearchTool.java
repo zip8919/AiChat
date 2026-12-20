@@ -627,6 +627,7 @@ public class WebSearchTool {
             }
 
             HttpURLConnection conn = null;
+            final DebugNet.Track cap = DebugNet.track("POST", urlStr);
             try {
                 URL url = new URL(urlStr);
                 conn = (HttpURLConnection) url.openConnection();
@@ -648,6 +649,9 @@ public class WebSearchTool {
 
                 String payload = body.toString();
                 LogUtil.v(TAG, "postJson %s body: %s", path, LogUtil.preview(payload, 600));
+                final String reqHdrs = DebugNet.snapshotHeaders(conn);
+                final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+                if (rec != null) rec.request(null, payload);
                 OutputStream os = conn.getOutputStream();
                 try {
                     os.write(payload.getBytes("UTF-8"));
@@ -655,15 +659,16 @@ public class WebSearchTool {
                     os.close();
                 }
 
-                final long t0 = System.currentTimeMillis();
-                final String reqHdrs = DebugNet.snapshotHeaders(conn);
                 int code = conn.getResponseCode();
+                if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
                 InputStream stream = code == 200 ? conn.getInputStream() : conn.getErrorStream();
                 String response = readStream(stream, MAX_RESPONSE_CHARS);
                 result.code = code;
                 result.body = response;
-                DebugNet.record(Strings.context(), conn, reqHdrs, "POST", urlStr,
-                        payload, code, response, System.currentTimeMillis() - t0, null);
+                if (rec != null) {
+                    rec.response(response);
+                    rec.finish();
+                }
                 if (code == 200) {
                     LogUtil.d(TAG, "postJson %s <- HTTP 200, %d chars", path, response.length());
                     return result;
@@ -684,8 +689,10 @@ public class WebSearchTool {
                 result.error = messageOf(e);
                 LogUtil.e(TAG, "postJson " + path + " failed: " + e.getMessage(), e);
                 // 网络异常（超时、连接重置）直接返回，不重试：见上，避免重复计费
+                DebugNet.endTrack(cap, messageOf(e));
                 return result;
             } finally {
+                DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                 if (conn != null) conn.disconnect();
                 if (guard != null) guard.onConnection(null);
             }
