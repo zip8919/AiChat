@@ -11,11 +11,8 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * 调试模式的抓包记录页：列表看每一次 HTTP 请求，点开看详情，底部导出 / 清空。
@@ -26,8 +23,9 @@ import java.util.Locale;
  * <p><b>入口</b>：设置 → 调试与性能 → 调试模式，或点悬浮球。悬浮球打开时用
  * {@code FLAG_ACTIVITY_SINGLE_TOP}，已经在栈里就拉回前面，不叠新页。
  *
- * <p><b>列表刷新</b>：每次 {@code onResume} 重新读磁盘（记录来自后台线程，状态
- * 可能在页面不在前台时变了）。列表数据换掉后适配器必须兜住越界行号：4.4 会在
+ * <p><b>列表刷新</b>：每次 {@code onResume} 重新读磁盘，之后每秒看一次变更计数：
+ * 正在请求中的条目（在途记录，内存里）排在最上面显示「进行中」和实时耗时，请求结束
+ * 落盘后自动换成带状态码的那一条。列表数据换掉后适配器必须兜住越界行号：4.4 会在
  * 清空数据后仍按旧行号要视图。
  *
  * <p><b>4.4 兼容</b>：所有动态创建的 View 自己按 {@link ThemeTokens} 着色；
@@ -38,10 +36,23 @@ public class DebugCaptureActivity extends ThemedActivity {
 
     private static final String TAG = "DebugCaptureActivity";
 
+    /** 列表轮询间隔（毫秒）：在途条目的耗时与完成状态按这个节拍刷新。 */
+    private static final long POLL_MS = 1000L;
+
     private final List<DebugCapture.Entry> items = new ArrayList<DebugCapture.Entry>();
     private CaptureAdapter adapter;
     private TextView emptyView;
     private TextView countView;
+    /** 列表刷新轮询：每秒一拍，在途条目的耗时与完成状态靠它更新。 */
+    private final android.os.Handler pollHandler = new android.os.Handler();
+    private int seenSeq = -1;
+    private boolean pollRunning;
+    private Runnable pollTask;
+    /** 正在展示的详情弹窗：内容更新回调（在途条目状态变化时刷新弹窗文字）。 */
+    private Runnable detailUpdater;
+    /** 详情弹窗里当前这条记录的 id，用于在列表刷新时找回最新状态。 */
+    private String detailId;
+    private TextView detailView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,27 +92,77 @@ public class DebugCaptureActivity extends ThemedActivity {
     protected void onResume() {
         super.onResume();
         refresh();
+        startPolling();
+    }
+
+    @Override
+    protected void onPause() {
+        stopPolling();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopPolling();
+        super.onDestroy();
+    }
+
+    /**
+     * 每秒看一次变更计数：有变化（新请求发出、在途条目状态更新、请求完成）或仍有
+     * 在途条目时就重读列表；变化计数变了就刷新，借助变更计数判断，避免每秒都读盘。
+     * 纯读盘在后台线程，回主线程更新界面。
+     */
+    private void startPolling() {
+        if (pollRunning) return;
+        pollRunning = true;
+        pollTask = new Runnable() {
+            public void run() {
+                if (!pollRunning || isFinishing()) return;
+                int seq = DebugCapture.changeSeq();
+                boolean hasActive = !DebugCapture.activeList().isEmpty();
+                if (seq != seenSeq || hasActive) {
+                    seenSeq = seq;
+                    refresh();
+                }
+                pollHandler.postDelayed(this, POLL_MS);
+            }
+        };
+        pollHandler.postDelayed(pollTask, 0);
+    }
+
+    private void stopPolling() {
+        pollRunning = false;
+        if (pollTask != null) {
+            pollHandler.removeCallbacks(pollTask);
+            pollTask = null;
+        }
     }
 
     /**
      * 重新读磁盘刷新列表。读取放后台线程：最多 60 个 JSON 文件，4.4 上主线程读会卡。
      * 回主线程时先看页面是否还在，避免已关闭的页面收到回调。
      */
+    private int refreshGen;
+
     private void refresh() {
         final android.content.Context app = getApplicationContext();
+        final int gen = ++refreshGen;
         new Thread(new Runnable() {
             public void run() {
-                final List<DebugCapture.Entry> now = DebugCapture.list(app);
+                final List<DebugCapture.Entry> now = DebugCapture.listForDisplay(app);
+                // 在途快照的耗时按「现在」算，取刷新时刻的变更计数
+                final int seq = DebugCapture.changeSeq();
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (isFinishing()) return;
+                        // 已有更新一轮的结果落地了：这一份旧数据丢弃，避免旧数据盖掉新数据
+                        if (gen != refreshGen) return;
                         items.clear();
                         items.addAll(now);
+                        seenSeq = seq;
                         if (adapter != null) adapter.notifyDataSetChanged();
-                        if (countView != null) {
-                            countView.setText(items.isEmpty() ? ""
-                                    : Strings.get(R.string.debugcapture_016, items.size()));
-                        }
+                        if (detailUpdater != null) detailUpdater.run();
+                        updateCount();
                         if (emptyView != null) {
                             emptyView.setText(Strings.get(R.string.debugcapture_013));
                         }
@@ -115,15 +176,26 @@ public class DebugCaptureActivity extends ThemedActivity {
 
     private void openDetail(final DebugCapture.Entry e) {
         if (e == null) return;
-        TextView view = new TextView(this);
-        view.setTextSize(12);
-        view.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
-        view.setPadding(14, 14, 14, 14);
-        view.setTextIsSelectable(true);
-        view.setLineSpacing(0, 1.15f);
-        view.setText(detailText(e));
+        detailId = e.id;
+        detailView = new TextView(this);
+        detailView.setTextSize(12);
+        detailView.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+        detailView.setPadding(14, 14, 14, 14);
+        detailView.setTextIsSelectable(true);
+        detailView.setLineSpacing(0, 1.15f);
+        detailView.setText(detailText(e));
         final android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(view);
+        sv.addView(detailView);
+
+        // 在途条目的内容会变：列表每一拍刷新后，按 id 找回最新状态重设弹窗文字
+        detailUpdater = new Runnable() {
+            public void run() {
+                if (detailView == null || detailId == null) return;
+                DebugCapture.Entry cur = findById(detailId);
+                if (cur == null) return;
+                detailView.setText(detailText(cur));
+            }
+        };
 
         AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.debugcapture_017))
@@ -131,11 +203,43 @@ public class DebugCaptureActivity extends ThemedActivity {
                 .setPositiveButton(Strings.get(R.string.debugcapture_018),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
-                                copyToClipboard(detailText(e));
+                                DebugCapture.Entry cur = findById(detailId);
+                                copyToClipboard(detailText(cur == null ? e : cur));
                             }
                         })
                 .setNegativeButton(Strings.get(R.string.cancel), null)
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    public void onDismiss(DialogInterface d) {
+                        detailUpdater = null;
+                        detailView = null;
+                        detailId = null;
+                    }
+                })
                 .show();
+    }
+
+    /**
+     * 按 id 在当前列表里找最新那条（在途与磁盘合并视图）。在途条目与 Recorder 是
+     * 同一个对象，字段由请求线程实时改写，所以优先返回它。
+     */
+    private DebugCapture.Entry findById(String id) {
+        if (id == null) return null;
+        for (int i = 0; i < items.size(); i++) {
+            DebugCapture.Entry e = items.get(i);
+            if (e != null && id.equals(e.id) && e.active) return e;
+        }
+        for (int i = 0; i < items.size(); i++) {
+            DebugCapture.Entry e = items.get(i);
+            if (e != null && id.equals(e.id)) return e;
+        }
+        return null;
+    }
+
+    /** 底部计数：列表条数。 */
+    private void updateCount() {
+        if (countView == null) return;
+        countView.setText(items.isEmpty() ? ""
+                : Strings.get(R.string.debugcapture_016, items.size()));
     }
 
     private void copyToClipboard(String text) {
@@ -149,7 +253,8 @@ public class DebugCaptureActivity extends ThemedActivity {
         StringBuilder sb = new StringBuilder();
         sb.append(Strings.get(R.string.debugcapture_004)).append(' ').append(e.timeText()).append('\n');
         sb.append(Strings.get(R.string.debugcapture_005)).append(' ').append(e.statusText()).append('\n');
-        sb.append(Strings.get(R.string.debugcapture_006)).append(' ').append(e.durationText()).append('\n');
+        sb.append(Strings.get(R.string.debugcapture_006)).append(' ')
+                .append(e.durationTextForDisplay()).append('\n');
         sb.append(e.method).append(' ').append(e.url).append('\n');
         if (e.requestHeaders != null && e.requestHeaders.length() > 0) {
             sb.append("\n--- ").append(Strings.get(R.string.debugcapture_007)).append(" ---\n");
@@ -166,6 +271,9 @@ public class DebugCaptureActivity extends ThemedActivity {
         if (e.error != null && e.error.length() > 0) {
             sb.append("\n--- ").append(Strings.get(R.string.debugcapture_010)).append(" ---\n");
             sb.append(e.error).append('\n');
+        }
+        if (e.active) {
+            sb.append('\n').append(Strings.get(R.string.debugcapture_035)).append('\n');
         }
         if (e.responseBody != null && e.responseBody.length() > 0) {
             sb.append("\n--- ").append(Strings.get(R.string.debugcapture_011)).append(" ---\n");
@@ -184,6 +292,12 @@ public class DebugCaptureActivity extends ThemedActivity {
     private void doExport() {
         if (items.isEmpty()) {
             AcToast.show(this, Strings.get(R.string.debugcapture_022));
+            return;
+        }
+        // 导出的是磁盘上的已完成记录；只有进行中的请求时提示稍后再导，
+        // 不生成一份只有半截记录的导出文件
+        if (DebugCapture.list(this).isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.debugcapture_034));
             return;
         }
         final String text = DebugCapture.exportText(this);
@@ -215,6 +329,11 @@ public class DebugCaptureActivity extends ThemedActivity {
 
     private void confirmClear() {
         if (items.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.debugcapture_025));
+            return;
+        }
+        // 清空只清磁盘记录；进行中的请求结束时还会照常落盘
+        if (DebugCapture.list(this).isEmpty()) {
             AcToast.show(this, Strings.get(R.string.debugcapture_025));
             return;
         }
@@ -296,8 +415,9 @@ public class DebugCaptureActivity extends ThemedActivity {
             return row;
         }
 
-        /** 状态码 → 徽章颜色。2xx 绿、3xx 蓝、4xx 橙、5xx 红、连接失败 红。 */
+        /** 状态码 → 徽章颜色。进行中 蓝、2xx 绿、3xx 蓝、4xx 橙、5xx 红、连接失败 红。 */
         private int statusColor(DebugCapture.Entry e) {
+            if (e.active) return 0xFF1976D2;
             if (e.code <= 0) return 0xFFD32F2F;
             if (e.code < 300) return 0xFF2E7D32;
             if (e.code < 400) return 0xFF1565C0;
@@ -307,8 +427,13 @@ public class DebugCaptureActivity extends ThemedActivity {
 
         private String composeMeta(DebugCapture.Entry e) {
             StringBuilder sb = new StringBuilder();
-            sb.append(e.durationText());
-            if (e.responseBody != null && e.responseBody.length() > 0) {
+            sb.append(e.durationTextForDisplay());
+            if (e.active) {
+                // 进行中：显示已收到的字符数（流式进度），看出请求确实在走
+                if (e.responseChars > 0) {
+                    sb.append(" · ").append(Strings.get(R.string.debugcapture_037, e.responseChars));
+                }
+            } else if (e.responseBody != null && e.responseBody.length() > 0) {
                 sb.append(" · ").append(e.responseBody.length()).append(" B");
             }
             if (e.error != null && e.error.length() > 0) {
