@@ -16,8 +16,8 @@ import android.content.SharedPreferences;
  *       如 {@code {app_version}}、{@code {api}}、{@code {model}}。</li>
  * </ul>
  *
- * <p>模板写坏了不能让功能直接不可用：缺 {@code {desc}} 时自动把需求追加到末尾，
- * 空模板回退内置默认，保证「点生成一定有可用提示词」。
+ * <p>模板写坏了不能让功能直接不可用：缺 {@code {desc}} 时自动把需求追加到末尾。
+ * 空模板就是空模板：用户清空并保存后不再回退内置默认（没有保存过时才用默认）。
  */
 final class ThemePromptStore {
 
@@ -27,21 +27,24 @@ final class ThemePromptStore {
     private ThemePromptStore() {
     }
 
-    /** 用户是否改过模板（设置页用来显示「自定义 / 内置默认」）。 */
+    /**
+     * 是否保存过自己的模板。键不存在算没改过（用内置默认）；保存过空串算改过
+     * （空模板就是用户的模板，不再回退默认）。
+     */
     static boolean isCustomized(Context ctx) {
-        String s = prefs(ctx).getString(KEY_TEMPLATE, "");
-        return s != null && s.trim().length() > 0;
+        return prefs(ctx).contains(KEY_TEMPLATE);
     }
 
+    /** 保存过什么就返回什么；没保存过（键不存在）才用内置默认。 */
     static String getTemplate(Context ctx) {
-        String s = prefs(ctx).getString(KEY_TEMPLATE, "");
-        if (s == null || s.trim().length() == 0) return defaultTemplate();
-        return s;
+        SharedPreferences p = prefs(ctx);
+        if (!p.contains(KEY_TEMPLATE)) return defaultTemplate();
+        String s = p.getString(KEY_TEMPLATE, "");
+        return s == null ? "" : s;
     }
 
     static void setTemplate(Context ctx, String template) {
-        String v = template == null ? "" : template;
-        prefs(ctx).edit().putString(KEY_TEMPLATE, v.trim().length() == 0 ? "" : v).apply();
+        prefs(ctx).edit().putString(KEY_TEMPLATE, template == null ? "" : template).apply();
     }
 
     static void reset(Context ctx) {
