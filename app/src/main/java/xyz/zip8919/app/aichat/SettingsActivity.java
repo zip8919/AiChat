@@ -818,23 +818,49 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private void saveSettings() {
-        // 内置默认态的内容来自资源、用户改不了，不存在「改动提示词」这回事，
-        // 不必弹重新计费确认；只有自定义内容变了才提示。
+        // 三个提示词统一判断是否改动：标题 / JS 键不存在时输入框展示的是默认文案，
+        // 与默认文案相同不算改动。系统提示词只在自定义态比较，内置默认改不了。
+        boolean changed = false;
         if (customPromptDraft) {
-            String current = systemPromptEdit.getText().toString().trim();
-            String saved = prefs.getString(KEY_SYSTEM_PROMPT, "");
-            if (!current.equals(saved == null ? "" : saved.trim())) {
-                confirmPromptChange();
-                return;
-            }
+            changed = promptChanged(systemPromptEdit.getText().toString(),
+                    prefs.getString(KEY_SYSTEM_PROMPT, null), "");
+        }
+        if (!changed) {
+            changed = promptChanged(titlePromptEdit.getText().toString(),
+                    prefs.getString(KEY_TITLE_PROMPT, null), Strings.get(DEFAULT_TITLE_PROMPT_ID));
+        }
+        if (!changed) {
+            changed = promptChanged(jsEnvPromptEdit.getText().toString(),
+                    prefs.getString(KEY_JS_ENV_PROMPT, null), Strings.get(DEFAULT_JS_ENV_PROMPT_ID));
+        }
+        if (changed) {
+            confirmPromptChange();
+            return;
         }
         doSaveSettings();
     }
 
+    /** 输入框当前文本与已存值（键不存在时为默认文案）是否不同；按原文比较，不 trim。 */
+    private static boolean promptChanged(String current, String saved, String defaultWhenMissing) {
+        return !current.equals(saved == null ? defaultWhenMissing : saved);
+    }
+
+    /**
+     * 提示词键是否需要写回：键不存在且输入框仍是当前展示的默认文案时不写，
+     * 保持跟随默认；已存在则仅在值变化时写。其它配置键不经过这里。
+     */
+    private static boolean shouldWritePrompt(String saved, String value, String input,
+            String displayedDefault) {
+        if (saved == null) {
+            return displayedDefault == null || !input.equals(displayedDefault);
+        }
+        return !value.equals(saved);
+    }
+
     private void confirmPromptChange() {
         AcDialog.builder(this)
-                .setTitle(Strings.get(R.string.settingsactivity_029))
-                .setMessage(Strings.get(R.string.settingsactivity_075))
+                .setTitle(Strings.get(R.string.settingsactivity_084))
+                .setMessage(Strings.get(R.string.settingsactivity_085))
                 .setPositiveButton(Strings.get(R.string.settingsactivity_035), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         doSaveSettings();
@@ -848,18 +874,29 @@ public class SettingsActivity extends ThemedActivity {
         // 空着保存就是空着：不回退内置默认。自定义模式下清空并保存，会把空串落盘；
         // 仍保持自定义状态，之后 getSystemPrompt 返回空，请求里不带 system 消息。
         boolean custom = customPromptDraft;
-        String prompt = custom ? systemPromptEdit.getText().toString().trim() : "";
+        String rawSystemPrompt = systemPromptEdit.getText().toString();
+        String prompt = custom ? rawSystemPrompt : "";
         boolean autoTitle = autoTitleSwitch.isChecked();
         boolean logEnabled = logSwitch.isChecked();
 
-        String titlePrompt = titlePromptEdit.getText().toString().trim();
-        LogUtil.i(TAG, "saveSettings: custom=%s promptLen=%d autoTitle=%s quickScan=%s log=%s titlePromptLen=%d",
-                custom, prompt.length(), autoTitle, quickScanSwitch.isChecked(), logEnabled, titlePrompt.length());
+        String titlePrompt = titlePromptEdit.getText().toString();
+        String jsEnvPrompt = jsEnvPromptEdit.getText().toString();
+        LogUtil.i(TAG, "saveSettings: custom=%s promptLen=%d autoTitle=%s quickScan=%s log=%s titlePromptLen=%d jsEnvPromptLen=%d",
+                custom, prompt.length(), autoTitle, quickScanSwitch.isChecked(), logEnabled,
+                titlePrompt.length(), jsEnvPrompt.length());
 
         SharedPreferences.Editor editor = prefs.edit();
         editor.putBoolean(PromptMode.KEY_CUSTOM, custom);
-        editor.putString(KEY_SYSTEM_PROMPT, prompt);
-        editor.putString(KEY_TITLE_PROMPT, titlePrompt);
+        String savedSystem = prefs.getString(KEY_SYSTEM_PROMPT, null);
+        if (shouldWritePrompt(savedSystem, prompt, rawSystemPrompt,
+                custom ? null : defaultSystemPrompt(this))) {
+            editor.putString(KEY_SYSTEM_PROMPT, prompt);
+        }
+        String savedTitle = prefs.getString(KEY_TITLE_PROMPT, null);
+        if (shouldWritePrompt(savedTitle, titlePrompt, titlePrompt,
+                Strings.get(DEFAULT_TITLE_PROMPT_ID))) {
+            editor.putString(KEY_TITLE_PROMPT, titlePrompt);
+        }
         editor.putBoolean(KEY_AUTO_TITLE_ENABLED, autoTitle);
         editor.putBoolean(KEY_QUICK_SCAN_ENABLED, quickScanSwitch.isChecked());
         editor.putBoolean(KEY_WEB_SEARCH_ENABLED, webSearchSwitch.isChecked());
@@ -884,8 +921,11 @@ public class SettingsActivity extends ThemedActivity {
         editor.putBoolean(KEY_SMOOTH_STREAM, smoothStreamSwitch.isChecked());
 
         // 标题提示词与 JS 环境提示词同样如实保存空串，不回退默认文案
-        String jsEnvPrompt = jsEnvPromptEdit.getText().toString().trim();
-        editor.putString(KEY_JS_ENV_PROMPT, jsEnvPrompt);
+        String savedJsEnv = prefs.getString(KEY_JS_ENV_PROMPT, null);
+        if (shouldWritePrompt(savedJsEnv, jsEnvPrompt, jsEnvPrompt,
+                Strings.get(DEFAULT_JS_ENV_PROMPT_ID))) {
+            editor.putString(KEY_JS_ENV_PROMPT, jsEnvPrompt);
+        }
 
         // 每轮工具调用上限：空值 / 非数字 / 越界一律回退，绝不把非法值写进配置
         int maxCalls = DEFAULT_WEB_SEARCH_MAX_CALLS;
@@ -1482,6 +1522,9 @@ public class SettingsActivity extends ThemedActivity {
      */
     private void refreshPresetSpinner() {
         presetList = PresetStore.load(this);
+        if (PresetStore.takeLoadFailed()) {
+            AcToast.showLong(this, getString(R.string.presetstore_003));
+        }
         List<String> names = new ArrayList<String>();
         // 第一项是内置默认本身：选中它等于回到「跟随应用版本」，不是「不选择」。
         // 第二项是自定义：内容自己写，不跟随版本。再往后才是用户存的预设。
@@ -1523,8 +1566,9 @@ public class SettingsActivity extends ThemedActivity {
      * 想改名的仍然可以改，所以不做成「静默保存」。
      */
     private void promptSavePreset(final String presetPrompt) {
-        final String prompt = presetPrompt == null ? "" : presetPrompt.trim();
-        if (prompt.length() == 0) {
+        // 原样保留用户输入的首尾空白；只用 trim 判断是否真的没填内容
+        final String prompt = presetPrompt == null ? "" : presetPrompt;
+        if (prompt.trim().length() == 0) {
             LogUtil.w(TAG, "promptSavePreset aborted: prompt empty");
             AcToast.show(this, Strings.get(R.string.settingsactivity_055));
             return;
