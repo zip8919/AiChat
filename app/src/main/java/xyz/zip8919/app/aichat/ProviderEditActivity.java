@@ -622,8 +622,10 @@ public class ProviderEditActivity extends ThemedActivity {
             ModelInfo m = new ModelInfo();
             m.name = id;
             m.provider = editing.name;
+            // 默认打开所有能力开关；用户可以在模型测试里逐项验证后再关掉
             m.supportsThinking = true;
-            m.supportsVision = false;
+            m.supportsVision = true;
+            m.supportsTools = true;
             cfg.getModels().add(m);
             added++;
         }
