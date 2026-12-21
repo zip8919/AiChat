@@ -50,6 +50,16 @@ final class PromptMode {
      * <p>与当前默认文案相同的（用户只是点过保存，没改过内容）直接清空，不占预设位；
      * 确实改过的备份成「升级前的提示词」，预设已满 20 个时保持自定义不动，
      * 宁可这次不跟随版本，也不丢用户写过的内容。
+     *
+     * <p>空内容的判定与 1.29.9「空白保存就是空提示词」对齐：
+     * <ul>
+     *   <li>{@code saved} 为 null 或长度为 0：视为从未设置，保持内置默认并清空键；</li>
+     *   <li>{@code saved} 非空但全是空白：视为用户保存过的空提示词，保持自定义、
+     *       把 {@code KEY_SYSTEM_PROMPT} 落成空串，<b>不</b>调用
+     *       {@link PresetStore#backupOnce} 去备份空内容；</li>
+     *   <li>其它非空内容：按原逻辑与默认模板比较，不同则尝试备份，备份失败
+     *       （预设已满）才保持自定义且不清空原文。</li>
+     * </ul>
      */
     static void migrateIfNeeded(Context ctx) {
         SharedPreferences p = prefs(ctx);
@@ -57,7 +67,14 @@ final class PromptMode {
 
         String saved = p.getString(KEY_SYSTEM_PROMPT, "");
         boolean custom = false;
-        if (saved != null && saved.trim().length() > 0) {
+        boolean blankCustom = false;
+        if (saved == null || saved.length() == 0) {
+            // 从未设置：按内置默认处理，下面会清空键
+        } else if (saved.trim().length() == 0) {
+            // 非空但全空白：用户保存过空提示词，保持自定义且不备份空内容
+            custom = true;
+            blankCustom = true;
+        } else {
             String body = saved.trim();
             boolean sameAsDefault = body.equals(
                     SettingsActivity.defaultSystemPromptTemplate().trim());
@@ -71,7 +88,8 @@ final class PromptMode {
         SharedPreferences.Editor e = p.edit()
                 .putBoolean(KEY_CUSTOM, custom)
                 .putBoolean(KEY_MIGRATED, true);
-        if (!custom) e.putString(KEY_SYSTEM_PROMPT, "");
+        // 未自定义时清空旧内容；空白自定义也要把原文落成空串而非保留空白
+        if (!custom || blankCustom) e.putString(KEY_SYSTEM_PROMPT, "");
         e.apply();
         LogUtil.i("PromptMode", "migrate: saved=%d chars, custom=%s", saved == null ? 0 : saved.length(), custom);
     }
