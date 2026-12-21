@@ -73,7 +73,7 @@ public class ModelConfigActivity extends ThemedActivity {
     private ConfigRowAdapter modelAdapter;
     private EditText modelSearch;
     private Spinner filterProvider, sortMode;
-    private Button sortDir, modelTestAll, modelMulti, modelProbe, modelProbeUnprobed;
+    private Button sortDir, modelTestAll, modelMulti, modelProbeUnprobed;
     private LinearLayout modelSelBar;
     private TextView modelSelCount;
 
@@ -83,11 +83,7 @@ public class ModelConfigActivity extends ThemedActivity {
     private int sortKind = SORT_NAME;
     private String filterProviderName = "";
     private String searchText = "";
-    /** 批量测试进行中的标记；置 false 时当前批次的线程会自行退出。 */
-    private final AtomicBoolean testing = new AtomicBoolean(false);
-    private int testBatchTotal;
-    private int testBatchDone;
-    /** 能力探测进行中的标记；置 false 时探测在下一个请求前退出。 */
+    /** 批量探测进行中的标记；置 false 时当前批次的线程会在下一个请求前退出。 */
     private final AtomicBoolean probing = new AtomicBoolean(false);
     private int probeTotal;
     private int probeDone;
@@ -113,20 +109,20 @@ public class ModelConfigActivity extends ThemedActivity {
     protected void onResume() {
         super.onResume();
         // 编辑页保存后回来：列表、筛选下拉、模型页的状态都要按新数据重建。
-        // 但探测/测试线程还在跑时不能重建：它们每一步都按行的唯一键刷徽标，
+        // 但探测线程还在跑时不能重建：它每一步都按行的唯一键刷徽标，
         // 列表换一批新 Row 对象后，正在刷的那一行就找不到了，进度会停在原地。
         refreshProviderFilter();
         reloadProviders();
-        if (!probing.get() && !testing.get()) {
+        if (!probing.get()) {
             reloadModels();
         }
     }
 
     @Override
     protected void onDestroy() {
-        // 页面销毁后批量测试线程若还在跑，回调会因为 isFinishing 被丢掉，
+        // 页面销毁后批量探测线程若还在跑，回调会因为 isFinishing 被丢掉，
         // 但仍会白跑一轮网络请求，这里直接叫停。
-        testing.set(false);
+        probing.set(false);
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -158,7 +154,6 @@ public class ModelConfigActivity extends ThemedActivity {
         sortMode = (Spinner) findViewById(R.id.mc_sort_mode);
         sortDir = (Button) findViewById(R.id.mc_sort_dir);
         modelTestAll = (Button) findViewById(R.id.mc_model_test_all);
-        modelProbe = (Button) findViewById(R.id.mc_model_probe);
         modelProbeUnprobed = (Button) findViewById(R.id.mc_model_probe_unprobed);
         modelMulti = (Button) findViewById(R.id.mc_model_multi);
         modelSelBar = (LinearLayout) findViewById(R.id.mc_model_sel_bar);
@@ -486,12 +481,9 @@ public class ModelConfigActivity extends ThemedActivity {
                 if (modelSelection) {
                     modelAdapter.toggle(r.key);
                     updateModelSelectionBar();
-                } else if (isProbed(r.key)) {
-                    // 探测过的模型：点一行先摊开结论。探测到底探出了什么，不该只藏在
-                    // 编辑页的一行小字里；未探测的照旧直接进编辑页，不多一步。
-                    showModelSummary(r.key);
                 } else {
-                    openModelEditor(r.key, null);
+                    // 单击一律弹模型详情：配置与最近测试结论摊开，下方按钮做操作
+                    showModelDetail(r.key);
                 }
             }
         });
@@ -532,15 +524,6 @@ public class ModelConfigActivity extends ThemedActivity {
             }
         });
         modelTestAll.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (probing.get() && !testing.get()) {
-                    AcToast.show(ModelConfigActivity.this, Strings.get(R.string.modelconfigactivity_041));
-                    return;
-                }
-                startBatchTest(null);
-            }
-        });
-        modelProbe.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startBatchProbe(null); }
         });
         modelProbeUnprobed.setOnClickListener(new View.OnClickListener() {
@@ -550,7 +533,7 @@ public class ModelConfigActivity extends ThemedActivity {
                     ConfigRowAdapter.Row row = modelAdapter.rowAt(i);
                     if (row == null) continue;
                     ModelInfo m = cfg.findModel(row.key);
-                    if (m != null && !m.levelsProbed()) keys.add(row.key);
+                    if (m != null && m.probedAt == 0) keys.add(row.key);
                 }
                 if (keys.isEmpty()) {
                     AcToast.show(ModelConfigActivity.this, Strings.get(R.string.modelconfigactivity_042));
@@ -576,20 +559,6 @@ public class ModelConfigActivity extends ThemedActivity {
                 Set<String> keys = new HashSet<String>(modelAdapter.checkedKeys());
                 if (keys.isEmpty()) {
                     AcToast.show(ModelConfigActivity.this, Strings.get(R.string.modelconfigactivity_043));
-                    return;
-                }
-                if (probing.get()) {
-                    AcToast.show(ModelConfigActivity.this, Strings.get(R.string.modelconfigactivity_044));
-                    return;
-                }
-                startBatchTest(new ArrayList<String>(keys));
-            }
-        });
-        findViewById(R.id.mc_model_sel_probe).setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Set<String> keys = new HashSet<String>(modelAdapter.checkedKeys());
-                if (keys.isEmpty()) {
-                    AcToast.show(ModelConfigActivity.this, Strings.get(R.string.modelconfigactivity_045));
                     return;
                 }
                 startBatchProbe(new ArrayList<String>(keys));
@@ -669,13 +638,13 @@ public class ModelConfigActivity extends ThemedActivity {
             sub.append(m.name);
             sub.append(" · ").append(cfg.providerLabel(m.provider));
             if (m.supportsVision) sub.append(Strings.get(R.string.modelconfigactivity_047));
-            if (m.probedAt > 0) {
-                // 探测过：档位不再有实测结论（只测了能不能关），这一行只说「能思考」，
-                // 不把六档说成实测支持；「关不掉」才值得单独标出来
-                sub.append(Strings.get(R.string.modelconfigactivity_048))
-                        .append(Strings.get(R.string.capabilityprobe_026));
-                if (m.thinkingOffBlocked) sub.append(Strings.get(R.string.capabilityprobe_024));
-            } else if (!m.supportsThinking) {
+            if (m.supportsTools) sub.append(Strings.get(R.string.modelconfigactivity_178));
+            if (m.supportsThinking) {
+                sub.append(Strings.get(R.string.modelconfigactivity_179));
+                if (m.probedAt > 0 && m.thinkingOffBlocked) {
+                    sub.append(Strings.get(R.string.modelconfigactivity_180));
+                }
+            } else {
                 sub.append(Strings.get(R.string.modelconfigactivity_050));
             }
             String badge;
@@ -747,9 +716,14 @@ public class ModelConfigActivity extends ThemedActivity {
     }
 
     private void openModelEditor(String modelName, String presetProvider) {
+        openModelEditor(modelName, presetProvider, false);
+    }
+
+    private void openModelEditor(String modelName, String presetProvider, boolean autoTest) {
         Intent it = new Intent(this, ModelEditActivity.class);
         if (modelName != null) it.putExtra(ModelEditActivity.EXTRA_MODEL, modelName);
         if (presetProvider != null) it.putExtra(ModelEditActivity.EXTRA_PROVIDER, presetProvider);
+        if (autoTest) it.putExtra(ModelEditActivity.EXTRA_AUTO_TEST, true);
         startActivityForResult(it, REQ_MODEL);
     }
 
@@ -762,7 +736,7 @@ public class ModelConfigActivity extends ThemedActivity {
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         if (w == 0) openModelEditor(name, null);
-                        else if (w == 1) testModelInline(m, m.name);
+                        else if (w == 1) openModelEditor(name, null, true);
                         else if (w == 2) setDefault(name);
                         else if (w == 3) duplicateModel(m);
                         else confirmDeleteModels(Collections.singletonList(name));
@@ -855,93 +829,6 @@ public class ModelConfigActivity extends ThemedActivity {
 
     // ---- 批量测试 ----
 
-    /**
-     * 批量测试连通性：串行、逐个更新徽标。
-     *
-     * <p>串行而不是并发：词典笔是 4.4 的小机器，并发几个 HTTPS 握手会拖慢整机；
-     * 而且限流（429）在并发下会把本来能用的模型也测成失败。
-     *
-     * @param only 只测这些模型名；null 表示测「当前筛选出来的全部」
-     */
-    private void startBatchTest(final List<String> only) {
-        if (testing.get()) {
-            testing.set(false);
-            ui.post(new Runnable() {
-                public void run() {
-                    modelTestAll.setText(Strings.get(R.string.modelconfigactivity_077));
-                    modelStatus.setText(Strings.get(R.string.modelconfigactivity_078, testBatchDone, testBatchTotal));
-                }
-            });
-            return;
-        }
-        final List<String> targets = new ArrayList<String>();
-        if (only != null) {
-            targets.addAll(only);
-        } else {
-            for (int i = 0; i < modelAdapter.getCount(); i++) {
-                ConfigRowAdapter.Row r = modelAdapter.rowAt(i);
-                if (r != null) targets.add(r.key);
-            }
-        }
-        if (targets.isEmpty()) {
-            AcToast.show(this, Strings.get(R.string.modelconfigactivity_079));
-            return;
-        }
-        testing.set(true);
-        testBatchTotal = targets.size();
-        testBatchDone = 0;
-        modelTestAll.setText(Strings.get(R.string.modelconfigactivity_080));
-        modelStatus.setText(Strings.get(R.string.modelconfigactivity_081, testBatchTotal));
-        final AtomicInteger fail = new AtomicInteger(0);
-        final List<String> failures = Collections.synchronizedList(new ArrayList<String>());
-
-        new Thread(new Runnable() {
-            public void run() {
-                for (int i = 0; i < targets.size(); i++) {
-                    if (!testing.get()) break;
-                    final String name = targets.get(i);
-                    final ModelInfo m = cfg.getModel(name);
-                    if (m == null) continue;
-                    final ProviderInfo p = cfg.getProvider(m.provider);
-                    if (p == null) {
-                        reportBadge(name, Strings.get(R.string.modelconfigactivity_082), true);
-                        failures.add(Strings.get(R.string.modelconfigactivity_083, cfg.modelLabel(name)));
-                        fail.incrementAndGet();
-                    } else {
-                        reportBadge(name, Strings.get(R.string.modelconfigactivity_084), false);
-                        final ProviderTester.Result r = ProviderTester.testChat(p, m.name);
-                        reportBadge(name, r.ok() ? "✓ " + r.ms + "ms" : Strings.get(R.string.modelconfigactivity_085), !r.ok());
-                        if (!r.ok()) {
-                            fail.incrementAndGet();
-                            failures.add(m.label() + "：" + r.message);
-                        }
-                    }
-                    testBatchDone++;
-                    final int done = testBatchDone;
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (testing.get()) {
-                                modelStatus.setText(Strings.get(R.string.modelconfigactivity_086, done, testBatchTotal));
-                            }
-                        }
-                    });
-                }
-                final boolean stopped = !testing.get();
-                testing.set(false);
-                ui.post(new Runnable() {
-                    public void run() {
-                        modelTestAll.setText(Strings.get(R.string.modelconfigactivity_087));
-                        if (isFinishing()) return;
-                        modelStatus.setText(Strings.get(stopped ? R.string.modelconfigactivity_088 : R.string.modelconfigactivity_089,
-                                testBatchTotal, fail.get()));
-                        showTestSummary(failures, fail.get(), stopped);
-                    }
-                });
-            }
-        }, "aichat-batch-test").start();
-        LogUtil.i(TAG, "startBatchTest: %d targets", targets.size());
-    }
-
     private void reportBadge(final String name, final String text, final boolean error) {
         ui.post(new Runnable() {
             public void run() {
@@ -954,26 +841,21 @@ public class ModelConfigActivity extends ThemedActivity {
     // ---- 能力探测 ----
 
     /**
-     * 批量探测思考档位与图片输入能力。
+     * 批量测试能力：串行、逐个更新徽标；每项发最多 8 次请求，所以先讲清代价。
      *
-     * <p>与连通性测试一样串行：每个模型要发最多 8 次请求，并发会直接把低端机拖住，
-     * 也更容易撞上 429。用户可以随时点同一个按钮停止，停止后已探测到的结论照样落库。
+     * <p>调用两次的交替意义：探测中再点一次就是停止，已测出的结论照样落库。
      *
-     * @param only 只探这些模型的唯一键；null 表示「当前筛选出来的全部」
+     * @param only 只测这些模型的唯一键；null 表示「当前筛选出来的全部」
      */
     private void startBatchProbe(final List<String> only) {
         if (probing.get()) {
             probing.set(false);
             ui.post(new Runnable() {
                 public void run() {
-                    modelProbe.setText(Strings.get(R.string.modelconfigactivity_093));
+                    modelTestAll.setText(Strings.get(R.string.activity_model_config_015));
                     modelStatus.setText(Strings.get(R.string.modelconfigactivity_094, probeDone, probeTotal));
                 }
             });
-            return;
-        }
-        if (testing.get()) {
-            AcToast.show(this, Strings.get(R.string.modelconfigactivity_095));
             return;
         }
         final List<String> targets = new ArrayList<String>();
@@ -1002,7 +884,7 @@ public class ModelConfigActivity extends ThemedActivity {
         probing.set(true);
         probeTotal = validTotal;
         probeDone = 0;
-        modelProbe.setText(Strings.get(R.string.modelconfigactivity_097));
+        modelTestAll.setText(Strings.get(R.string.modelconfigactivity_080));
         modelStatus.setText(Strings.get(R.string.modelconfigactivity_098, probeTotal));
         final AtomicInteger fail = new AtomicInteger(0);
         final List<String> details = Collections.synchronizedList(new ArrayList<String>());
@@ -1024,49 +906,23 @@ public class ModelConfigActivity extends ThemedActivity {
                         continue;
                     }
                     reportBadge(key, Strings.get(R.string.modelconfigactivity_101), false);
-                    final CapabilityProbe.Report rep = CapabilityProbe.probe(p, m.name,
+                    final CapabilityProbe.Report rep = CapabilityProbe.probe(p, m.name, null,
                             new CapabilityProbe.Stop() {
                                 public boolean stopped() { return !probing.get(); }
                             });
-                    // 结论写回配置：即使后面整体停止，已经探到的也不浪费
-                    // 视觉与档位分开落地：不支持思考参数的模型也可能能看图
-                    if (rep.vision != null) m.supportsVision = rep.vision.booleanValue();
-                    if (rep.ok() && rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
-                        // 只测了开关：档位强度没有实测结论，不再往配置里写「支持哪几档」。
-                        // 写进去就会被当成实测结论，下一次改版又得整批清理一遍。
-                        // 顺带清掉旧版留下的档位记录：那批结论不可信，留着只会让人误以为
-                        // 这里还有「实测档位」这回事。
-                        m.clearLevels();
-                        m.supportsThinking = true;
-                        m.probedAt = System.currentTimeMillis();
-                        if (p != null) p.thinkingType = rep.thinkingFormat;
-                    } else if (rep.levelsRejected) {
-                        m.clearLevels();
-                        m.supportsThinking = false;
-                        m.probedAt = System.currentTimeMillis();
-                    }
-                    // 关闭能力：只有确认「关不掉」才改写；能关或测不出来时保持原值
-                    if (rep.offBlocked) {
-                        m.thinkingOffBlocked = true;
-                    } else if (Boolean.TRUE.equals(rep.offSupported)) {
-                        m.thinkingOffBlocked = false;
-                    }
+                    // 四项测试的结论分别落回配置：视觉、工具、思考开关与关闭能力
+                    applyReport(m, rep);
                     cfg.bumpProbeRevision();
                     cfg.save();
+                    boolean probed = rep.ok() && rep.anyConclusion();
                     String badge = probeBadge(rep);
-                    // 只探了开关也算「探过」：探明白的是「能不能关」，不再要求档位有结论
-                    // （档位已不逐个测）。整轮没跑通（error 非空）才算失败：
-                    // 「端点不吃思考参数」是探到了结论，不是失败。
-                    boolean probed = rep.error == null || rep.error.length() == 0;
-                    // 成功带 ✓、失败带 ✗：列表上不用逐行读文字就能区分结果
                     if (probed) badge = "✓ " + badge;
                     reportBadge(key, badge, !probed);
                     if (!probed) {
                         fail.incrementAndGet();
-                        details.add(m.label() + "：" + (rep.ok() ? Strings.get(R.string.modelconfigactivity_102) : rep.error));
+                        details.add(m.label() + "：" + (rep.ok()
+                                ? Strings.get(R.string.modelconfigactivity_102) : rep.error));
                     } else {
-                        // 成功的也留一行：结束后用户要能一眼看到每个模型探出了什么，
-                        // 而不是只看到一份失败清单，再逐行点进去找。
                         details.add(m.label() + "：" + badge);
                     }
                     probeDone++;
@@ -1088,7 +944,7 @@ public class ModelConfigActivity extends ThemedActivity {
                     public void run() {
                         // 页面已销毁：不能再弹汇总窗，但列表刷新留给重新进入时重建
                         if (isFinishing()) return;
-                        modelProbe.setText(Strings.get(R.string.modelconfigactivity_104));
+                        modelTestAll.setText(Strings.get(R.string.activity_model_config_015));
                         modelStatus.setText(Strings.get(stopped ? R.string.modelconfigactivity_150 : R.string.modelconfigactivity_151,
                                 probeTotal, fail.get()));
                         reloadModels();
@@ -1112,63 +968,128 @@ public class ModelConfigActivity extends ThemedActivity {
                 .show();
     }
 
-    /** 这个模型是否已有可查看的探测结论。 */
-    private boolean isProbed(String key) {
-        ModelInfo m = cfg.findModel(key);
-        return m != null && (m.levelsProbed() || m.supportsVision || m.probedAt > 0);
-    }
-
-    /**
-     * 点一行时先给出这台模型的实际能力：能不能关思考、图片输入、最近一次探测时间。
-     *
-     * <p>批量探测的结论只写进副标题和徽标，副标题在窄屏上会被省略号截断，
-     * 徽标只有几个字——用户点进来才发现「看不到结果」。这个弹窗把完整结论摊开。
-     */
-    private void showModelSummary(final String key) {
+    /** 模型详情弹窗：单击模型行打开，展示配置与最近测试结论。 */
+    private void showModelDetail(final String key) {
         final ModelInfo m = cfg.findModel(key);
         if (m == null) return;
+        View view = android.view.LayoutInflater.from(this)
+                .inflate(R.layout.dialog_model_detail, null);
+        TextView info = (TextView) view.findViewById(R.id.md_info);
+        Button bDefault = (Button) view.findViewById(R.id.md_default);
+        Button bEdit = (Button) view.findViewById(R.id.md_edit);
+        Button bTest = (Button) view.findViewById(R.id.md_test);
+        Button bDup = (Button) view.findViewById(R.id.md_duplicate);
+        Button bDel = (Button) view.findViewById(R.id.md_delete);
         StringBuilder sb = new StringBuilder();
-        sb.append(m.name).append(" · ").append(cfg.providerLabel(m.provider)).append("\n\n");
-        // 档位强度没有实测结论，这里只说「能思考」，不说支持哪几档
-        if (m.probedAt > 0) {
-            sb.append(Strings.get(R.string.capabilityprobe_025,
-                    Strings.get(R.string.capabilityprobe_026)));
-        } else if (m.supportsThinking) {
-            sb.append(Strings.get(R.string.modelconfigactivity_159));
+        sb.append(Strings.get(R.string.modelconfigactivity_165, m.name)).append("\n");
+        sb.append(Strings.get(R.string.modelconfigactivity_166, cfg.providerLabel(m.provider))).append("\n");
+        sb.append(Strings.get(R.string.modelconfigactivity_167, onOffText(m.supportsVision))).append("\n");
+        sb.append(Strings.get(R.string.modelconfigactivity_168, onOffText(m.supportsTools))).append("\n");
+        sb.append(Strings.get(R.string.modelconfigactivity_169, onOffText(m.supportsThinking))).append("\n");
+        String offText;
+        if (!m.supportsThinking) {
+            offText = Strings.get(R.string.modelconfigactivity_174);
         } else {
-            sb.append(Strings.get(R.string.modelconfigactivity_160));
+            offText = Strings.get(m.thinkingOffBlocked
+                    ? R.string.modelconfigactivity_175 : R.string.modelconfigactivity_176);
         }
-        if (m.thinkingOffBlocked) {
-            sb.append("\n").append(Strings.get(R.string.capabilityprobe_024));
+        sb.append(Strings.get(R.string.modelconfigactivity_170, offText)).append("\n");
+        String testText = m.probedAt > 0
+                ? new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                        .format(new java.util.Date(m.probedAt))
+                : Strings.get(R.string.modelconfigactivity_172);
+        sb.append(Strings.get(R.string.modelconfigactivity_171, testText));
+        if (cfg.isDefaultModel(m)) {
+            sb.append("\n").append(Strings.get(R.string.modelconfigactivity_177));
         }
-        sb.append("\n").append(m.supportsVision
-                ? Strings.get(R.string.modelconfigactivity_161)
-                : Strings.get(R.string.modelconfigactivity_162));
-        // 弹窗只负责「看懂结论」；想改配置或重探，走原来的长按菜单，避免一个弹窗挂三项操作
-        AcDialog.builder(this)
+        info.setText(sb.toString());
+        if (cfg.isDefaultModel(m)) {
+            bDefault.setEnabled(false);
+            bDefault.setText(Strings.get(R.string.modelconfigactivity_177));
+        }
+        final android.app.AlertDialog dialog = AcDialog.builder(this)
                 .setTitle(m.label())
-                .setMessage(sb.toString())
-                .setPositiveButton(Strings.get(R.string.modelconfigactivity_163), null)
-                .show();
+                .setView(view)
+                .setNegativeButton(Strings.get(R.string.modelconfigactivity_063), null)
+                .create();
+        bDefault.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dialog.dismiss();
+                setDefault(key);
+            }
+        });
+        bEdit.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dialog.dismiss();
+                openModelEditor(key, null);
+            }
+        });
+        bTest.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dialog.dismiss();
+                openModelEditor(key, null, true);
+            }
+        });
+        bDup.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dialog.dismiss();
+                duplicateModel(m);
+            }
+        });
+        bDel.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dialog.dismiss();
+                confirmDeleteModels(Collections.singletonList(key));
+            }
+        });
+        dialog.show();
+    }
+
+    private String onOffText(boolean on) {
+        return Strings.get(on ? R.string.modelconfigactivity_173
+                : R.string.modelconfigactivity_174);
+    }
+
+    /** 把四项测试报告里已得出的结论写回模型配置；未判定的项保持原值。 */
+    private static void applyReport(ModelInfo m, CapabilityProbe.Report rep) {
+        if (m == null || rep == null || !rep.ok()) return;
+        boolean any = false;
+        CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
+        CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
+        CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
+        if (tool.pass != null) {
+            m.supportsTools = tool.pass.booleanValue();
+            any = true;
+        }
+        if (vision.pass != null) {
+            m.supportsVision = vision.pass.booleanValue();
+            any = true;
+        }
+        if (off.pass != null) {
+            m.supportsThinking = true;
+            m.thinkingOffBlocked = !off.pass.booleanValue();
+            any = true;
+        }
+        if (any) m.probedAt = System.currentTimeMillis();
     }
 
     private static String probeBadge(CapabilityProbe.Report rep) {
-        if (rep.levelsRejected) return Strings.get(R.string.modelconfigactivity_117);
-        if (rep.ok() && rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
-            // 只测了开关：写出「能思考」，不把没测的档位写成某一档
-            StringBuilder sb = new StringBuilder();
-            sb.append(Strings.get(R.string.modelconfigactivity_119))
-                    .append(Strings.get(R.string.capabilityprobe_026));
-            if (Boolean.TRUE.equals(rep.vision)) {
-                sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_149));
-            }
-            return sb.toString();
-        }
-        if (!rep.ok() || rep.levels.isEmpty()) return Strings.get(R.string.modelconfigactivity_118);
+        if (rep == null || !rep.ok()) return Strings.get(R.string.modelconfigactivity_118);
         StringBuilder sb = new StringBuilder();
-        String top = ThinkingLevels.highest(rep.levels);
-        sb.append(Strings.get(R.string.modelconfigactivity_119)).append(ThinkingLevels.label(top));
-        if (Boolean.TRUE.equals(rep.vision)) sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_149));
+        CapabilityProbe.Item basic = rep.items[CapabilityProbe.ITEM_BASIC];
+        if (basic.pass == null) return Strings.get(R.string.modelconfigactivity_184);
+        sb.append(Strings.get(R.string.modelconfigactivity_181))
+                .append(Strings.get(basic.pass.booleanValue()
+                        ? R.string.modelconfigactivity_182 : R.string.modelconfigactivity_183));
+        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_TOOL].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_028));
+        }
+        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_VISION].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_029));
+        }
+        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_OFF].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_030));
+        }
         return sb.toString();
     }
 
@@ -1198,61 +1119,5 @@ public class ModelConfigActivity extends ThemedActivity {
                 .setMessage(sb.toString())
                 .setPositiveButton(Strings.get(R.string.modelconfigactivity_130), null)
                 .show();
-    }
-
-    private void showTestSummary(List<String> failures, int failCount, boolean stopped) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(stopped ? Strings.get(R.string.modelconfigactivity_131) : Strings.get(R.string.modelconfigactivity_132));
-        sb.append(Strings.get(R.string.modelconfigactivity_133)).append(testBatchTotal).append(Strings.get(R.string.modelconfigactivity_134))
-                .append(failCount).append(Strings.get(R.string.modelconfigactivity_135));
-        List<String> copy;
-        synchronized (failures) {
-            copy = new ArrayList<String>(failures);
-        }
-        if (!copy.isEmpty()) {
-            sb.append(Strings.get(R.string.modelconfigactivity_136));
-            int limit = Math.min(copy.size(), 12);
-            for (int i = 0; i < limit; i++) {
-                sb.append("· ").append(copy.get(i)).append("\n");
-            }
-            if (copy.size() > limit) {
-                sb.append(Strings.get(R.string.modelconfigactivity_137)).append(copy.size() - limit)
-                        .append(Strings.get(R.string.modelconfigactivity_138));
-            }
-        } else if (!stopped) {
-            sb.append(Strings.get(R.string.modelconfigactivity_139));
-        }
-        AcDialog.builder(this)
-                .setTitle(Strings.get(R.string.modelconfigactivity_140))
-                .setMessage(sb.toString())
-                .setPositiveButton(Strings.get(R.string.modelconfigactivity_141), null)
-                .show();
-    }
-
-    // ---- 单项测试（长按菜单） ----
-
-    private void testModelInline(final ModelInfo m, final String name) {
-        final ProviderInfo p = cfg.getProvider(m.provider);
-        if (p == null) {
-            AcToast.show(this, Strings.get(R.string.modelconfigactivity_142));
-            return;
-        }
-        AcToast.show(this, Strings.get(R.string.modelconfigactivity_143, m.label()));
-        new Thread(new Runnable() {
-            public void run() {
-                final ProviderTester.Result r = ProviderTester.testChat(p, m.name);
-                ui.post(new Runnable() {
-                    public void run() {
-                        if (isFinishing()) return;
-                        modelAdapter.setBadge(name, r.ok() ? "✓ " + r.ms + "ms" : Strings.get(R.string.modelconfigactivity_144), !r.ok());
-                        AcDialog.builder(ModelConfigActivity.this)
-                                .setTitle(m.label() + (r.ok() ? Strings.get(R.string.modelconfigactivity_145) : Strings.get(R.string.modelconfigactivity_146)))
-                                .setMessage(r.message)
-                                .setPositiveButton(Strings.get(R.string.modelconfigactivity_147), null)
-                                .show();
-                    }
-                });
-            }
-        }, "aichat-test-model").start();
     }
 }
