@@ -5792,6 +5792,7 @@ public class MainActivity extends ThemedActivity {
                         openAttachmentAt(Integer.parseInt(idxStr), Integer.parseInt(attStr));
                     } catch (Exception e) {
                         LogUtil.w(TAG, "openAttachment failed: %s", e.getMessage());
+                        releaseOpenBusy();
                     }
                 }
             });
@@ -6085,7 +6086,10 @@ public class MainActivity extends ThemedActivity {
      * 所以先 post 到主线程，再按「点开时此刻」的列表取值——期间用户可能已经删了这条消息。
      */
     private void openAttachmentAt(int pos, int attIdx) {
-        if (viewer == null) return;
+        if (viewer == null) {
+            releaseOpenBusy();
+            return;
+        }
         if (pos < 0 || messages == null || pos >= messages.size()) {
             LogUtil.w(TAG, "openAttachmentAt: bad pos=%d", pos);
             releaseOpenBusy();
@@ -6111,7 +6115,9 @@ public class MainActivity extends ThemedActivity {
         String lang = FileKinds.languageOf(f.name);
         LogUtil.i(TAG, "openAttachment: name=%s lang=%s len=%d",
                 f.name, lang.length() == 0 ? "(plain)" : lang, f.chars());
-        viewer.showDocument(f.name, lang, f.content);
+        // 附件卡片在点击那一刻已经换成转圈：查看器出画 / 关闭 / 失败时通知页面收起
+        viewer.showDocument(f.name, lang, f.content, true, System.currentTimeMillis(),
+                conversationWebView);
     }
 
     /**
@@ -6140,7 +6146,10 @@ public class MainActivity extends ThemedActivity {
                 final String src = AttachmentFiles.viewDataUri(f.path);
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        if (viewer == null) return;
+                        if (viewer == null) {
+                            releaseOpenBusy();
+                            return;
+                        }
                         if (src == null) {
                             AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_115));
                             releaseOpenBusy();
