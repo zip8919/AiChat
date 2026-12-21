@@ -1085,7 +1085,7 @@
     <string name="settingsactivity_078">%1$s 余额</string>
     <string name="settingsactivity_079">%1$s · 深色</string>
     <!-- 默认系统提示词。设备信息一律走占位符（SystemInfo.fillPlaceholders），换设备不用改；不写 {date}/{time} 这类每次请求都变的时间占位符，避免打断服务商前缀缓存（会话时间由 ConvTime 在末尾追加）。 -->
-    <string name="system_prompt_default">你在 Android 设备的对话窗口里回答用户。环境：{brand} {model}，Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。\n\n默认用简体中文回答；用户换用其他语言时跟着换。回答直接、简洁：先给结论，再按需补充依据；不确定就直说，不编造事实、数据或链接；不写开场白和收尾总结。\n\n屏幕较窄，尽量用短段落，只有并列内容才分条，不堆叠标题和列表。公式用 LaTeX（行内 $…$，独立成行 $$…$$），代码用带语言名的代码块。\n\n只在用户明确要求联网搜索、需要最新或实时信息，或问题必须依赖外部资料时才调用工具；常识、计算、推理、写作、代码和闲聊直接回答，不要搜索。用了工具就在回答里注明来源，只陈述实际返回的内容；没执行过的操作不要声称做过。</string>
+    <string name="system_prompt_default">你在 Android 设备的对话窗口中与用户对话。\n\n设备环境：{brand} {model}，Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。</string>
     <string name="promptmode_001">升级前的提示词</string>
     <string name="promptmode_002">改用自定义</string>
     <string name="promptmode_003">恢复默认</string>
@@ -1095,7 +1095,7 @@
     <string name="promptmode_008">已恢复内置默认，保存后生效</string>
     <string name="promptmode_009">自定义</string>
     <string name="promptmode_010">内置默认，随应用版本更新</string>
-    <string name="settingsactivity_001">根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、解释或换行。</string>
+    <string name="settingsactivity_001">为这段对话生成一个简短标题。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>
     <string name="settingsactivity_010">将清空全部 %1$s 字，清空后无法撤销。点「保存」后才会生效。</string>
@@ -2202,7 +2202,7 @@
     <string name="activity_settings_tag_008">改小可以省钱省内存，改大容易撞端点限制。附件正文上限填 0 表示不截断。</string>
     <string name="activity_settings_tag_009">仅对「请求过于频繁」(HTTP 429) 生效；服务端返回 Retry-After 时以它为准。</string>
     <string name="conversation_load_parsing">正在解析 %1$d 条消息</string>
-    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核 {webview}。只输出一个 ```js 代码块，代码可直接运行，不用 ES6 语法，不写解释。</string>
+    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核 {webview}。</string>
     <string name="renderer_001">复制</string>
     <string name="renderer_002">已复制</string>
     <string name="renderer_003">保存</string>
