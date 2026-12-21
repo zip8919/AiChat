@@ -344,9 +344,11 @@ final class AttachmentFiles {
         if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
             throw new Exception(Strings.get(R.string.attachmentfiles_011));
         }
-        HttpURLConnection conn = openFollowingRedirects(url);
+        HttpHop hop = openFollowingRedirects(url);
+        HttpURLConnection conn = hop.conn;
+        final DebugNet.Track cap = hop.cap;
         try {
-            int code = conn.getResponseCode();
+            int code = hop.code;
             if (code != 200) throw new Exception("HTTP " + code);
             String type = conn.getContentType();
             String name = nameFromUrl(url, type);
@@ -356,9 +358,33 @@ final class AttachmentFiles {
             }
             InputStream in = conn.getInputStream();
             if (in == null) throw new Exception(Strings.get(R.string.attachmentfiles_014));
-            return importStream(ctx, in, name, maxBytes);
+            AttachmentText.File f = importStream(ctx, in, name, maxBytes);
+            if (hop.rec != null && f != null) {
+                hop.rec.progressBytes(f.bytes);
+                hop.rec.finish();
+            }
+            return f;
+        } catch (Exception e) {
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+            throw e;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             try { conn.disconnect(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** 一跳 HTTP 连接及其抓包句柄：重定向链的最终一跳交给调用方读完并收尾。 */
+    private static final class HttpHop {
+        final HttpURLConnection conn;
+        final DebugNet.Track cap;
+        final DebugNet.Recorder rec;
+        final int code;
+
+        HttpHop(HttpURLConnection conn, DebugNet.Track cap, DebugNet.Recorder rec, int code) {
+            this.conn = conn;
+            this.cap = cap;
+            this.rec = rec;
+            this.code = code;
         }
     }
 
@@ -369,11 +395,12 @@ final class AttachmentFiles {
      * 一个公网地址 302 到 {@code 10.0.0.1} 就能绕开内网限制，把图片导入变成
      * 内网探测工具。
      */
-    private static HttpURLConnection openFollowingRedirects(URL url) throws Exception {
+    private static HttpHop openFollowingRedirects(URL url) throws Exception {
         URL current = url;
         for (int hop = 0; hop < 4; hop++) {
             if (!NetSecurity.allowPrivateHost()) HttpRequestTool.assertPublicHost(current);
             HttpURLConnection conn = (HttpURLConnection) current.openConnection();
+            final DebugNet.Track cap = DebugNet.track("GET", current.toString());
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             conn.setInstanceFollowRedirects(false);
@@ -384,9 +411,23 @@ final class AttachmentFiles {
             if (conn instanceof HttpsURLConnection) {
                 TlsCompat.apply((HttpsURLConnection) conn);
             }
-            int code = conn.getResponseCode();
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            int code;
+            try {
+                code = conn.getResponseCode();
+            } catch (Exception e) {
+                DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+                try { conn.disconnect(); } catch (Exception ignored) { }
+                throw e;
+            }
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String location = conn.getHeaderField("Location");
+                if (rec != null) {
+                    rec.response("");
+                    rec.finish();
+                }
                 try { conn.disconnect(); } catch (Exception ignored) { }
                 if (location == null || location.length() == 0) {
                     throw new Exception(Strings.get(R.string.attachmentfiles_015));
@@ -394,7 +435,7 @@ final class AttachmentFiles {
                 current = new URL(current, location);
                 continue;
             }
-            return conn;
+            return new HttpHop(conn, cap, rec, code);
         }
         throw new Exception(Strings.get(R.string.attachmentfiles_016));
     }
@@ -713,9 +754,11 @@ final class AttachmentFiles {
         if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
             throw new Exception(Strings.get(R.string.attachmentfiles_020));
         }
-        HttpURLConnection conn = openFollowingRedirects(url);
+        HttpHop hop = openFollowingRedirects(url);
+        HttpURLConnection conn = hop.conn;
+        final DebugNet.Track cap = hop.cap;
         try {
-            int code = conn.getResponseCode();
+            int code = hop.code;
             if (code != 200) throw new Exception("HTTP " + code);
             String type = conn.getContentType();
             if (type != null && !type.toLowerCase(Locale.US).startsWith("image/")) {
@@ -724,10 +767,10 @@ final class AttachmentFiles {
             InputStream in = conn.getInputStream();
             if (in == null) throw new Exception(Strings.get(R.string.attachmentfiles_022));
             ByteArrayOutputStream out = new ByteArrayOutputStream();
+            long total = 0;
             try {
                 byte[] buf = new byte[8192];
                 int n;
-                long total = 0;
                 while ((n = in.read(buf)) > 0) {
                     total += n;
                     if (total > maxImageBytes()) {
@@ -739,8 +782,16 @@ final class AttachmentFiles {
             } finally {
                 try { in.close(); } catch (Exception ignored) { }
             }
+            if (hop.rec != null) {
+                hop.rec.progressBytes(total);
+                hop.rec.finish();
+            }
             return out.toByteArray();
+        } catch (Exception e) {
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+            throw e;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             try { conn.disconnect(); } catch (Exception ignored) { }
         }
     }
