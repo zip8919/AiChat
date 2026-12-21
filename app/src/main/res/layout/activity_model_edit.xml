@@ -119,6 +119,13 @@
             android:layout_height="wrap_content"
             android:text="@string/activity_model_edit_010" />
 
+        <CheckBox
+            android:id="@+id/me_tool"
+            android:layout_marginTop="6dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/activity_model_edit_016" />
+
         <Button
             android:id="@+id/me_test"
             android:textSize="13sp"
@@ -126,33 +133,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/activity_model_edit_011" />
-        <TextView
-            android:id="@+id/me_test_result"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary"
-            android:textIsSelectable="true"
-            android:paddingTop="4dp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="" />
 
-        <!-- 能力探测：结果写回下面的两个勾选框 + 档位明细 -->
-        <Button
-            android:id="@+id/me_probe"
-            android:textSize="13sp"
-            android:layout_marginTop="6dp"
+        <!-- 四项连通性测试结果：每项标题 + 状态 + AI 的回复，测试中实时刷新 -->
+        <LinearLayout
+            android:id="@+id/me_test_items"
+            android:orientation="vertical"
+            android:layout_marginTop="4dp"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/activity_model_edit_012" />
-        <TextView
-            android:id="@+id/me_probe_result"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary"
-            android:textIsSelectable="true"
-            android:paddingTop="4dp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="" />
+            android:layout_height="wrap_content" />
 
         <!-- 设为默认：单独一行，不与「删除 / 保存」挤在一排（词典笔小屏三个按钮会被压到不可读） -->
         <Button
