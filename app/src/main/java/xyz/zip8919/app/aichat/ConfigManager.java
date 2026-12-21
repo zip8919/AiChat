@@ -20,6 +20,20 @@ public class ConfigManager {
     private String defaultModel;
     private boolean enableThinking;
     private String thinkingLevel;  // "off"，或 ThinkingLevels.ORDER 里的六档之一
+
+    /** 加载失败原因码：文件存在但读不出。 */
+    static final String LOAD_ERROR_UNREADABLE = "unreadable";
+    /** 加载失败原因码：内容解析失败。 */
+    static final String LOAD_ERROR_PARSE = "parse_failed";
+
+    /**
+     * 待消费的加载失败原因码（null 表示无失败），以及「本进程是否已提示过」的闸门。
+     *
+     * <p>文件不存在、首次创建默认不算失败。失败只做内存回退，不覆盖原文件。
+     * 提示过一次后不再置位，避免同一份坏配置在后续每次 load 时重复弹 toast。
+     */
+    private volatile String pendingLoadError;
+    private volatile boolean loadFailureNotified;
     /**
      * 能力探测结论的版本号：每写回一次探测结果就加一。
      *
@@ -57,6 +71,7 @@ public class ConfigManager {
             boolean fileExists = path != null && new File(path).exists();
             if (fileExists) {
                 LogUtil.w(TAG, "load: config unreadable/empty, keeping file, using in-memory defaults");
+                markLoadFailure(LOAD_ERROR_UNREADABLE);
                 createDefault();
             } else {
                 LogUtil.i(TAG, "load: no config found, creating defaults");
@@ -70,11 +85,32 @@ public class ConfigManager {
             } catch (Exception e) {
                 // 解析失败保留原文件（不 save），避免用默认值静默覆盖用户 API Key 与自定义模型
                 LogUtil.e(TAG, "load: parse failed, keeping original file, using in-memory defaults: " + e.getMessage(), e);
+                markLoadFailure(LOAD_ERROR_PARSE);
                 createDefault();
             }
         }
         LogUtil.i(TAG, "load done: providers=%d models=%d default=%s thinking=%s/%s",
                 providers.size(), models.size(), defaultModel, enableThinking, thinkingLevel);
+    }
+
+    /** 记录本次加载失败原因；本进程已提示过就不再置位，避免重复提示。 */
+    private void markLoadFailure(String code) {
+        if (!loadFailureNotified) pendingLoadError = code;
+    }
+
+    /**
+     * 取走加载失败原因码并清除；没有待提示的失败返回 null。
+     *
+     * <p>成功加载不清除待消费标记：别的调用点可能在界面消费前先成功 load 一次，
+     * 不能因此把待提示的失败抹掉。消费后 {@link #loadFailureNotified} 置位，
+     * 同一进程内后续失败不再重复提示。
+     */
+    public String takeLoadError() {
+        String code = pendingLoadError;
+        if (code == null) return null;
+        pendingLoadError = null;
+        loadFailureNotified = true;
+        return code;
     }
 
     /**
