@@ -1018,6 +1018,7 @@ final class CapabilityProbe {
             return out;
         }
         HttpURLConnection conn = null;
+        final DebugNet.Track cap = DebugNet.track("POST", url);
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             // TLS 兼容必须在任何建连动作之前（getOutputStream 当场握手，之后再换就晚了）
@@ -1036,19 +1037,29 @@ final class CapabilityProbe {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             byte[] bytes = body.getBytes("UTF-8");
             conn.setFixedLengthStreamingMode(bytes.length);
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, body);
             OutputStream os = conn.getOutputStream();
             os.write(bytes);
             os.flush();
             os.close();
             out.httpCode = conn.getResponseCode();
+            if (rec != null) rec.status(out.httpCode, DebugNet.readResponseHeaders(conn));
             InputStream in = out.httpCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
             out.body = read(in);
+            if (rec != null) {
+                rec.response(out.body);
+                rec.finish();
+            }
             LogUtil.d(TAG, "probe POST -> %d (body %d bytes, resp %d chars)",
                     out.httpCode, bytes.length, out.body == null ? 0 : out.body.length());
         } catch (Exception e) {
             out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
             LogUtil.w(TAG, "probe POST failed: %s", out.error);
+            DebugNet.endTrack(cap, out.error);
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
         return out;
