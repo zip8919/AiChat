@@ -101,6 +101,8 @@ final class ViewerController {
     /** 文档 HTML 构建代际：后台构建完成时若已被更新的请求取代，直接丢弃。 */
     private int docLoadSeq;
     private Button docPreviewBtn;
+    /** 文件查看器的「运行」按钮（JS 等脚本文件）；与「预览 / 源码」切换位分开。 */
+    private Button docOpenJsBtn;
 
     // ---- 加载提示 ----
     // 四类查看器共用一个提示条：构建 HTML（后台线程跑 Markdown / 高亮）与 WebView
@@ -123,6 +125,9 @@ final class ViewerController {
      * 这里只用来判断第一张能否复用那段等待：点击到 Java 真正执行通常只差几毫秒。
      */
     private long imageTapAt, tableTapAt;
+    /** 代码预览的点击时间与发起页面（同图片 / 表格，用于 pageBusy 与出画后收圈）。 */
+    private long codeTapAt;
+    private WebView codePage;
     /**
      * 这一轮加载「开始构建页面」的时刻。重载（旋转、切换预览）时 {@code onPageFinished}
      * 只认晚于它的回调，而这个时间戳同时是 {@link #armLoadingWatchdog} 的起点。
@@ -770,14 +775,25 @@ final class ViewerController {
     // ==================== HTML / SVG 代码预览 ====================
 
     void showCode(String lang, String code) {
+        showCode(lang, code, 0L, null);
+    }
+
+    /**
+     * @param tappedAt 页面上点下「预览」的时间；{@code page} 同上：
+     *                 页面已经把被点代码块换成转圈时，出画后通知它恢复，
+     *                 与图片 / 表格同一个收尾动作。
+     */
+    void showCode(String lang, String code, long tappedAt, final WebView page) {
         LogUtil.i(TAG, "showCode: lang=%s len=%d", lang, code == null ? -1 : code.length());
         if (codeDialog != null && codeDialog.isShowing()) {
             codeDialog.dismiss();
         }
         if (code == null || code.isEmpty()) {
             AcToast.show(activity, Strings.get(R.string.viewercontroller_004));
+            releasePageBusy(page);
             return;
         }
+        codePage = page;
 
         codeRotation = 0;
         bgColor = ViewerBg.effective(activity, 0xFFFFFFFF);
@@ -803,6 +819,9 @@ final class ViewerController {
         configureWebView(codeWebView, bgColor);
         bindLoadingDismiss(codeWebView, codeLoading, new LoadClock() {
             public long at() { return codeLoadAt; }
+        }, new Runnable() {
+            // 第一帧出画再恢复页面：被点的代码块从「预览」的转圈变回原样
+            public void run() { releasePageBusy(codePage); }
         });
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
@@ -849,6 +868,8 @@ final class ViewerController {
                     codeText = null;
                     codeLang = null;
                     codeLoading = null;
+                    releasePageBusy(codePage);
+                    codePage = null;
                 }
             }
         });
@@ -865,12 +886,24 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing()) return;
-        codeDialog.show();
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            releasePageBusy(page);
+            return;
+        }
+        try {
+            codeDialog.show();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "codeDialog.show failed: " + t.getMessage());
+            releasePageBusy(page);
+            return;
+        }
         // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
         armLoadingWatchdog(codeLoading, codeWatchdog);
-        showOpening(codeLoading, R.string.viewercontroller_016,
-                themeBackdrop(0xFF000000), spinnerColor(0xFFFFFFFF));
+        codeTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
+        // 页面已经把代码块换成转圈时整段等待早有反馈，不重复闪转场；
+        // 其它入口仍照旧给一个「正在打开」提示
+        if (pageBusy(codeTapAt, codeLoading)) deferredPageBusy(codeLoading);
+        else pulseLoading(codeLoading);
         PressFeedback.postNextFrame(new Runnable() {
             public void run() {
                 loadAfterLayout(codeWebView, new Runnable() {
@@ -1097,19 +1130,33 @@ final class ViewerController {
         final boolean canPreview = FileKinds.isPreviewable(docName, docLang);
         // 后缀也是判据：.mjs / .jsx / .cjs 在高亮表里没有语言，只看 docLang 就没有运行入口
         final boolean canRun = FileKinds.isRunnable(docLang) || FileKinds.isScriptFile(docName);
-        if (canPreview || canRun) {
-            docPreviewBtn.setText(canRun ? Strings.get(R.string.viewercontroller_006) : Strings.get(R.string.viewercontroller_007));
+        // 一个文件同时是「能预览」和「能运行」时不共用一颗按钮：JS 的预览是看渲染
+        // 效果还是看源码没有意义（它只会运行），HTML 里若带脚本也只是当文档渲染。
+        // 这里按能力给它该有的那颗：JS 用「运行」，HTML / SVG / MD 用「预览」。
+        docOpenJsBtn = (Button) view.findViewById(R.id.viewer_open_js);
+        if (docOpenJsBtn != null && canRun) {
+            // 运行按钮：跳脚本运行器（带控制台与报错），与聊天页代码块的「运行」一致
+            docOpenJsBtn.setText(Strings.get(R.string.viewercontroller_006));
+            docOpenJsBtn.setVisibility(View.VISIBLE);
+            titleLp.addRule(RelativeLayout.LEFT_OF, docOpenJsBtn.getId());
+            docPreviewBtn.setVisibility(View.GONE);
+            docOpenJsBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        activity.startActivity(MainActivity.newJsRunnerIntent(
+                                activity, docCode, docLang));
+                    } catch (Throwable t) {
+                        LogUtil.w(TAG, "open js runner failed: %s", t.getMessage());
+                    }
+                }
+            });
+        } else if (canPreview) {
+            docPreviewBtn.setText(Strings.get(R.string.viewercontroller_007));
             docPreviewBtn.setVisibility(View.VISIBLE);
             // 预览按钮占的位置要一起让出来，否则标题会压在按钮下面
             titleLp.addRule(RelativeLayout.LEFT_OF, R.id.viewer_preview);
             docPreviewBtn.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (canRun) {
-                        // JS 没有「渲染」这回事，扔给已有的脚本运行器（带控制台与报错）
-                        activity.startActivity(MainActivity.newJsRunnerIntent(
-                                activity, docCode, docLang));
-                        return;
-                    }
                     docSourceMode = !docSourceMode;
                     docPreviewBtn.setText(docSourceMode ? Strings.get(R.string.viewercontroller_008) : Strings.get(R.string.viewercontroller_009));
                     loadDocument();
@@ -1164,6 +1211,8 @@ final class ViewerController {
                     docName = null;
                     docLang = null;
                     docLoading = null;
+                    docPreviewBtn = null;
+                    docOpenJsBtn = null;
                 }
             }
         });
