@@ -756,13 +756,38 @@ public class MessageHtmlRenderer {
      *
      * <p>只保留一份：流式是按时间单向推进的，跨请求、跨消息的前缀复用既没有
      * 命中率，又会把几份长正文的 HTML 长期占在内存里（每份可能是几百 KB）。
+     *
+     * <p>并发安全：{@code StreamRenderer} 有 2 线程渲染池，{@code flushAndWait}
+     * 上一帧还没回来时会再投一帧，与 {@code onProgress} 理论上能让两帧同时进入
+     * {@link #contentToHtmlIncremental}。原来用四个裸 static 字段（src/html/cut/sig）
+     * 会被两帧交叉改写，出现「src 是这一帧的、html/sig 是另一帧的」撕裂组合，
+     * 前缀误命中或直接吞掉正文。现在把四个字段打包成不可变的 {@link IncSnapshot}，
+     * 只通过一个 volatile 引用整体发布：入口读一次到局部变量，全程基于这份快照
+     * 计算，结束时一次性替换引用。读者要么看到完整旧快照、要么看到完整新快照，
+     * 不存在半更新状态，也不需要加锁。
      */
-    private static String incSrc = "";
-    private static String incHtml = "";
-    /** 上一帧的切点：切点必须稳定，否则前缀每帧都变、增量永远命中不了。 */
-    private static int incCut = -1;
-    /** 记录时的颜色签名：换肤后前缀里的公式位图是旧色，必须作废。 */
-    private static String incSig = "";
+    private static final class IncSnapshot {
+        final String src;
+        final String html;
+        /** 上一帧的切点：切点必须稳定，否则前缀每帧都变、增量永远命中不了。 */
+        final int cut;
+        /** 记录时的颜色签名：换肤后前缀里的公式位图是旧色，必须作废。 */
+        final String sig;
+
+        IncSnapshot(String src, String html, int cut, String sig) {
+            this.src = src;
+            this.html = html;
+            this.cut = cut;
+            this.sig = sig;
+        }
+    }
+
+    /** 空快照：没有可复用的前缀（流式开始与整段回退后的状态）。 */
+    private static final IncSnapshot EMPTY_INC_SNAPSHOT =
+            new IncSnapshot("", "", -1, "");
+
+    /** 最近一次完成渲染的前缀缓存快照，整体替换、不可变（并发说明见上）。 */
+    private static volatile IncSnapshot incSnapshot = EMPTY_INC_SNAPSHOT;
 
     /**
      * 流式帧的渲染入口：能增量就增量，不能就整段。
@@ -786,24 +811,26 @@ public class MessageHtmlRenderer {
      */
     static String contentToHtmlIncremental(String text, Context ctx) {
         if (text == null || text.isEmpty()) return "";
-        int cut = MarkdownChunker.splitPoint(text, incCut);
+        // 入口读一次 volatile 引用：本帧全程用这份不可变快照，并发替换不影响计算
+        IncSnapshot prev = incSnapshot;
+        int cut = MarkdownChunker.splitPoint(text, prev.cut);
         if (cut < 0) {
             // 没有安全切点（正文还短、或在长代码块/长段落里）：整段渲染。
             // 这里不记前缀：整段都算「尾段」，下一帧的切点可能落在它内部。
-            incSrc = "";
-            incHtml = "";
-            incCut = -1;
+            // 整体替换为空快照，避免只清一半留下错配状态。
+            incSnapshot = EMPTY_INC_SNAPSHOT;
             return contentToHtml(text, ctx, false);
         }
-        // 必须先走一次签名校验，incSig 与它比较才有意义
+        // 必须先走一次签名校验，快照里的 sig 与它比较才有意义
         ensureCacheSig(ctx);
         String sig = renderCacheSig;
         String prefix = text.substring(0, cut);
-        if (prefix.equals(incSrc) && incHtml.length() > 0 && sig.equals(incSig)) {
+        if (prefix.equals(prev.src) && prev.html.length() > 0 && sig.equals(prev.sig)) {
             // 前缀命中：只渲染尾段，前缀直接用上一帧的结果。
             // 这是流式的常态路径——切点稳定，一次渲染的前缀会被后面几十帧复用。
-            incCut = cut;
-            return incHtml + renderFragment(text.substring(cut), ctx);
+            String html = prev.html + renderFragment(text.substring(cut), ctx);
+            incSnapshot = new IncSnapshot(prev.src, prev.html, cut, prev.sig);
+            return html;
         }
         // 前缀是新的（第一帧、切点前移、换了一段回答）：渲染前缀并记下来。
         //
@@ -812,9 +839,9 @@ public class MessageHtmlRenderer {
         // 同类可合并、不在围栏代码 / 未闭合的结构化块里）——已用整篇一致性用例验证。
         // 注意不要「整段渲染一遍再切前缀」：那等于白渲染一次，增量就没意义了。
         String prefixHtml = renderFragment(prefix, ctx);
-        rememberPrefix(prefix, prefixHtml, sig);
-        incCut = cut;
-        return prefixHtml + renderFragment(text.substring(cut), ctx);
+        String html = prefixHtml + renderFragment(text.substring(cut), ctx);
+        incSnapshot = new IncSnapshot(prefix, prefixHtml, cut, sig);
+        return html;
     }
 
     /**
@@ -839,13 +866,7 @@ public class MessageHtmlRenderer {
      * 不同，发「上一帧尾段 + 这一帧尾段」就够了，不必整份重发。
      */
     static int incrementalPrefixLength() {
-        return incHtml.length();
-    }
-
-    private static void rememberPrefix(String src, String html, String sig) {
-        incSrc = src;
-        incHtml = html;
-        incSig = sig;
+        return incSnapshot.html.length();
     }
 
     public static String contentToHtml(String text, Context ctx, boolean cacheable) {
