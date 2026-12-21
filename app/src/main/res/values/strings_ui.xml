@@ -799,7 +799,7 @@
     <string name="modelconfigactivity_039">↑ 升序</string>
     <string name="modelconfigactivity_040">↓ 降序</string>
     <string name="modelconfigactivity_041">能力探测进行中，请先停止</string>
-    <string name="modelconfigactivity_042">当前列表里的模型都已探测过</string>
+    <string name="modelconfigactivity_042">当前列表里的模型都已测试过</string>
     <string name="modelconfigactivity_043">请先勾选模型</string>
     <string name="modelconfigactivity_044">能力探测进行中，请先停止</string>
     <string name="modelconfigactivity_045">请先勾选模型</string>
@@ -848,43 +848,43 @@
     
     
     
-    <string name="modelconfigactivity_093">探测能力（当前列表）</string>
-    <string name="modelconfigactivity_094">已停止（已探测 %1$d / %2$d）</string>
+    <string name="modelconfigactivity_093">测试能力（当前列表）</string>
+    <string name="modelconfigactivity_094">已停止（已测 %1$d / %2$d）</string>
     <string name="modelconfigactivity_095">连通性测试进行中，请先停止</string>
-    <string name="modelconfigactivity_096">没有可探测的模型</string>
-    <string name="modelconfigactivity_097">停止探测</string>
-    <string name="modelconfigactivity_098">探测中 0 / %1$d…</string>
+    <string name="modelconfigactivity_096">没有可测试的模型</string>
+    <string name="modelconfigactivity_097">停止测试</string>
+    <string name="modelconfigactivity_098">测试中 0 / %1$d…</string>
     <string name="modelconfigactivity_099">无提供商</string>
     <string name="modelconfigactivity_100">%1$s：提供商不存在</string>
-    <string name="modelconfigactivity_101">探测中…</string>
-    <string name="modelconfigactivity_102">六档全部被拒绝</string>
-    <string name="modelconfigactivity_103">探测中 %1$d / %2$d…</string>
-    <string name="modelconfigactivity_104">探测能力（当前列表）</string>
+    <string name="modelconfigactivity_101">测试中…</string>
+    <string name="modelconfigactivity_102">基础连通性未通过</string>
+    <string name="modelconfigactivity_103">测试中 %1$d / %2$d…</string>
+    <string name="modelconfigactivity_104">测试能力（当前列表）</string>
     <string name="modelconfigactivity_105">探测已停止</string>
     <string name="modelconfigactivity_106">探测完成</string>
     
     
     
-    <string name="modelconfigactivity_110">探测能力</string>
-    <string name="modelconfigactivity_111">将对 %1$d 个模型逐个探测思考档位与图片输入，每个模型最多发起 8 次请求，会消耗少量额度。图片输入会换两张不同数字的图各问一次，都答对才算支持。确定开始？</string>
+    <string name="modelconfigactivity_110">测试能力</string>
+    <string name="modelconfigactivity_111">将对 %1$d 个模型依次测试基础连通性、工具调用、视觉能力与关闭思考，每个模型最多发起 8 次请求，会消耗少量额度。视觉能力会换两张图各问一次。确定开始？</string>
     
     
     
     <string name="modelconfigactivity_115">开始</string>
     <string name="modelconfigactivity_116">取消</string>
     <string name="modelconfigactivity_117">无思考</string>
-    <string name="modelconfigactivity_118">✗ 探测失败</string>
+    <string name="modelconfigactivity_118">✗ 测试失败</string>
     <string name="modelconfigactivity_119">"思考 "</string>
-    <string name="modelconfigactivity_120">探测已停止。</string>
-    <string name="modelconfigactivity_121">探测完成。</string>
+    <string name="modelconfigactivity_120">测试已停止。</string>
+    <string name="modelconfigactivity_121">测试完成。</string>
     <string name="modelconfigactivity_122">"共 "</string>
     <string name="modelconfigactivity_123">" 个模型，失败 "</string>
     <string name="modelconfigactivity_124">" 个。"</string>
-    <string name="modelconfigactivity_125">\n\n列表里已按实测结果显示可用的思考档位与图片输入。</string>
+    <string name="modelconfigactivity_125">\n\n列表里已按测试结果显示基础连通、工具调用、视觉与关闭思考。</string>
     <string name="modelconfigactivity_126">\n\n失败明细：\n</string>
     <string name="modelconfigactivity_127">"…… 其余 "</string>
     <string name="modelconfigactivity_128">" 个请在列表中查看\n"</string>
-    <string name="modelconfigactivity_129">能力探测结果</string>
+    <string name="modelconfigactivity_129">能力测试结果</string>
     <string name="modelconfigactivity_130">关闭</string>
     <string name="modelconfigactivity_131">测试已停止。</string>
     <string name="modelconfigactivity_132">测试完成。</string>
@@ -1962,7 +1962,7 @@
     <string name="activity_model_config_015">全部测试</string>
     <string name="activity_model_config_016">多选</string>
     <string name="activity_model_config_017">探测能力（当前列表）</string>
-    <string name="activity_model_config_018">只探未探测</string>
+    <string name="activity_model_config_018">只测未测试</string>
     <string name="activity_model_config_019">按显示名、模型 ID 或提供商筛选</string>
     <string name="activity_model_config_020">↑ 升序</string>
     <string name="activity_model_config_021">没有符合条件的模型。</string>
@@ -2233,7 +2233,7 @@
     <string name="modelconfigactivity_148">默认</string>
     <string name="modelconfigactivity_149">视觉</string>
     <string name="modelconfigactivity_150">已停止：共 %1$d 个，失败 %2$d 个</string>
-    <string name="modelconfigactivity_151">探测完成：共 %1$d 个，失败 %2$d 个</string>
+    <string name="modelconfigactivity_151">测试完成：共 %1$d 个，失败 %2$d 个</string>
     <string name="settingsactivity_075">改动系统提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改系统提示词。</string>
     <string name="updateactivity_105">可填 %1$s，默认 %2$d。同时测速的数量越大越快，老设备建议不超过 8。关闭并行测速后不会用到这个值。</string>
     <string name="updateactivity_106">请输入 %1$s 范围内的整数</string>
@@ -2299,7 +2299,7 @@
     <string name="modelconfigactivity_161">图片输入：支持</string>
     <string name="modelconfigactivity_162">图片输入：不支持</string>
     <string name="modelconfigactivity_163">关闭</string>
-    <string name="modelconfigactivity_164">\n\n探测明细：\n</string>
+    <string name="modelconfigactivity_164">\n\n测试明细：\n</string>
     <string name="feedbackcomposeactivity_033">撤销没成功，检查网络后重试</string>
     <string name="feedbackcomposeactivity_034">撤销提交</string>
     <string name="feedbackcomposeactivity_035">正在撤销…</string>
@@ -2531,4 +2531,56 @@
     <string name="debugcapture_052">显示 %1$d / 共 %2$d 条</string>
     <string name="mainactivity_315">配置文件读取失败，当前显示的是默认配置。原配置文件还在，没有丢失；可以到设置页重新填写。</string>
     <string name="presetstore_003">提示词预设读取失败，当前列表为空。原有预设还在，没有丢失。</string>
+    <string name="capabilityprobe_027">基础连通性</string>
+    <string name="capabilityprobe_028">工具调用</string>
+    <string name="capabilityprobe_029">视觉能力</string>
+    <string name="capabilityprobe_030">关闭思考</string>
+    <string name="capabilityprobe_031">等待测试</string>
+    <string name="capabilityprobe_032">测试中…</string>
+    <string name="capabilityprobe_033">通过</string>
+    <string name="capabilityprobe_034">未通过</string>
+    <string name="capabilityprobe_035">未判定</string>
+    <string name="capabilityprobe_036">已跳过</string>
+    <string name="capabilityprobe_037">已停止</string>
+    <string name="capabilityprobe_038">第 1 张图：%1$s</string>
+    <string name="capabilityprobe_039">第 2 张图：%1$s</string>
+    <string name="capabilityprobe_040">回复正文为空</string>
+    <string name="capabilityprobe_041">回复里只有思考内容，没有正文</string>
+    <string name="capabilityprobe_042">模型没有调用工具，返回了文本</string>
+    <string name="capabilityprobe_043">关闭思考后仍输出思考内容</string>
+    <string name="capabilityprobe_044">开启思考时没有输出思考过程，无法判断是否关得掉</string>
+    <string name="capabilityprobe_045">关闭字段被端点拒绝：%1$s</string>
+    <string name="capabilityprobe_046">基础连通性未通过，未继续测试</string>
+    <string name="capabilityprobe_047">已停止，未继续测试</string>
+    <string name="capabilityprobe_048">开启思考的对照请求失败：%1$s</string>
+    <string name="capabilityprobe_049">已关闭思考，不再输出思考内容</string>
+    <string name="modeleditactivity_046">支持工具调用（函数调用）</string>
+    <string name="modeleditactivity_048">还未测试连通性</string>
+    <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
+    <string name="modeleditactivity_050">跳过并保存</string>
+    <string name="modeleditactivity_051">开始测试</string>
+    <string name="modeleditactivity_052">取消</string>
+    <string name="modelconfigactivity_165">模型 ID：%1$s</string>
+    <string name="modelconfigactivity_166">提供商：%1$s</string>
+    <string name="modelconfigactivity_167">视觉输入：%1$s</string>
+    <string name="modelconfigactivity_168">工具调用：%1$s</string>
+    <string name="modelconfigactivity_169">思考模式：%1$s</string>
+    <string name="modelconfigactivity_170">关闭思考：%1$s</string>
+    <string name="modelconfigactivity_171">最近测试：%1$s</string>
+    <string name="modelconfigactivity_172">未测试</string>
+    <string name="modelconfigactivity_173">已开启</string>
+    <string name="modelconfigactivity_174">未开启</string>
+    <string name="modelconfigactivity_175">关不掉</string>
+    <string name="modelconfigactivity_176">可关闭</string>
+    <string name="modelconfigactivity_177">当前默认模型</string>
+    <string name="modelconfigactivity_178"> · 工具</string>
+    <string name="modelconfigactivity_179"> · 思考</string>
+    <string name="modelconfigactivity_180">（关不掉）</string>
+    <string name="modelconfigactivity_181">基础连通</string>
+    <string name="modelconfigactivity_182">通过</string>
+    <string name="modelconfigactivity_183">未通过</string>
+    <string name="modelconfigactivity_184">未判定</string>
+    <string name="modelconfigactivity_185">已停止</string>
+    <string name="activity_model_edit_016">支持工具调用（函数调用）</string>
+    <string name="modeleditactivity_053">已保存（未测试连通性）</string>
 </resources>
