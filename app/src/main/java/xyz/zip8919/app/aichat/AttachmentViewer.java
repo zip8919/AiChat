@@ -676,6 +676,7 @@ final class AttachmentViewer {
     /** 读整段响应；超过上限直接中断，不把内存吃满。 */
     private static byte[] download(String urlStr, int max) throws Exception {
         URL url = new URL(urlStr == null ? "" : urlStr.trim());
+        final DebugNet.Track cap = DebugNet.track("GET", urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         try {
             conn.setRequestMethod("GET");
@@ -692,14 +693,17 @@ final class AttachmentViewer {
                     LogUtil.w(TAG, "tls apply failed: %s", e.getMessage());
                 }
             }
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
             int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             if (code != 200) throw new Exception("HTTP " + code);
             InputStream in = conn.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int total = 0;
             try {
                 byte[] buf = new byte[8192];
                 int n;
-                int total = 0;
                 while ((n = in.read(buf)) > 0) {
                     total += n;
                     if (total > max) throw new Exception("body too large");
@@ -708,8 +712,16 @@ final class AttachmentViewer {
             } finally {
                 try { in.close(); } catch (Exception ignored) { }
             }
+            if (rec != null) {
+                rec.progressBytes(total);
+                rec.finish();
+            }
             return out.toByteArray();
+        } catch (Exception e) {
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+            throw e;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             try { conn.disconnect(); } catch (Exception ignored) { }
         }
     }
