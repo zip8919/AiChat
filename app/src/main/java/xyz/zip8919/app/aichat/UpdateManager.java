@@ -519,21 +519,32 @@ public final class UpdateManager {
                 Release r = null;
                 String err = null;
                 HttpURLConnection c = null;
+                final DebugNet.Track cap = DebugNet.track("GET", API_LATEST);
                 try {
                     c = open(API_LATEST, false);
                     c.setRequestProperty("Accept", "application/vnd.github+json");
                     c.setConnectTimeout(8000);
                     c.setReadTimeout(15000);
+                    final String reqHdrs = DebugNet.snapshotHeaders(c);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
                     int code = c.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(c));
                     if (code != 200) {
                         err = apiError(c, code);
+                        if (rec != null) rec.finish();
                     } else {
                         String body = readAll(c.getInputStream(), 256 * 1024);
+                        if (rec != null) {
+                            rec.response(body);
+                            rec.finish();
+                        }
                         r = parseRelease(body);
                     }
                 } catch (Throwable t) {
+                    DebugNet.endTrack(cap, t.getClass().getSimpleName() + ": " + t.getMessage());
                     err = cancelled ? Strings.get(R.string.updatemanager_005) : Strings.get(R.string.updatemanager_006, brief(t));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     closeQuietly(c);
                 }
                 final Release fr = r;
@@ -602,6 +613,7 @@ public final class UpdateManager {
                 List<Release> list = null;
                 String err = null;
                 HttpURLConnection c = null;
+                final DebugNet.Track cap = DebugNet.track("GET", API_LIST);
                 try {
                     if (cancelled) {
                         err = Strings.get(R.string.updatemanager_004);
@@ -610,19 +622,29 @@ public final class UpdateManager {
                         c.setRequestProperty("Accept", "application/vnd.github+json");
                         c.setConnectTimeout(8000);
                         c.setReadTimeout(20000);
+                        final String reqHdrs = DebugNet.snapshotHeaders(c);
+                        final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
                         int code = c.getResponseCode();
+                        if (rec != null) rec.status(code, DebugNet.readResponseHeaders(c));
                         if (code != 200) {
                             err = apiError(c, code);
+                            if (rec != null) rec.finish();
                         } else {
                             String body = readAll(c.getInputStream(), 1024 * 1024);
+                            if (rec != null) {
+                                rec.response(body);
+                                rec.finish();
+                            }
                             list = parseReleases(body);
                             if (list.isEmpty()) err = "没有可用的历史版本";
                         }
                     }
                 } catch (Throwable t) {
+                    DebugNet.endTrack(cap, t.getClass().getSimpleName() + ": " + t.getMessage());
                     err = cancelled ? Strings.get(R.string.updatemanager_005)
                             : Strings.get(R.string.updatemanager_006, brief(t));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     closeQuietly(c);
                 }
                 final List<Release> fl = list;
@@ -661,6 +683,7 @@ public final class UpdateManager {
                 Release found = null;
                 String err = null;
                 HttpURLConnection c = null;
+                final DebugNet.Track cap = DebugNet.track("GET", API_LIST);
                 try {
                     if (cancelled) {
                         err = Strings.get(R.string.updatemanager_004);
@@ -669,11 +692,20 @@ public final class UpdateManager {
                         c.setRequestProperty("Accept", "application/vnd.github+json");
                         c.setConnectTimeout(8000);
                         c.setReadTimeout(20000);
+                        final String reqHdrs = DebugNet.snapshotHeaders(c);
+                        final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
                         int code = c.getResponseCode();
+                        if (rec != null) rec.status(code, DebugNet.readResponseHeaders(c));
                         if (code != 200) {
                             err = apiError(c, code);
+                            if (rec != null) rec.finish();
                         } else {
-                            List<Release> all = parseReleases(readAll(c.getInputStream(), 1024 * 1024));
+                            String body = readAll(c.getInputStream(), 1024 * 1024);
+                            if (rec != null) {
+                                rec.response(body);
+                                rec.finish();
+                            }
+                            List<Release> all = parseReleases(body);
                             for (Release r : all) {
                                 if (tag.equals(r.tag)) {
                                     found = r;
@@ -684,9 +716,11 @@ public final class UpdateManager {
                         }
                     }
                 } catch (Throwable th) {
+                    DebugNet.endTrack(cap, th.getClass().getSimpleName() + ": " + th.getMessage());
                     err = cancelled ? Strings.get(R.string.updatemanager_005)
                             : Strings.get(R.string.updatemanager_006, brief(th));
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     closeQuietly(c);
                 }
                 final Release fr = found;
@@ -929,18 +963,29 @@ public final class UpdateManager {
         boolean verify = testUrl != null && testUrl.length() > 0;
         String url = applyMirror(m, verify ? testUrl : assetUrl);
         HttpURLConnection c = null;
+        final DebugNet.Track cap = DebugNet.track("GET", url);
         try {
             c = open(url, true);
             c.setRequestMethod("GET");
             if (!verify) c.setRequestProperty("Range", "bytes=0-1023");
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);
+            final String reqHdrs = DebugNet.snapshotHeaders(c);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
             long t0 = System.nanoTime();
             int code = c.getResponseCode();
-            if (code != 200 && code != 206) return FAILED;
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(c));
+            if (code != 200 && code != 206) {
+                if (rec != null) rec.finish();
+                return FAILED;
+            }
             InputStream in = c.getInputStream();
             String body = readAll(in, 4096);
             try { in.close(); } catch (Throwable ignored) {}
+            if (rec != null) {
+                rec.response(body);
+                rec.finish();
+            }
             if (verify) {
                 if (!body.startsWith(SPEEDTEST_MAGIC)) return FAILED;
             } else if (body.length() == 0) {
@@ -949,8 +994,10 @@ public final class UpdateManager {
             long ms = (System.nanoTime() - t0) / 1000000L;
             return (int) Math.min(ms, 9999L);
         } catch (Throwable t) {
+            DebugNet.endTrack(cap, t.getClass().getSimpleName() + ": " + t.getMessage());
             return FAILED;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             closeQuietly(c);
         }
     }
@@ -977,6 +1024,7 @@ public final class UpdateManager {
                 HttpURLConnection c = null;
                 File done = null;
                 String err = null;
+                final DebugNet.Track cap = DebugNet.track("GET", url);
                 try {
                     if (!target.getParentFile().isDirectory()
                             && !target.getParentFile().mkdirs()) {
@@ -986,7 +1034,10 @@ public final class UpdateManager {
                     c = open(url, false);
                     c.setConnectTimeout(8000);
                     c.setReadTimeout(20000);
+                    final String reqHdrs = DebugNet.snapshotHeaders(c);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
                     int code = c.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(c));
                     if (code != 200 && code != 206) throw new Exception("HTTP " + code);
                     long total = c.getContentLength();
                     if (total <= 0) total = expectSize;
@@ -1005,6 +1056,7 @@ public final class UpdateManager {
                             // 节流：老设备主线程不能被每 8KB 一次 post 淹没
                             if (now - lastPost > 120 || written == total) {
                                 lastPost = now;
+                                if (rec != null) rec.progressBytes(written);
                                 postProgress(cb, written, total);
                             }
                         }
@@ -1022,10 +1074,16 @@ public final class UpdateManager {
                     if (!tmp.renameTo(target)) throw new Exception(Strings.get(R.string.updatemanager_016));
                     done = target;
                     postProgress(cb, written, total > 0 ? total : written);
+                    if (rec != null) {
+                        rec.progressBytes(written);
+                        rec.finish();
+                    }
                 } catch (Throwable t) {
+                    DebugNet.endTrack(cap, t.getClass().getSimpleName() + ": " + t.getMessage());
                     err = cancelled ? Strings.get(R.string.updatemanager_017) : brief(t);
                     if (tmp.exists()) tmp.delete();
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     closeQuietly(c);
                 }
                 final File fd = done;
