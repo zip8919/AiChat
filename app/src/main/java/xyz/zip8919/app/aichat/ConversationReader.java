@@ -689,18 +689,15 @@ final class ConversationReader {
             }, "aichat-reader-att").start();
             return;
         }
-        // 文本 / HTML / SVG：源码与渲染效果可切换，与聊天页看到的一致
+        // 文本 / HTML / SVG：源码与渲染效果可切换，与聊天页看到的一致。
+        // 卡片上的转圈交给查看器：出画 / 关闭 / 失败时由它通知页面恢复。
         try {
-            viewer().showDocument(f.name, FileKinds.languageOf(f.name), f.content);
+            viewer().showDocument(f.name, FileKinds.languageOf(f.name), f.content,
+                    true, tapAt(), web);
         } catch (Throwable t) {
             LogUtil.w(TAG, "open attachment doc failed: %s", t.getMessage());
+            releaseOpenBusy();
         }
-        // 文件查看器不带页面参数，出画后不会自己收圈：下一帧由这里收掉卡片上的转圈
-        ui.postDelayed(new Runnable() {
-            public void run() {
-                releaseOpenBusy();
-            }
-        }, 300);
     }
 
     /** 收起页面上被点元素的「打开中」转圈（与查看器同一个入口与同一份实现）。 */
