@@ -239,7 +239,7 @@
                 android:text="@string/activity_model_config_016" />
         </LinearLayout>
 
-        <!-- 能力探测：单独一行，避免与上面三个按钮挤在一起（小屏读不清） -->
+        <!-- 复核：单独一行，避免与上面三个按钮挤在一起（小屏读不清） -->
         <LinearLayout
             android:orientation="horizontal"
             android:paddingLeft="12dp"
@@ -248,18 +248,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
             <Button
-                android:id="@+id/mc_model_probe"
-                android:textSize="12sp"
-                android:minWidth="0dp"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="@string/activity_model_config_017" />
-            <Button
                 android:id="@+id/mc_model_probe_unprobed"
                 android:textSize="12sp"
                 android:minWidth="0dp"
-                android:layout_marginLeft="6dp"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content"
@@ -394,15 +385,6 @@
                     android:layout_weight="1"
                     android:layout_height="wrap_content"
                     android:text="@string/activity_model_config_025" />
-                <Button
-                    android:id="@+id/mc_model_sel_probe"
-                    android:textSize="12sp"
-                    android:minWidth="0dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:text="@string/activity_model_config_026" />
                 <Button
                     android:id="@+id/mc_model_sel_delete"
                     android:textSize="12sp"
