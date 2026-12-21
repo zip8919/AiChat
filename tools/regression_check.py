@@ -6,7 +6,34 @@ from collections import defaultdict
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/mm"
 RES = os.path.join(ROOT, "app/src/main/res")
 JAVA = os.path.join(ROOT, "app/src/main/java")
+PKG = os.path.join(JAVA, "xyz/zip8919/app/aichat")
 VALUES = os.path.join(RES, "values")
+
+# ---------- 0. 启动前置校验：参数必须是仓库根，且确实扫到文件 ----------
+def usage_exit(msg):
+    print(msg, file=sys.stderr)
+    print("用法: python3 tools/regression_check.py <仓库根>", file=sys.stderr)
+    print("  期望路径: <仓库根>/app/src/main/res", file=sys.stderr)
+    print("            <仓库根>/app/src/main/java/xyz/zip8919/app/aichat", file=sys.stderr)
+    sys.exit(2)
+
+if not os.path.isdir(RES) or not os.path.isdir(PKG):
+    usage_exit("路径不是仓库根: %s（缺少 res 或 java 包目录，未扫描任何文件）" % ROOT)
+
+pre_java = glob.glob(os.path.join(JAVA, "**", "*.java"), recursive=True)
+pre_strings = 0
+for f in glob.glob(os.path.join(VALUES, "*.xml")):
+    try:
+        tree = ET.parse(f)
+    except Exception:
+        # 解析失败的 XML 交给第 1 项报告，不在这里吞掉真实问题
+        continue
+    for el in tree.getroot():
+        if el.tag == "string" and "name" in el.attrib:
+            pre_strings += 1
+if not pre_java or pre_strings == 0:
+    usage_exit("未扫到目标文件: %s（java 文件 %d 个，string 资源 %d 条），参数应为仓库根"
+               % (ROOT, len(pre_java), pre_strings))
 
 issues = defaultdict(list)
 def report(cat, msg): issues[cat].append(msg)
