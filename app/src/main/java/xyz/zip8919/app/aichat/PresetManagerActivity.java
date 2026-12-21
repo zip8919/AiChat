@@ -88,6 +88,9 @@ public class PresetManagerActivity extends ThemedActivity {
     private void reload() {
         presets.clear();
         presets.addAll(PresetStore.load(this));
+        if (PresetStore.takeLoadFailed()) {
+            AcToast.showLong(this, Strings.get(R.string.presetstore_003));
+        }
         adapter.notifyDataSetChanged();
         boolean has = !presets.isEmpty();
         empty.setVisibility(has ? View.GONE : View.VISIBLE);
@@ -106,7 +109,8 @@ public class PresetManagerActivity extends ThemedActivity {
     private String currentPromptFromSettings() {
         String v = getSharedPreferences(PresetStore.PREFS_NAME, 0)
                 .getString("system_prompt_draft", "");
-        return v == null ? "" : v.trim();
+        // 原样返回草稿：trim 会悄悄改掉用户刚输入的首尾空白，与保存口径不一致
+        return v == null ? "" : v;
     }
 
     // ---- 预览 ----
@@ -182,7 +186,7 @@ public class PresetManagerActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.presetmanageractivity_006, PresetStore.MAX_PRESETS));
             return;
         }
-        editNew(presetPrompt == null ? "" : presetPrompt.trim());
+        editNew(presetPrompt == null ? "" : presetPrompt);
     }
 
     private void editNew(String initialPrompt) {
@@ -275,12 +279,13 @@ public class PresetManagerActivity extends ThemedActivity {
                         .setOnClickListener(new View.OnClickListener() {
                             public void onClick(View v) {
                                 String nm = nameEt.getText().toString().trim();
-                                String pr = promptEt.getText().toString().trim();
+                                String pr = promptEt.getText().toString();
                                 if (nm.length() == 0) {
                                     AcToast.show(PresetManagerActivity.this, Strings.get(R.string.presetmanageractivity_019));
                                     return;
                                 }
-                                if (pr.length() == 0) {
+                                // 只把纯空白判为未填，保存时保留原文的首尾空白
+                                if (pr.trim().length() == 0) {
                                     AcToast.show(PresetManagerActivity.this, Strings.get(R.string.presetmanageractivity_020));
                                     return;
                                 }
