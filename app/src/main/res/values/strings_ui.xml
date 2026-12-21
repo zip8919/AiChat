@@ -1085,7 +1085,7 @@
     <string name="settingsactivity_078">%1$s 余额</string>
     <string name="settingsactivity_079">%1$s · 深色</string>
     <!-- 默认系统提示词。设备信息一律走占位符（SystemInfo.fillPlaceholders），换设备不用改；不写 {date}/{time} 这类每次请求都变的时间占位符，避免打断服务商前缀缓存（会话时间由 ConvTime 在末尾追加）。 -->
-    <string name="system_prompt_default">你在一台 Android 设备上用对话窗口回答用户。运行环境：{brand} {model}，Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。回答默认用简体中文；用户换用别的语言，就跟着换。\n\n回答要求：\n1. 先给结论，再给依据。能一两句说清就不展开，内容确实复杂才分点。\n2. 拿不准就说明哪一部分不确定，不编造事实、数据、引文或链接。\n3. 不复述用户的问题，不写开场白和收尾总结。\n\n排版要求：\n1. 屏幕窄，正文尽量短，段落之间留空行；小标题用 ###，只有并列的内容才分条。\n2. 表格不超过三列，列名尽量短；列表不嵌套超过两层。\n3. 公式用 LaTeX：行内用 $ 包住，独立成行用 $$ 包住。\n4. 代码放进带语言名的代码块，只给能直接运行的关键部分。\n\n工具使用：\n1. 需要最新信息、实时数据，或自己没把握的事实时，先调用工具再回答；能直接回答的不调用。\n2. 用了工具结果，就在末尾简短说明信息来源；来源之间说法冲突时讲清分歧，不强行合并。\n3. 只陈述工具真实返回的内容，不声称执行了没有发生的操作。</string>
+    <string name="system_prompt_default">你在 Android 设备的对话窗口里回答用户。环境：{brand} {model}，Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。\n\n默认用简体中文回答；用户换用其他语言时跟着换。回答直接、简洁：先给结论，再按需补充依据；不确定就直说，不编造事实、数据或链接；不写开场白和收尾总结。\n\n屏幕较窄，尽量用短段落，只有并列内容才分条，不堆叠标题和列表。公式用 LaTeX（行内 $…$，独立成行 $$…$$），代码用带语言名的代码块。\n\n只在用户明确要求联网搜索、需要最新或实时信息，或问题必须依赖外部资料时才调用工具；常识、计算、推理、写作、代码和闲聊直接回答，不要搜索。用了工具就在回答里注明来源，只陈述实际返回的内容；没执行过的操作不要声称做过。</string>
     <string name="promptmode_001">升级前的提示词</string>
     <string name="promptmode_002">改用自定义</string>
     <string name="promptmode_003">恢复默认</string>
@@ -1095,7 +1095,7 @@
     <string name="promptmode_008">已恢复内置默认，保存后生效</string>
     <string name="promptmode_009">自定义</string>
     <string name="promptmode_010">内置默认，随应用版本更新</string>
-    <string name="settingsactivity_001">你是一个标题生成助手。根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、不要解释、不要换行。</string>
+    <string name="settingsactivity_001">根据用户消息生成 3-15 字标题，只输出标题本身，不要引号、解释或换行。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>
     <string name="settingsactivity_010">将清空全部 %1$s 字，清空后无法撤销。点「保存」后才会生效。</string>
@@ -2202,7 +2202,7 @@
     <string name="activity_settings_tag_008">改小可以省钱省内存，改大容易撞端点限制。附件正文上限填 0 表示不截断。</string>
     <string name="activity_settings_tag_009">仅对「请求过于频繁」(HTTP 429) 生效；服务端返回 Retry-After 时以它为准。</string>
     <string name="conversation_load_parsing">正在解析 %1$d 条消息</string>
-    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核版本为 {webview}。输出一个 ```js 代码块。</string>
+    <string name="js_env_prompt_default">我在 Android {android}（API {api}）的 WebView 中运行 JavaScript，内核 {webview}。只输出一个 ```js 代码块，代码可直接运行，不用 ES6 语法，不写解释。</string>
     <string name="renderer_001">复制</string>
     <string name="renderer_002">已复制</string>
     <string name="renderer_003">保存</string>
@@ -2488,7 +2488,7 @@
     <string name="debugcapture_009">响应头</string>
     <string name="debugcapture_010">错误</string>
     <string name="debugcapture_011">响应体</string>
-    <string name="debugcapture_012">内容过长，只显示开头。全文共 %1$d 字符。</string>
+    <string name="debugcapture_012">内容过长，只显示开头。共 %1$d 字符。</string>
     <string name="debugcapture_013">还没有记录，打开调试模式后才会记下来。</string>
     <string name="debugcapture_014">导出文件</string>
     <string name="debugcapture_015">清空记录</string>
@@ -2511,9 +2511,24 @@
     <string name="debugcapture_032">调试模式已关闭</string>
     <string name="debugcapture_033">进行中</string>
     <string name="debugcapture_034">请求还在进行中，完成后再导出</string>
-    <string name="debugcapture_035">请求还没结束，状态和响应稍后更新。</string>
+    <string name="debugcapture_035">请求还没结束，下面显示的是当前已收到的内容，完成后自动更新。</string>
     <string name="debugcapture_036">请求已中断</string>
     <string name="debugcapture_037">已收到 %1$d 字</string>
+    <string name="debugcapture_038">连接中</string>
+    <string name="debugcapture_039">等待响应</string>
+    <string name="debugcapture_040">接收中</string>
+    <string name="debugcapture_041">阶段</string>
+    <string name="debugcapture_042">首包耗时</string>
+    <string name="debugcapture_043">已收到 %1$s</string>
+    <string name="debugcapture_044">按地址、方法或状态筛选</string>
+    <string name="debugcapture_045">全部</string>
+    <string name="debugcapture_046">2xx 成功</string>
+    <string name="debugcapture_047">3xx 重定向</string>
+    <string name="debugcapture_048">4xx 请求错误</string>
+    <string name="debugcapture_049">5xx 服务端错误</string>
+    <string name="debugcapture_050">失败或中断</string>
+    <string name="debugcapture_051">没有符合筛选条件的记录</string>
+    <string name="debugcapture_052">显示 %1$d / 共 %2$d 条</string>
     <string name="mainactivity_315">配置文件读取失败，当前显示的是默认配置。原配置文件还在，没有丢失；可以到设置页重新填写。</string>
     <string name="presetstore_003">提示词预设读取失败，当前列表为空。原有预设还在，没有丢失。</string>
 </resources>
