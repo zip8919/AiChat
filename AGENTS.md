@@ -19,7 +19,7 @@ AiChat 是运行在 Android 词典笔上的 AI 对话客户端：传统原生 An
 | minSdk / targetSdk / compileSdk | 18 / 18 / 34 |
 | 源码语言 | Java 8；无 Kotlin、无 AndroidX、无第三方 UI 库 |
 | 构建 | AGP 8.2.2 + Gradle 8.2 + JDK 17 |
-| 规模 | 175 个 Java 文件 / 约 7.3 万行；35 个 Activity；54 个布局 |
+| 规模 | 176 个 Java 文件 / 约 7.4 万行；35 个 Activity；54 个布局 |
 
 `targetSdk 18` 是刻意选择：保留安装时授权，不引入运行时权限流程。改这个值会同时牵动权限、APK 安装器、文件 URI 三条链路。
 
@@ -32,7 +32,7 @@ AiChat/
 │   ├── keystore/mc.jks               # 发布签名库（debug 包同样使用）
 │   └── src/main/
 │       ├── AndroidManifest.xml       # 35 个 Activity + 2 个 Provider
-│       ├── java/xyz/zip8919/app/aichat/   # 175 个类，单包平铺
+│       ├── java/xyz/zip8919/app/aichat/   # 176 个类，单包平铺
 │       └── res/                      # 54 个布局 + 图标 + 资源
 │           ├── layout/               # 34 activity_* / 15 item_* / 2 dialog_* / 2 spinner_* / 1 view_*
 │           ├── values/               # colors / ids / strings / strings_ui / styles
@@ -222,6 +222,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | `PickPager` | 反馈附件选择页的左右翻页容器：`HorizontalScrollView` 子类，一页一个分类，关闭 fling 后按拖动方向 + 滚动位置取整吸附 | 只管滚动与页码回调，不认识分类内容；`swipeEnabled=false` 时完全不碰触摸事件 |
 | `AttachmentViewer` | 反馈附件预览：图片 → data URI、文本 → `ViewerController#showDocument`（HTML / SVG 可切渲染预览，`.js` 直接进运行器）、`.actheme` → 解析后进主题预览 | 不落盘（主题临时文件看完即删），不猜服务端能解什么 |
 | `TlsCompat` | 老设备 TLS 兼容 | 不改变证书校验策略（风险见 §13） |
+| `CompatKit` | 老设备兼容封装：`WebView.evaluateJavascript` 可用性判断与脚本下发（API 18 走 `javascript:` URL） | 不判断业务状态；调用方负责线程与就绪判断 |
 
 ## 7. 配置约定
 
@@ -450,7 +451,7 @@ KEYSTORE_PASSWORD=<口令> KEY_ALIAS=mc ./tools/build_debug.sh
 - **`versionCode` / `versionName` / `minSdk` / `targetSdk` 显式传给 `aapt2`**。Gradle 会自动注入，手工 link 不会；缺 `versionCode` 的包系统直接拒装。
 - **`resources.arsc` 以 Stored 存入并 4 字节对齐**，其余条目正常 deflate。`targetSdk>=30` 时系统强制要求前者；全量不压缩会让包大一倍多。
 
-`tools/regression_check.py <仓库根>` 做界面文案回归：资源可解析、重名、引用缺失、占位符与实参匹配、转义、字面百分号、菜单是否按文案判断、`Strings` 初始化顺序。参数必须是**仓库根**（脚本内部拼 `app/src/main/res`）；传 `app/src/main` 会扫到 0 个文件、输出「问题总数: 0」并正常退出。
+`tools/regression_check.py <仓库根>` 做界面文案回归：资源可解析、重名、引用缺失、占位符与实参匹配、转义、字面百分号、菜单是否按文案判断、`Strings` 初始化顺序。参数必须是**仓库根**（脚本内部拼 `app/src/main/res`）；传错目录（如 `app/src/main`）时脚本会报路径错误并以非 0 退出，不再输出「问题总数: 0」。CI 在打 tag 构建前也会跑这一步（`.github/workflows/release.yml`）。
 
 ### 11.7 发布
 
@@ -682,7 +683,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 **修一个规则要改齐所有路径。** 「空白算不算已设置」「没存过取默认还是空」这类规则一旦改动，先 grep 所有同类判断（`trim().length()`、`getString(key, default)`、`contains(key)`、`TextUtils.isEmpty`），把写入、读取、展示、迁移四条链路一次改齐，并在提交说明里列出覆盖位置。只改提示语不改逻辑、只改运行期不改迁移分支，都算未修复。
 
-**不按名字、地址、版本号枚举硬编码能力。** 模型能力（图片输入、思考字段、关闭方式）只能来自用户配置或 `CapabilityProbe` 探测；确需按模型家族归类的，只在 `ReasoningProfiles` / `ThinkingOff` / `ConfigManager.isVisionDefaultName` 这样的单一表里改，调用方不得再写一份 `if (name.contains("..."))`。中转地址是否支持某能力，判断收在 `Endpoint` / `ChatTransport` 内部，不在每个请求点重写。`Build.VERSION.SDK_INT` 分支只允许出现在兼容封装里，业务代码不再新增（现存 21 处按 §12 收敛）。
+**不按名字、地址、版本号枚举硬编码能力。** 模型能力（图片输入、思考字段、关闭方式）只能来自用户配置或 `CapabilityProbe` 探测；确需按模型家族归类的，只在 `ReasoningProfiles` / `ThinkingOff` / `ConfigManager.isVisionDefaultName` 这样的单一表里改，调用方不得再写一份 `if (name.contains("..."))`。中转地址是否支持某能力，判断收在 `Endpoint` / `ChatTransport` 内部，不在每个请求点重写。`Build.VERSION.SDK_INT` 分支只允许出现在兼容封装里，业务代码不再新增（WebView 相关已收进 `CompatKit`，其余按 §12 收敛）。
 
 **校验要断言行为，不许断言日志。** 离线校验与回归脚本不能用「日志/输出字符串 `contains` 某段文字」当唯一断言，要断言对象字段、返回值或结构化结果；日志只作辅证。脚本扫到 0 个目标文件（0 个类、0 个资源、0 个 Java 文件）必须以非 0 退出并打印用法，不能输出「问题总数: 0」。任何脚本打印「0 问题」前先确认确实扫到了文件。
 
@@ -696,7 +697,7 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 
 | 红线 | 说明 |
 |---|---|
-| framework API | 只能用 API 18 及以下存在的 API。更高版本 API 必须 `Build.VERSION.SDK_INT` 判断（现有 21 处），不要用 `@RequiresApi` |
+| framework API | 只能用 API 18 及以下存在的 API。更高版本 API 必须 `Build.VERSION.SDK_INT` 判断（现有 22 处，WebView 相关见 `CompatKit`），不要用 `@RequiresApi` |
 | 第三方库 | 不引入 AndroidX、Kotlin、Compose、Retrofit/OkHttp、Glide、Gson；新库普遍要求 API 21+ |
 | 布局 | 不用 `ConstraintLayout`、`RecyclerView`、`SwipeRefreshLayout`、`ViewPager`（都在 support/AndroidX 里）；用 `LinearLayout` / `RelativeLayout` / `FrameLayout` + `ListView` 复用。需要翻页见 `PickPager`（`HorizontalScrollView` 自己吸附） |
 | 矢量图 | 不用 `VectorDrawable`（minSdk 18 无支持库）。图标用多密度 PNG，或代码自绘（`FileIcons`） |
