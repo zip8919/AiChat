@@ -1,7 +1,5 @@
 package xyz.zip8919.app.aichat;
 
-import java.util.Locale;
-
 import org.json.JSONObject;
 
 /**
@@ -163,16 +161,9 @@ final class ThinkingOff {
         return prof.levels.get(0);
     }
 
-    /** 该模型是否支持 {@code reasoning_effort=none}。 */
+    /** 该模型是否支持 {@code reasoning_effort=none}（能力定义在家族表里）。 */
     static boolean supportsNone(String model) {
-        String m = model == null ? "" : model.trim().toLowerCase(Locale.US);
-        if (m.length() == 0) return false;
-        // 只有 gpt-5.1 及以后的 OpenAI 模型把 none 写进文档
-        if (m.startsWith("gpt-5")) {
-            return m.indexOf("5.1") >= 0 || m.indexOf("5.2") >= 0
-                    || m.indexOf("5.3") >= 0 || m.indexOf("5.4") >= 0;
-        }
-        return false;
+        return ReasoningProfiles.of(model).supportsNone;
     }
 
     /** 提供商声明的字段名；空值回退 thinking。 */
