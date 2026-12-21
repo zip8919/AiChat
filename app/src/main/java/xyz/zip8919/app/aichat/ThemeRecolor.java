@@ -897,8 +897,19 @@ final class ThemeRecolor {
             bs.sysTinted = true;
             bs.tintSig = sig;
         } catch (Throwable t) {
-            // 某类 ROM 的 drawable 结构不同，单点失败不能影响整页刷色
-            LogUtil.w("ThemeRecolor", "applySystemTint failed: " + t.getMessage());
+            // 某类 ROM 的 drawable 结构不同，单点失败不能影响整页刷色。
+            // 半途失败时已换上的 drawable 要整套还原，否则界面会停在
+            // 「轨道染了、滑块没染」这类半染色状态；restoreSysTint 内部
+            // 自己吞掉还原异常并清掉 sysTinted/tintSig，这里再兜一层，
+            // 保证异常路径不会二次抛出。
+            try {
+                restoreSysTint(v, bs);
+            } catch (Throwable ignored) {
+                // restoreSysTint 已自带 try/catch，这里只防极端 ROM 再次抛
+            }
+            bs.sysTinted = false;
+            bs.tintSig = null;
+            LogUtil.w("ThemeRecolor", "applySystemTint failed, restored: " + t.getMessage());
         }
     }
 
