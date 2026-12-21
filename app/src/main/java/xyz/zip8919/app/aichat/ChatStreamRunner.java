@@ -301,7 +301,16 @@ final class ChatStreamRunner {
                     job.webSearchEnabled, job.httpToolEnabled);
             // 继续生成不带 tools：官方 /beta 前缀续写要求最后一条就是 assistant，
             // 挂上 tool_calls 会让端点改写这一轮；降级路径的续写指令也不该被工具调用打断。
-            boolean toolsEnabled = !job.isContinue();
+            // 模型测试里确认「不支持工具调用」时不再下发 tools，避免每轮请求都被
+            // 端点拒收或浪费一次提示词；未测试/老配置默认支持（supportsTools=true）
+            ModelInfo toolModel = null;
+            try {
+                toolModel = ConfigManager.getInstance().findModel(job.providerName, job.modelName);
+            } catch (Throwable ignored) {
+                // 配置读取失败按默认支持处理，不能因此丢掉工具能力
+            }
+            boolean toolsEnabled = !job.isContinue()
+                    && (toolModel == null || toolModel.supportsTools);
             boolean fallbackTried = false;
             boolean includeUsage = job.includeUsage;
             boolean usageDowngraded = false;
@@ -1160,6 +1169,7 @@ final class ChatStreamRunner {
         d.kv("thinkingType", job.provider == null ? "-" : job.provider.thinkingType
                 + "/" + job.provider.thinkingParamName);
         d.kv("capability", m == null ? "-" : ("vision=" + m.supportsVision
+                + " tools=" + m.supportsTools
                 + " thinking=" + m.supportsThinking
                 + " levels=" + (m.thinkingLevels == null || m.thinkingLevels.length() == 0
                         ? "未探测" : m.thinkingLevels)
