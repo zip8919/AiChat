@@ -632,6 +632,7 @@ final class TencentCloudApi {
         }
         String reg = region == null ? "" : region.trim();
         out.url = "https://" + host + "/";
+        final DebugNet.Track cap = DebugNet.track("POST", out.url);
         HttpURLConnection conn = null;
         try {
             String payload = params.toString();
@@ -680,14 +681,22 @@ final class TencentCloudApi {
             if (conn instanceof HttpsURLConnection) {
                 TlsCompat.apply((HttpsURLConnection) conn);
             }
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, payload);
             byte[] bytes = payload.getBytes("UTF-8");
             conn.getOutputStream().write(bytes);
             conn.getOutputStream().close();
 
             int code = conn.getResponseCode();
+            if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
             out.code = code;
             InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
             String body = readAll(in);
+            if (rec != null) {
+                rec.response(body);
+                rec.finish();
+            }
             out.body = body;
             LogUtil.i(TAG, "%s HTTP %d body=%s", action, code, LogUtil.preview(body, 400));
             if (body == null || body.length() == 0) {
@@ -733,12 +742,15 @@ final class TencentCloudApi {
         } catch (java.net.SocketTimeoutException e) {
             LogUtil.w(TAG, "%s timeout: %s", action, e);
             out.error = "连接腾讯云超时，请检查网络后重试";
+            DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
             return out;
         } catch (Exception e) {
             LogUtil.e(TAG, "%s exception: %s", action, e.getMessage(), e);
             out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
+            DebugNet.endTrack(cap, out.error);
             return out;
         } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
             if (conn != null) conn.disconnect();
         }
     }
