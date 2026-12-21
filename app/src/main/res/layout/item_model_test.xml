@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模型连通性测试的单行：标题 + 状态，下方是 AI 的实时回复与判定说明 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="2dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/mt_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:text="" />
+
+        <TextView
+            android:id="@+id/mt_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:text="" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/mt_reply"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="2dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary"
+        android:textIsSelectable="true"
+        android:visibility="gone"
+        android:text="" />
+
+    <TextView
+        android:id="@+id/mt_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="1dp"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary"
+        android:visibility="gone"
+        android:text="" />
+</LinearLayout>
