@@ -125,8 +125,22 @@ final class VisionJudge {
      * {@code 93%} 里面，否则模型答个长度、百分比都会被当成读对了。
      */
     static Round judge(String body, String answer, String answerCn) {
-        Round out = new Round();
         String text = replyText(body);
+        if (text == null) {
+            Round out = new Round();
+            out.reason = REASON_NO_BODY;
+            return out;
+        }
+        return judgeText(text, answer, answerCn);
+    }
+
+    /**
+     * 直接对已提取的回复正文判定（流式探测边收边判时用，不必先拼回响应 JSON）。
+     *
+     * @param text 回复正文；null 表示响应里读不到正文
+     */
+    static Round judgeText(String text, String answer, String answerCn) {
+        Round out = new Round();
         if (text == null) {
             out.reason = REASON_NO_BODY;
             return out;
