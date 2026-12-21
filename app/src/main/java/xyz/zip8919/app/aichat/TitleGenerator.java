@@ -42,12 +42,50 @@ final class TitleGenerator {
         LogUtil.i(TAG, "fallback title set: '%s'", ft);
     }
 
-    /** 用设置里的标题模型生成标题；失败或返回空时保留兜底标题。 */
-    static void generate(final Activity activity, final ConfigManager cfg,
+    /**
+     * {@link #generate} 的启动结果。
+     *
+     * <p>模型配置缺失时不再静默 return：调用方拿到 {@code started=false} 与原因，
+     * 可以记日志、提示或让用户重试；走了回退模型时 {@code fallback=true}，
+     * 便于排查标题为什么不是指定模型生成的。
+     */
+    static final class Result {
+        final boolean started;
+        final boolean fallback;
+        final String detail;
+
+        Result(boolean started, boolean fallback, String detail) {
+            this.started = started;
+            this.fallback = fallback;
+            this.detail = detail;
+        }
+
+        static Result failed(String detail) {
+            return new Result(false, false, detail);
+        }
+    }
+
+    /** 查一条配置里存在且提供商也有效的模型；任一环节缺失返回 null。 */
+    private static ModelInfo usableModel(ConfigManager cfg, String keyOrName) {
+        if (keyOrName == null || keyOrName.length() == 0) return null;
+        ModelInfo m = cfg.getModel(keyOrName);
+        if (m == null) return null;
+        return cfg.getProvider(m.provider) == null ? null : m;
+    }
+
+    /**
+     * 用设置里的标题模型生成标题；失败或返回空时保留兜底标题。
+     *
+     * <p>配置的标题模型找不到时依次回退到当前会话模型、默认模型、配置里第一个
+     * 可用模型，仍找不到才返回失败结果给调用方，不再静默 return。
+     */
+    static Result generate(final Activity activity, final ConfigManager cfg,
             final ConversationManager cm, final String firstMessage) {
         LogUtil.d(TAG, "generate called for message: %s", LogUtil.preview(firstMessage, 100));
         // 记录发起时的会话 id：回调回来若已切会话就丢弃
-        final String convId = cm.getCurrentConversation().id;
+        Conversation startConv = cm.getCurrentConversation();
+        final String convId = startConv.id;
+        final String convModel = startConv.model;
         // 提示词在主线程读：里面的 {ua} 占位符首次取值会初始化 WebView 内核，
         // 而 WebView 的核心方法只认主线程，放到下面的请求线程上做有概率直接崩。
         final String titlePrompt = SettingsActivity.getTitlePrompt(activity);
@@ -56,23 +94,61 @@ final class TitleGenerator {
         final android.content.Context app = activity.getApplicationContext();
         final android.os.Handler main =
                 new android.os.Handler(android.os.Looper.getMainLooper());
+
+        final String titleModel = SettingsActivity.getTitleModel(app);
+        LogUtil.d(TAG, "generate: configured titleModel=%s, conversation model=%s",
+                titleModel, convModel);
+        ModelInfo picked = usableModel(cfg, titleModel);
+        boolean fallback = false;
+        if (picked == null) {
+            picked = usableModel(cfg, convModel);
+            if (picked != null) {
+                fallback = true;
+                LogUtil.w(TAG, "title model '%s' unavailable, fallback to conversation model '%s'",
+                        titleModel, picked.name);
+            }
+        }
+        if (picked == null) {
+            ModelInfo defModel = cfg.getDefaultModelInfo();
+            if (defModel != null && cfg.getProvider(defModel.provider) != null) {
+                picked = defModel;
+                fallback = true;
+                LogUtil.w(TAG, "title model '%s' unavailable, fallback to default model '%s'",
+                        titleModel, picked.name);
+            }
+        }
+        if (picked == null) {
+            List<ModelInfo> all = cfg.getModels();
+            if (all != null) {
+                for (int i = 0; i < all.size(); i++) {
+                    ModelInfo m = all.get(i);
+                    if (m != null && cfg.getProvider(m.provider) != null) {
+                        picked = m;
+                        fallback = true;
+                        LogUtil.w(TAG, "title model '%s' unavailable, fallback to first model '%s'",
+                                titleModel, picked.name);
+                        break;
+                    }
+                }
+            }
+        }
+        if (picked == null) {
+            LogUtil.w(TAG, "generate aborted: no usable title model (configured='%s', conversation='%s')",
+                    titleModel, convModel);
+            return Result.failed("no-usable-model");
+        }
+        final ModelInfo tmi = picked;
+        final ProviderInfo provider = cfg.getProvider(tmi.provider);
+        if (provider == null) {
+            LogUtil.w(TAG, "generate aborted: provider '%s' not found", tmi.provider);
+            return Result.failed("no-provider:" + tmi.provider);
+        }
+        LogUtil.d(TAG, "generate: using %s @ %s%s", tmi.name, provider.name,
+                fallback ? " (fallback)" : "");
+
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    String titleModel = SettingsActivity.getTitleModel(app);
-                    LogUtil.d(TAG, "generate: titleModel=%s", titleModel);
-                    ModelInfo tmi = cfg.getModel(titleModel);
-                    if (tmi == null) {
-                        LogUtil.w(TAG, "generate aborted: model '%s' not found", titleModel);
-                        return;
-                    }
-                    ProviderInfo provider = cfg.getProvider(tmi.provider);
-                    if (provider == null) {
-                        LogUtil.w(TAG, "generate aborted: provider '%s' not found", tmi.provider);
-                        return;
-                    }
-                    LogUtil.d(TAG, "generate: using %s @ %s", tmi.name, provider.name);
-
                     List<Message> msgs = new ArrayList<Message>();
                     // 标题提示词留空保存时，请求里不放空的 system 消息
                     if (titlePrompt != null && titlePrompt.length() > 0) {
@@ -83,7 +159,7 @@ final class TitleGenerator {
 
                     long t0 = System.currentTimeMillis();
                     ApiClient.CallResult result = ApiClient.callWithError(provider,
-                            titleModel, msgs, "", "off");
+                            tmi.name, msgs, "", "off");
                     LogUtil.d(TAG, "generate: api returned in %d ms, response=%s, error=%s",
                             System.currentTimeMillis() - t0,
                             LogUtil.preview(result == null ? null : result.response, 400),
@@ -149,5 +225,6 @@ final class TitleGenerator {
                 }
             }
         }) {{ setName("aichat-title-" + System.currentTimeMillis()); }}.start();
+        return new Result(true, fallback, fallback ? "fallback:" + tmi.name : "ok");
     }
 }
