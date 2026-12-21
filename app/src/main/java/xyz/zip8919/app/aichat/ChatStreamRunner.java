@@ -1222,17 +1222,60 @@ final class ChatStreamRunner {
      */
     /**
      * 400/422 的响应体是否明显与请求参数无关：资源池没有匹配绑定、模型不存在、
-     * 余额/额度不足。这类错误换 tools / thinking / stream_options 都过不了，
-     * 降级重试只会白白多发请求。
+     * 密钥/账号无效、余额/额度不足。这类错误换 tools / thinking / stream_options
+     * 都过不了，降级重试只会白白多发请求。
+     *
+     * <p>先看结构化字段 {@code error.code} / {@code error.type}，命中即判定无关；
+     * 只有解析不到，或字段值不在已知集合里时，才退回原来的文案子串白名单
+     * （保持旧端点与纯文本错误体的判定语义不变）。顺序不能反：上游改文案时
+     * 结构化字段仍稳定，而子串匹配会被文案变化带偏。
      */
     private static boolean isUnrelatedToParams(String errBody) {
         if (errBody == null || errBody.length() == 0) return false;
+        if (isUnrelatedStructuredError(errBody)) return true;
         String s = errBody.toLowerCase(Locale.US);
         return s.contains("resourcepool") || s.contains("resource_pool")
                 || s.contains("no matching binding") || s.contains("no_matching_binding")
                 || s.contains("model_not_found") || s.contains("model not found")
                 || s.contains("insufficient_balance") || s.contains("insufficient balance")
                 || s.contains("insufficient_quota") || s.contains("insufficient quota");
+    }
+
+    /** 解析 JSON 错误体的 {@code error.code} / {@code error.type}；非 JSON 返回 false。 */
+    private static boolean isUnrelatedStructuredError(String errBody) {
+        String t = errBody.trim();
+        if (t.length() == 0 || t.charAt(0) != '{') return false;
+        try {
+            JSONObject json = new JSONObject(t);
+            JSONObject err = json.optJSONObject("error");
+            if (err == null) return false;
+            String code = errorField(err, "code");
+            String type = errorField(err, "type");
+            return isUnrelatedErrorField(code) || isUnrelatedErrorField(type);
+        } catch (Exception e) {
+            // 非 JSON 错误体（网关纯文本 / HTML 等）：按约定交给文案子串兜底
+            return false;
+        }
+    }
+
+    /** 读错误对象的字段文本；显式 null 按空串处理（optString 对 null 会返回 "null"）。 */
+    private static String errorField(JSONObject o, String name) {
+        if (o == null || !o.has(name) || o.isNull(name)) return "";
+        return o.optString(name, "").trim().toLowerCase(Locale.US);
+    }
+
+    /** 结构化错误码/类型中确定为「与参数无关」的取值。 */
+    private static boolean isUnrelatedErrorField(String v) {
+        if (v == null || v.length() == 0) return false;
+        return "model_not_found".equals(v)
+                || "invalid_api_key".equals(v)
+                || "authentication_error".equals(v)
+                || "insufficient_quota".equals(v)
+                || "insufficient_balance".equals(v)
+                || "account_deactivated".equals(v)
+                || "resource_pool".equals(v)
+                || "resourcepool".equals(v)
+                || "no_matching_binding".equals(v);
     }
 
     private static String capText(SseRound.Result rr) {
