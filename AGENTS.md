@@ -19,7 +19,7 @@ AiChat 是运行在 Android 词典笔上的 AI 对话客户端：传统原生 An
 | minSdk / targetSdk / compileSdk | 18 / 18 / 34 |
 | 源码语言 | Java 8；无 Kotlin、无 AndroidX、无第三方 UI 库 |
 | 构建 | AGP 8.2.2 + Gradle 8.2 + JDK 17 |
-| 规模 | 160 个 Java 文件 / 约 6.7 万行；32 个 Activity；49 个布局 |
+| 规模 | 175 个 Java 文件 / 约 7.3 万行；35 个 Activity；54 个布局 |
 
 `targetSdk 18` 是刻意选择：保留安装时授权，不引入运行时权限流程。改这个值会同时牵动权限、APK 安装器、文件 URI 三条链路。
 
@@ -31,10 +31,10 @@ AiChat/
 │   ├── build.gradle                  # 版本号、签名、ABI 分包、依赖
 │   ├── keystore/mc.jks               # 发布签名库（debug 包同样使用）
 │   └── src/main/
-│       ├── AndroidManifest.xml       # 32 个 Activity + 2 个 Provider
-│       ├── java/xyz/zip8919/app/aichat/   # 160 个类，单包平铺
-│       └── res/                      # 49 个布局 + 图标 + 资源
-│           ├── layout/               # 31 activity_* / 13 item_* / 2 dialog_* / 2 spinner_* / 1 view_*
+│       ├── AndroidManifest.xml       # 35 个 Activity + 2 个 Provider
+│       ├── java/xyz/zip8919/app/aichat/   # 175 个类，单包平铺
+│       └── res/                      # 54 个布局 + 图标 + 资源
+│           ├── layout/               # 34 activity_* / 15 item_* / 2 dialog_* / 2 spinner_* / 1 view_*
 │           ├── values/               # colors / ids / strings / strings_ui / styles
 │           └── xml/network_security_config.xml
 ├── .github/
@@ -281,6 +281,8 @@ Android/data/xyz.zip8919.app.aichat/files/
 - 页面整页重建期间（`onPageStarted` 到版本号确认）一律 `pageLoading=true`，脚本只排队不下发；`evaluateJavascript` 不报错不等于执行了。
 - 新回复一开始就挂一行状态（「API 服务器连接成功，等待回复」）：首字节可能等几十秒，空气泡与「没有响应」在界面上无从区分。这句是项目方指定的口径，用来区分「没连上」与「连上了但模型还没出字」，改动前先确认。
 - 排查依据是 `StreamTrace`：`ChatStreamRunner` 收尾时写进日志（`settle: ... trace=`）与诊断记录的 `renderTrace` 字段，只含数字与时间。
+
+**跨帧复用的中间状态不要放 `static` 字段。** `StreamRenderer` 有 2 线程渲染池，`flushAndWait` 能在上一帧未回来时再投一帧，两个线程会同时读写同一份静态缓存；增量渲染的前缀缓存、Markdown 分块扫描位置一类状态，一律放实例字段或 `ThreadLocal`，必须共享时加锁并收口到一个入口。只有不可变常量与确实全局唯一的单例才用 `static`（见 `renderCache` 的 volatile + `synchronized` 写法）。
 
 ## 9. 动态视图着色
 
@@ -669,6 +671,24 @@ RELEASE_TOKEN=xxx ./tools/release.sh -m "fix: 修复重连" -n "## v1.27.1\n\n##
 - 链路不稳时单请求超时降到 12 秒并并发多路，不用 90 秒长等。
 - 一条命令连续失败 3 次即停，换路径或换工具，不原样重复。
 - 多步骤操作写成脚本文件执行，不在命令行拼接长参数。
+
+### 11.12 失败可见与根因修复
+
+**失败不能静默当成成功。** 吞异常、返回空集合/默认值、跳过分支，这三类处理如果用户能感知到结果变化（预设消失、配置回到默认、主题没生效、标题没生成），只写 `LogUtil` 不算处理完：
+
+- 必须同时给用户可见的说明（Toast、错误卡、空状态文案，按 §11.10 进资源）或写进诊断记录与崩溃上报。
+- 已知且用户无感知、确实可以静默降级的场景，在 `catch` 上方注释写明「为什么可以吞、用户看到的是什么」，否则按未处理算。
+- 读配置类文件（`ConfigManager`、`PresetStore` 一类）读取或解析失败时**只能内存回退，不得写回覆盖原文件**；恢复默认只能由用户主动点按钮触发。
+
+**修一个规则要改齐所有路径。** 「空白算不算已设置」「没存过取默认还是空」这类规则一旦改动，先 grep 所有同类判断（`trim().length()`、`getString(key, default)`、`contains(key)`、`TextUtils.isEmpty`），把写入、读取、展示、迁移四条链路一次改齐，并在提交说明里列出覆盖位置。只改提示语不改逻辑、只改运行期不改迁移分支，都算未修复。
+
+**不按名字、地址、版本号枚举硬编码能力。** 模型能力（图片输入、思考字段、关闭方式）只能来自用户配置或 `CapabilityProbe` 探测；确需按模型家族归类的，只在 `ReasoningProfiles` / `ThinkingOff` / `ConfigManager.isVisionDefaultName` 这样的单一表里改，调用方不得再写一份 `if (name.contains("..."))`。中转地址是否支持某能力，判断收在 `Endpoint` / `ChatTransport` 内部，不在每个请求点重写。`Build.VERSION.SDK_INT` 分支只允许出现在兼容封装里，业务代码不再新增（现存 21 处按 §12 收敛）。
+
+**校验要断言行为，不许断言日志。** 离线校验与回归脚本不能用「日志/输出字符串 `contains` 某段文字」当唯一断言，要断言对象字段、返回值或结构化结果；日志只作辅证。脚本扫到 0 个目标文件（0 个类、0 个资源、0 个 Java 文件）必须以非 0 退出并打印用法，不能输出「问题总数: 0」。任何脚本打印「0 问题」前先确认确实扫到了文件。
+
+**构建绿灯不等于验证通过。** `assembleRelease` 只证明能编译。改动纯逻辑类（§11.5 第 3 条列出的那些）时，在 `.test/` 桩工程里跑断言，提交正文写清跑了什么、结果如何；没有断言就写「未验证」，不得用「已通过构建」代替。
+
+**文档里的数字要实查。** 类数、Activity 数、布局数、日志处数这类统计随代码变动同步更新，写进本文前用命令实查，不沿用旧值。
 
 ## 12. 兼容性红线
 
