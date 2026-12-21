@@ -42,6 +42,14 @@ final class Limits {
     static volatile int visionMaxPx = 1600;
     /** 单轮最多带几张图给模型。 */
     static volatile int visionMaxImages = 3;
+    /**
+     * 某 provider 拒绝过 stream_options 后的降级有效期。
+     *
+     * <p>不能永久记死：中转端点升级、换线路或服务端修复后都该自动恢复 token /
+     * 缓存统计。选 24 小时是为了把「每天最多多试一次被拒请求」的代价压到最低，
+     * 同时保证一天内必然自愈；过期后放行一次请求，若仍被拒会重新写入时间戳。
+     */
+    static final long usageUnsupportedTtlMs = 24L * 60 * 60 * 1000;
 
     /**
      * 从设置里刷新全部上限。幂等，可在任意线程调用。
@@ -88,10 +96,25 @@ final class Limits {
         try {
             return p.getInt(key, def);
         } catch (Exception e) {
-            // 老版本可能把键存成 String，getInt 会抛 ClassCastException
+            // 老版本可能把键存成 String，getInt 会抛 ClassCastException。
+            // 解析成功就回写成 int 修正旧类型，失败则把键名与原值写进日志，
+            // 不能静默回落默认值让阈值失效却查不到原因。
+            Object raw = null;
             try {
-                return Integer.parseInt(p.getString(key, String.valueOf(def)));
+                raw = p.getAll().get(key);
+            } catch (Throwable ignored) {
+                // 仅用于诊断日志，读不到原值不影响回退默认
+            }
+            try {
+                String s = p.getString(key, null);
+                int v = Integer.parseInt(s);
+                p.edit().putInt(key, v).apply();
+                LogUtil.w("Limits", "readInt: key '%s' legacy String '%s' migrated to int %d",
+                        key, s, v);
+                return v;
             } catch (Exception ignored) {
+                LogUtil.w("Limits", "readInt: key '%s' invalid value '%s', using default %d",
+                        key, String.valueOf(raw), def);
                 return def;
             }
         }
