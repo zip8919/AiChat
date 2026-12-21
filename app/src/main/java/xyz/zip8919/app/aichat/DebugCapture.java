@@ -60,6 +60,17 @@ final class DebugCapture {
     static final int MAX_RESPONSE = 131072;
     /** 列表里 URL 显示上限。 */
     static final int MAX_URL_HINT = 200;
+    /**
+     * 在途请求实时显示正文的截取上限（字符）。
+     * 抓包页每秒刷新、流式回复 200ms 更新一次快照；整段响应 128 KB 每拍都拷贝
+     * 会在 4.4 设备上明显卡顿，这里只留够看清当前进度的开头。
+     */
+    static final int MAX_LIVE_PREVIEW = 8192;
+
+    /** 在途阶段：建连 / 等待响应 / 接收数据。 */
+    static final String PHASE_CONNECTING = "connecting";
+    static final String PHASE_WAITING = "waiting";
+    static final String PHASE_RECEIVING = "receiving";
 
     private static final Object LOCK = new Object();
 
@@ -118,13 +129,31 @@ final class DebugCapture {
         /** 流式请求：记录实际读到的响应总字符数（正文可能被截断存储）。 */
         int responseChars;
         boolean responseTruncated;
+        /** 在途阶段（{@link #PHASE_CONNECTING} / {@link #PHASE_WAITING} / {@link #PHASE_RECEIVING}）。 */
+        String phase;
+        /** 从发出请求到收到响应头（或首字节）的耗时，未知为 -1。 */
+        long firstByteMs = -1;
+        /** 二进制下载已收到的字节数，非下载类请求为 -1。 */
+        long receivedBytes = -1;
         /** 正在请求中（只存在于 {@link #active} 列表里，不落盘）。 */
         boolean active;
 
         String statusText() {
-            if (active) return Strings.get(R.string.debugcapture_033);
+            if (active) {
+                String p = phaseText();
+                return p.length() > 0 ? p : Strings.get(R.string.debugcapture_033);
+            }
             if (code <= 0) return error == null || error.length() == 0 ? "-" : "ERR";
             return String.valueOf(code);
+        }
+
+        /** 在途阶段显示名；已结束或未知阶段返回空串。 */
+        String phaseText() {
+            if (!active) return "";
+            if (PHASE_CONNECTING.equals(phase)) return Strings.get(R.string.debugcapture_038);
+            if (PHASE_WAITING.equals(phase)) return Strings.get(R.string.debugcapture_039);
+            if (PHASE_RECEIVING.equals(phase)) return Strings.get(R.string.debugcapture_040);
+            return "";
         }
 
         String timeText() {
@@ -169,6 +198,9 @@ final class DebugCapture {
                 o.put("error", nz(error));
                 o.put("responseChars", responseChars);
                 o.put("responseTruncated", responseTruncated);
+                o.put("phase", nz(phase));
+                o.put("firstByteMs", firstByteMs);
+                o.put("receivedBytes", receivedBytes);
             } catch (Throwable ignored) {
             }
             return o;
@@ -189,6 +221,9 @@ final class DebugCapture {
             e.error = o.optString("error", "");
             e.responseChars = o.optInt("responseChars", 0);
             e.responseTruncated = o.optBoolean("responseTruncated", false);
+            e.phase = o.optString("phase", "");
+            e.firstByteMs = o.optLong("firstByteMs", -1L);
+            e.receivedBytes = o.optLong("receivedBytes", -1L);
             return e;
         }
     }
@@ -452,6 +487,17 @@ final class DebugCapture {
             sb.append(Strings.get(R.string.debugcapture_004)).append(' ').append(e.timeText()).append('\n');
             sb.append(Strings.get(R.string.debugcapture_005)).append(' ').append(e.statusText()).append('\n');
             sb.append(Strings.get(R.string.debugcapture_006)).append(' ').append(e.durationText()).append('\n');
+            if (e.firstByteMs >= 0) {
+                sb.append(Strings.get(R.string.debugcapture_042)).append(' ')
+                        .append(e.firstByteMs).append(" ms\n");
+            }
+            if (e.receivedBytes >= 0) {
+                sb.append(Strings.get(R.string.debugcapture_043,
+                        AttachmentText.formatBytes(e.receivedBytes))).append('\n');
+            }
+            if (e.responseChars > 0) {
+                sb.append(Strings.get(R.string.debugcapture_037, e.responseChars)).append('\n');
+            }
             if (e.requestHeaders != null && e.requestHeaders.length() > 0) {
                 sb.append("\n--- ").append(Strings.get(R.string.debugcapture_007)).append(" ---\n");
                 sb.append(e.requestHeaders).append('\n');
