@@ -128,6 +128,9 @@ final class ViewerController {
     /** 代码预览的点击时间与发起页面（同图片 / 表格，用于 pageBusy 与出画后收圈）。 */
     private long codeTapAt;
     private WebView codePage;
+    /** 文件查看器的点击时间与发起页面：附件卡片点开时页面已换成转圈，出画 / 关闭都要收。 */
+    private long docTapAt;
+    private WebView docPage;
     /**
      * 这一轮加载「开始构建页面」的时刻。重载（旋转、切换预览）时 {@code onPageFinished}
      * 只认晚于它的回调，而这个时间戳同时是 {@link #armLoadingWatchdog} 的起点。
@@ -1066,7 +1069,7 @@ final class ViewerController {
      * @param lang {@link FileKinds#languageOf} 的结果，空串表示当纯文本
      */
     void showDocument(String name, String lang, String code) {
-        showDocument(name, lang, code, true);
+        showDocument(name, lang, code, true, 0L, null);
     }
 
     /**
@@ -1074,6 +1077,16 @@ final class ViewerController {
      *                 好几块，每块都转一次圈比内容本身还显眼，那边走这个版本关掉。
      */
     void showDocument(String name, String lang, String code, final boolean showHint) {
+        showDocument(name, lang, code, showHint, 0L, null);
+    }
+
+    /**
+     * @param tappedAt 页面上点下附件卡片的时间；{@code page} 同
+     *                 {@link #showImage(int, String, long, WebView)}：页面在点击那一刻
+     *                 已把卡片换成转圈，出画 / 关闭 / 失败后都要通知它恢复。
+     */
+    void showDocument(String name, String lang, String code, final boolean showHint,
+                      long tappedAt, final WebView page) {
         LogUtil.i(TAG, "showDocument: name=%s lang=%s len=%d",
                 name, lang, code == null ? -1 : code.length());
         if (docDialog != null && docDialog.isShowing()) {
@@ -1081,8 +1094,10 @@ final class ViewerController {
         }
         if (code == null || code.length() == 0) {
             AcToast.show(activity, Strings.get(R.string.viewercontroller_005));
+            releasePageBusy(page);
             return;
         }
+        docPage = page;
 
         docName = name == null ? "" : name;
         docLang = lang == null ? "" : lang;
@@ -1167,6 +1182,9 @@ final class ViewerController {
         configureWebView(docWebView, bgColor);
         bindLoadingDismiss(docWebView, docLoading, new LoadClock() {
             public long at() { return docLoadAt; }
+        }, new Runnable() {
+            // 第一帧出画再恢复页面：附件卡片从转圈变回原样
+            public void run() { releasePageBusy(docPage); }
         });
 
         zoomOut.setOnClickListener(new View.OnClickListener() {
@@ -1213,6 +1231,9 @@ final class ViewerController {
                     docLoading = null;
                     docPreviewBtn = null;
                     docOpenJsBtn = null;
+                    // 查看器已经关掉：页面上的转圈再没有后续，直接恢复成原内容
+                    releasePageBusy(docPage);
+                    docPage = null;
                 }
             }
         });
@@ -1226,20 +1247,29 @@ final class ViewerController {
         // Activity 已结束还 show()：WindowManager$BadTokenException，主线程未捕获 = 闪退。
         // JS 桥回调是延迟派发的，点完「放大」立刻按返回就会走到这里（表格那条
         // 调用链在 MainActivity 侧还没有 try/catch 兜着）。
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            releasePageBusy(page);
+            return;
+        }
         try {
             docDialog.show();
         } catch (Throwable t) {
             // 已结束时 show() 抛 BadTokenException，主线程未捕获 = 闪退
             LogUtil.w(TAG, "docDialog.show failed: " + t.getMessage());
+            releasePageBusy(page);
             return;
         }
         // 转圈兜底：页面迟迟不出画时到点收掉（见 armLoadingWatchdog）
         armLoadingWatchdog(docLoading, docWatchdog);
+        docTapAt = tappedAt > 0 ? tappedAt : System.currentTimeMillis();
         // 附件正文要先在后台跑高亮 / Markdown，构建期间整页是空的：
         // 提示必须在点击那一刻就出现，否则用户会以为「查看文件」没反应。
-        if (showHint) showOpening(docLoading, R.string.viewercontroller_017,
-                themeBackdrop(0xE6000000), spinnerColor(0xFFFFFFFF));
+        // 页面已把卡片换成转圈时整段等待早有反馈，提示条不再淡入、直接显示。
+        if (showHint) {
+            showOpening(docLoading, R.string.viewercontroller_017,
+                    themeBackdrop(0xE6000000), spinnerColor(0xFFFFFFFF));
+            if (pageBusy(docTapAt, docLoading)) deferredPageBusy(docLoading);
+        }
         loadAfterLayout(docWebView, new Runnable() {
             public void run() { loadDocument(); }
         });
@@ -1284,13 +1314,20 @@ final class ViewerController {
                     }
                 } catch (Throwable t) {
                     LogUtil.w(TAG, "loadDocument build failed: %s", t.getMessage());
+                    // 页面构建失败，这一版不会出画：被点卡片上的转圈不能一直留着
+                    activity.runOnUiThread(new Runnable() {
+                        public void run() { releasePageBusy(docPage); }
+                    });
                     return;
                 }
                 final String out = html;
                 activity.runOnUiThread(new Runnable() {
                     public void run() {
                         if (seq != docLoadSeq) return;
-                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        if (activity.isFinishing() || activity.isDestroyed()) {
+                            releasePageBusy(docPage);
+                            return;
+                        }
                         if (docWebView == null) return;
                         docLoadAt = markLoadBegin(docLoading, docWatchdog);
                         docWebView.loadDataWithBaseURL(null, out, "text/html", "UTF-8", null);
