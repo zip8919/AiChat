@@ -76,6 +76,8 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     private TextView countView;
     private Button addButton;
     private Page[] pages;
+    /** 文本文件的查看器（html / svg 可预览、js 可运行）；懒建，随本页销毁一起收。 */
+    private ViewerController viewer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -685,6 +687,15 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
     }
 
     /**
+     * 文本类文件的「查看」：交给文件查看器（源码 + 高亮），html / svg 右上角可切渲染
+     * 预览、js 右上角可直接运行。与存储页的「预览」同一个实现。
+     */
+    private void previewText(final java.io.File f) {
+        if (viewer == null) viewer = new ViewerController(this);
+        FileActions.previewCode(this, viewer, f);
+    }
+
+    /**
      * 其它分类（已保存文件、图片、日志、配置）的详情：说明 + 文件本身。
      * 图片进图片查看器，文本类进文本查看器并带高亮，其余交给系统应用打开。
      */
@@ -703,7 +714,9 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
                                 if (image) {
                                     FileActions.previewImage(FeedbackFilePickerActivity.this, it.file);
                                 } else if (text) {
-                                    FileActions.viewText(FeedbackFilePickerActivity.this, it.file);
+                                    // 文本类（含 html / svg / js）：走文件查看器，
+                                    // html/svg 可切渲染预览、js 可直接运行
+                                    previewText(it.file);
                                 } else {
                                     FileActions.open(FeedbackFilePickerActivity.this, it.file);
                                 }
@@ -902,6 +915,10 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
 
     @Override
     protected void onDestroy() {
+        if (viewer != null) {
+            viewer.destroy();
+            viewer = null;
+        }
         if (pages != null) {
             for (int i = 0; i < pages.length; i++) {
                 Page p = pages[i];
