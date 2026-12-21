@@ -68,9 +68,9 @@ public class WebSearchTool {
             JSONObject searchFn = new JSONObject();
             searchFn.put("name", TOOL_SEARCH);
             searchFn.put("description",
-                    "联网搜索互联网。用于查询实时信息、新闻、价格、天气、版本、人物事件等你无法确定或可能过时的内容。"
-                            + "遇到这类问题时先调用本工具检索，再基于结果回答，并在回答中引用来源链接。"
-                            + "不要编造工具结果；搜索失败时如实说明。简单常识或纯推理问题可以直接回答。");
+                    "联网搜索网页。仅在用户明确要求搜索、查询最新或实时信息（新闻、价格、天气、版本等），"
+                            + "或问题必须依赖外部资料时调用。常识、计算、推理、写作、代码和闲聊直接回答，不要搜索。"
+                            + "使用结果时引用来源链接，只陈述实际返回的内容；搜索失败就如实说明。");
             JSONObject searchParams = new JSONObject();
             searchParams.put("type", "object");
             JSONObject searchProps = new JSONObject();
@@ -95,7 +95,7 @@ public class WebSearchTool {
             JSONObject fetchFn = new JSONObject();
             fetchFn.put("name", TOOL_FETCH);
             fetchFn.put("description",
-                    "抓取指定网页的正文并以 Markdown 返回。适合在搜索结果中继续阅读某篇网页的详细内容。");
+                    "抓取指定网页的正文并以 Markdown 返回。需要继续阅读搜索结果里的某篇网页时调用。");
             JSONObject fetchParams = new JSONObject();
             fetchParams.put("type", "object");
             JSONObject fetchProps = new JSONObject();
@@ -114,12 +114,11 @@ public class WebSearchTool {
             JSONObject imageFn = new JSONObject();
             imageFn.put("name", TOOL_IMAGE);
             imageFn.put("description",
-                    "联网搜索图片，返回图片直链与描述。适合需要展示人物、地点、物体、产品外观、"
-                            + "图表、海报等视觉内容的场景。当前模型若支持图片输入，图片会直接随结果提供，"
-                            + "你可以看到图像内容并据此回答；不支持时只能拿到链接与描述，"
-                            + "请在回答里说明无法直接查看图片，不要臆测画面细节。"
+                    "搜索网络图片，返回图片直链与描述。仅在用户明确要图、或需要看外观、图表、海报等视觉内容时调用。"
+                            + "支持图片输入的模型会直接看到图片；不支持时只能拿到链接与描述，"
+                            + "要说明无法直接查看图片，不要臆测画面细节。"
                             // 编号要写进工具定义：模型回答里点名「第几张」时得有个唯一的号可用
-                            + "每张图带 ref 编号（P1、P2…），引用图片时写编号。");
+                            + "每张图带 ref 编号（P1、P2…），引用时写编号。");
             JSONObject imageParams = new JSONObject();
             imageParams.put("type", "object");
             JSONObject imageProps = new JSONObject();
@@ -146,8 +145,8 @@ public class WebSearchTool {
         JSONObject timeFn = new JSONObject();
         timeFn.put("name", TOOL_TIME);
         timeFn.put("description",
-                "获取设备当前的日期、时间、星期与时区。涉及今天、现在、此刻、几号、星期几、今年等时间敏感问题时"
-                        + "必须先调用，不要凭训练数据猜测当前日期。");
+                "获取设备当前的日期、时间、星期与时区。用户问到当前日期或时间、或回答必须知道今天是哪天时调用；"
+                        + "不要凭训练数据猜测当前日期。");
         JSONObject timeParams = new JSONObject();
         timeParams.put("type", "object");
         timeParams.put("properties", new JSONObject());
