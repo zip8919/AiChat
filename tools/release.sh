@@ -8,6 +8,7 @@
 # 必填：
 #   RELEASE_TOKEN    带 repo 权限的 GitHub token（只从环境变量读，不进命令行、不进日志）
 #   -m               提交说明
+#   --notes-checked  已核对发行说明（只保留本版更新内容、未残留上个版本说明）后才允许发版
 #
 # 选填：
 #   -n / --notes     发布说明；给了就不再改 RELEASE_NOTES.md
@@ -53,6 +54,7 @@ MSG=""
 NOTES=""
 MESSAGE_TEXT=""
 EXTRA_FILES=()
+NOTES_CHECKED=0
 AUTO_FILES=1
 BUMP=1
 WAIT_CI=1
@@ -65,6 +67,7 @@ while [ $# -gt 0 ]; do
     -n|--notes) NOTES="$2"; shift 2 ;;
     --notes-file) NOTES=$(cat "$2"); shift 2 ;;
     -f|--files|--only) EXTRA_FILES+=("$2"); shift 2 ;;
+    --notes-checked|--checked) NOTES_CHECKED=1; shift ;;
     --no-auto-files) AUTO_FILES=0; shift ;;
     -v) EXPLICIT_VERSION="$2"; shift 2 ;;
     --no-bump) BUMP=0; shift ;;
@@ -77,6 +80,12 @@ done
 
 [ -n "${RELEASE_TOKEN:-}" ] || { echo "缺少 RELEASE_TOKEN 环境变量"; exit 2; }
 [ -n "$MSG" ] || { echo "缺少提交说明 -m"; exit 2; }
+# 发行说明最容易把上个版本的条目一起留着发出去（本版更新里混着旧版内容）。
+# 没带核对参数就在任何改动之前拦住，让人先看过再执行。
+if [ $DO_BUILD -eq 1 ] && [ $NOTES_CHECKED -eq 0 ]; then
+  echo "请检查发行说明是否含有上个版本更新内容，只保留更新内容的部分，检查后带参数执行（--notes-checked）" >&2
+  exit 2
+fi
 
 api() {  # api METHOD PATH [BODY_FILE]  → 打印响应体，HTTP 状态码写到 $WORK/code
   local method=$1 path=$2 body=${3:-}
