@@ -35,16 +35,23 @@ final class ReasoningProfiles {
          * 会被直接忽略；而严格的 OpenAI 端点对多余字段会 400，所以只对已知家族发。
          */
         final boolean topLevelEnableThinking;
+        /**
+         * 该家族是否支持 {@code reasoning_effort=none} 这个真正的关闭档
+         * （gpt-5 系从 5.1 起支持；调用方只读这个字段，不要自己按模型名判断）。
+         */
+        final boolean supportsNone;
 
-        Profile(String family, List<String> levels, boolean topLevelEnableThinking) {
+        Profile(String family, List<String> levels, boolean topLevelEnableThinking,
+                boolean supportsNone) {
             this.family = family;
             this.levels = levels;
             this.topLevelEnableThinking = topLevelEnableThinking;
+            this.supportsNone = supportsNone;
         }
     }
 
     private static final Profile UNKNOWN =
-            new Profile("unknown", new ArrayList<String>(), false);
+            new Profile("unknown", new ArrayList<String>(), false, false);
 
     private ReasoningProfiles() {
     }
@@ -52,6 +59,11 @@ final class ReasoningProfiles {
     /**
      * 按模型 ID 归类。匹配的都是「模型名里的家族段」，不看提供商名字：
      * 同一个模型挂在不同中转下，家族不会变。
+     *
+     * <p><b>模型能力的唯一定义处。</b>思考档位、关闭方式（如是否支持
+     * {@code reasoning_effort=none}）、关闭时要带哪些字段，都只在这张家族表里
+     * 按模型名归类和版本规则算出；调用方只读返回的 {@link Profile}，不得在
+     * 业务代码里再写一份模型名判断（新增模型或版本时只改这张表）。
      */
     static Profile of(String modelId) {
         String m = modelId == null ? "" : modelId.trim().toLowerCase(Locale.US);
@@ -65,11 +77,12 @@ final class ReasoningProfiles {
             return profile("openai-o", "minimal,low,medium,high", false);
         }
         if (starts(m, "gpt-5")) {
+            boolean none = gpt5SupportsNone(m);
             // 5.2 起支持 xhigh；5 / 5.1 只有到 high
             if (m.indexOf("5.2") >= 0) {
-                return profile("openai-gpt5", "minimal,low,medium,high,xhigh", false);
+                return profile("openai-gpt5", "minimal,low,medium,high,xhigh", false, none);
             }
-            return profile("openai-gpt5", "minimal,low,medium,high", false);
+            return profile("openai-gpt5", "minimal,low,medium,high", false, none);
         }
         if (m.indexOf("deepseek") >= 0) {
             // V3.1 / V3.2 / reasoner：low、high、max 三个词，medium 走 high
@@ -150,9 +163,33 @@ final class ReasoningProfiles {
     }
 
     private static Profile profile(String family, String csv, boolean topLevel) {
+        return profile(family, csv, topLevel, false);
+    }
+
+    private static Profile profile(String family, String csv, boolean topLevel, boolean supportsNone) {
         List<String> levels = new ArrayList<String>(Arrays.asList(csv.split(",")));
         ThinkingLevels.sort(levels);
-        return new Profile(family, levels, topLevel);
+        return new Profile(family, levels, topLevel, supportsNone);
+    }
+
+    /**
+     * gpt-5 家族是否支持 {@code reasoning_effort=none}：5.1 及以上支持，
+     * 5 / 5.0 不支持。按 {@code gpt-5.<minor>} 的次版本号判断，后续
+     * 5.5、5.10 这类小版本自动命中，不再逐个枚举。
+     */
+    private static boolean gpt5SupportsNone(String m) {
+        if (!starts(m, "gpt-5")) return false;
+        int i = 5;
+        if (i >= m.length() || m.charAt(i) != '.') return false;
+        i++;
+        int start = i;
+        while (i < m.length() && m.charAt(i) >= '0' && m.charAt(i) <= '9') i++;
+        if (i == start) return false;
+        // 次版本号数值 >= 1：有任意非零数字即可，避免大数字 parse 溢出
+        for (int k = start; k < i; k++) {
+            if (m.charAt(k) != '0') return true;
+        }
+        return false;
     }
 
     private static boolean starts(String s, String prefix) {
