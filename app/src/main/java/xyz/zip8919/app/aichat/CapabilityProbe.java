@@ -6,9 +6,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -16,104 +13,62 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 模型能力探测：逐档验证思考档位是否被端点接受，并验证图片输入是否可用。
+ * 模型连通性与能力测试：基础连通、工具调用、视觉能力、关闭思考四项。
  *
- * <p><b>判定依据分两层</b>：
- * <ul>
- *   <li><b>端点行为</b>：400/422 明确拒绝这一档，其余状态码不算拒绝；</li>
- *   <li><b>真实痕迹</b>：回复里有没有推理内容（{@code reasoning_content}）
- *       或推理 token 计数。端点对不认识的字段几乎一律回 200，只看状态码会把
- *       「静默忽略」判成「支持」——这正是旧版探测「怎么都不对」的原因。</li>
- * </ul>
+ * <p><b>为什么改成这四项</b>：开源客户端（Chatbox）的模型测试就是按能力逐项
+ * 发请求并逐项给结果（基础对话 → 视觉 → 工具调用）；旧版本逐个探测思考档位
+ * 既慢又测不出可信差异（同档三次 8 / 968 / 8 token），还让界面出现一堆
+ * 「档位支持」的假结论。现在不再探测档位，只回答四个能落到配置上的问题：
+ * 能不能正常回话、能不能调用工具、能不能看图、关闭思考后是否还在输出思考。
  *
- * <p><b>为什么还要分档打请求</b>：同一句话、按档位强弱各发一次，比较推理痕迹的
- * 多少（token 数或字数）。档位之间拉不开差距，说明端点只吃了参数没真生效，
- * 这时结论写成「不可验证」，而不是把端点认的每个词都当成一档。
+ * <p><b>每项都带 AI 的回复结果</b>：每项测试的响应正文会随流式到达实时回调给
+ * 调用方（{@link Listener#onItemReply}），结束后再落成最终结果
+ * （{@link Listener#onItemDone}）。请求用 {@code stream:true} 发出；若端点忽略
+ * {@code stream} 直接回 JSON，也按整段 JSON 解析。
  *
- * <p>全部方法<b>阻塞</b>，调用方放工作线程；进度回调由调用方决定在哪个线程。
+ * <p><b>为什么每项只判「实际返回」</b>：端点对不认识的字段几乎一律回 200，
+ * 只看状态码分不出「支持」与「静默忽略」。工具调用必须真的出现
+ * {@code tool_calls}；视觉必须换两张图都答对（单轮可猜中，判据在
+ * {@link VisionJudge}）；关闭思考必须与开启思考的对照请求比较，确认关闭后
+ * 不再有推理正文。
+ *
+ * <p>全部方法<b>阻塞</b>，调用方放工作线程；回调由调用方自行切回主线程。
  */
 final class CapabilityProbe {
 
     private static final String TAG = "CapabilityProbe";
 
-    private static final int TIMEOUT_MS = 20000;
-    /**
-     * 思考档位探测的回复长度上限基数。
-     *
-     * <p>旧版固定 64：思考模型的全部额度会被推理吃掉，正文恒为空；更糟的是
-     * Anthropic 要求 {@code max_tokens > thinking.budget_tokens}，预算 1024 配
-     * 上限 64 必然 400，于是每个 Claude 模型都被探成「不支持思考」。现在按档位
-     * 预算动态给上限（见 {@link #probeMaxTokens}），保证预算与上限不打架。
-     */
-    private static final int THINKING_MIN_TOKENS = 1024;
-    /** 关闭探测的回复上限：只要模型肯作答，一道算术题这些额度够用。 */
-    private static final int OFF_MAX_TOKENS = 1024;
+    /** 四项测试的下标，界面按这个顺序展示。 */
+    static final int ITEM_BASIC = 0;
+    static final int ITEM_TOOL = 1;
+    static final int ITEM_VISION = 2;
+    static final int ITEM_OFF = 3;
+    static final int ITEM_COUNT = 4;
 
-    /**
-     * 各档探测用的思考预算。
-     *
-     * <p>与真实聊天用的 {@link ThinkingLevels#budget} 分开：真实预算到 32K，
-     * 探测照搬会让单次请求的输出上限达到三万 token，一轮探测既慢又贵。
-     * 探测只需要「档位之间拉得开」，用 1K～6K 六档就足够看出差别。
-     */
-    private static int probeBudget(String level) {
-        switch (ThinkingLevels.indexOf(level)) {
-            case 0: return 1024;
-            case 1: return 1536;
-            case 2: return 2048;
-            case 3: return 3072;
-            case 4: return 4096;
-            case 5: return 6144;
-            default: return 2048;
-        }
-    }
-
-    /** 输出上限必须严格大于思考预算，否则 Anthropic 一类端点直接 400。 */
-    private static int probeMaxTokens(String level) {
-        return probeBudget(level) + 256;
-    }
-    /**
-     * 图片探测的等待时间比档位探测长。
-     *
-     * <p>开着思考的模型看图会先想一段，常见 10 到 30 秒；按 20 秒掐断会把正常模型
-     * 判成「回复正文为空」，所以图片请求单独放宽。
-     */
+    private static final int CONNECT_TIMEOUT_MS = 20000;
+    private static final int READ_TIMEOUT_MS = 90000;
     private static final int VISION_TIMEOUT_MS = 60000;
-    private static final int VISION_MAX_TOKENS = 24;
+    private static final int BASIC_MAX_TOKENS = 128;
+    private static final int TOOL_MAX_TOKENS = 384;
+    private static final int VISION_MAX_TOKENS = 48;
+    private static final int OFF_MAX_TOKENS = 1024;
+    private static final int MAX_REPLY_CHARS = 2000;
 
     /**
-     * 提问，逼模型直接报数字；判据见 {@link VisionJudge}。
+     * 发给模型的测试话术。
      *
-     * <p>两轮探测用同一句话：靠换图换答案，不靠换问法，避免模型因为提示不同而
-     * 给出不同表现。
-     *
-     * <p>这是发给模型的文本，不属于界面文案，所以不进资源文件（与工具描述、系统
-     * 提示词同一类），也避免静态字段在 {@code Strings} 初始化之前取不到值。
+     * <p>这些是发给模型的请求文本，不属于界面文案，按 AGENTS.md 的例外留在代码里，
+     * 不迁进资源文件（同旧版探测问题、工具描述的处理）。
      */
+    private static final String BASIC_ASK = "你好，请用一句简短的话回复。";
+    private static final String TOOL_ASK = "请调用工具查询北京现在的天气。";
+    private static final String TOOL_NAME = "get_weather";
     private static final String VISION_ASK = "图中的数字是多少？只回答数字，不要解释。";
-
-    /**
-     * 思考探测用的问题。
-     *
-     * <p>旧版只发一句 {@code hi}：这类寒暄模型往往不思考就直接回答，
-     * 「回复里没有推理内容」也就说明不了端点没开思考。换成一道必须推算的题，
-     * 开启了思考的模型才会留下推理痕迹，档位之间也才有可比较的高低。
-     */
-    private static final String THINK_ASK =
+    private static final String OFF_ASK =
             "一件商品原价128元，先打八折，再在折后价基础上加收5%的手续费，最后又减了9元。"
             + "请一步一步算出最终价格，最后一行只写数字。";
 
-    /**
-     * 探测图 A：128×128 白底黑字「93」，灰度 PNG，约 1.4 KB；B 为「7」，约 0.7 KB。
-     *
-     * <p>以前用 1×1 空白图，只能证明「端点不拒绝图片块」，很多中转会把图片丢掉
-     * 照样回话，于无视觉能力的模型也被判成支持。改成看图报数：读不出数字就是
-     * 没看到图。
-     *
-     * <p><b>为什么必须两轮换图</b>：没有视觉能力的模型看不到图也会顺着问题编一个
-     * 数字，个别模型还会在常见答案上碰运气。单轮单图无法区分「读到了」和
-     * 「猜对了」。两张图答出两个不同的数字，靠猜同时命中的概率才够低。
-     */
+    /** 探测图 A：128×128 白底黑字「93」；B 为「7」。两张图换图复测用。 */
     static final String IMAGE_A_BASE64 =
             "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAAAAADmVT4XAAAFQ0lEQVR42u2ab0yVZRTAH+QK"
             + "F8Eul5syjcmfwAzk4mgWWcMtB0atD0GuDG2tEU1Xa42iaY7WlOHaoA/JcrXabEojw3KZozZN"
@@ -159,62 +114,71 @@ final class CapabilityProbe {
             + "mQBNgMd7EBS2KU6AxDgmd4tZAZ6mIAj0GNa39NmOcyMSAAEQAAEQAAEQAAEQAAEQAAEQgP8O"
             + "4ADjmqorB+8WhgAAAABJRU5ErkJggg==";
 
-
-    /** 探测结果。{@code levels} 为空且 {@code error} 非空表示整轮失败。 */
-    static final class Report {
-        final List<String> levels = new ArrayList<String>();
-        /** 视觉：true 支持 / false 不支持 / null 未能判定 */
-        Boolean vision;
-        String visionNote = "";
-        /** 能否关闭思考：true 能 / false 不能 / null 未能判定 */
-        Boolean offSupported;
-        /**
-         * 关闭字段一律被忽略、且开着思考时才出推理：模型固定思考。
-         *
-         * <p>这种情况不写档位（写出来就是让用户选一档永远不生效的强度），
-         * 思考档位里也不该出现「关闭」。
-         */
-        boolean offBlocked;
-        /** 关闭能力这次没测出来（默认就不思考、被拒、网络问题）：不据此改动已有结论。 */
-        boolean offUnverifiable;
-        /** 服务端对所有档位都回 200，档位结论不可区分 */
-        boolean unverifiable;
-        /** 六档逐个明确被拒：可以据此认定该模型不吃思考参数 */
-        boolean levelsRejected;
-        /**
-         * 这次只探了开关、没探档位强度。
-         *
-         * <p>实测两个端点的档位参数起不到区分作用（见 {@link #probeSwitch}），
-         * 逐个档位打请求拿不到可信结论，于是在这里如实标注：开关已经测明白，
-         * 档位强度没有结论，界面不应该把「测不了」显示成「不支持」。
-         */
-        boolean levelsSkipped;
-        /**
-         * 开启思考所需的参数该按哪一档下发：{@code "boolean"} 或 {@code "object"}。
-         *
-         * <p>按端点对 {@code thinking.type=enabled} 的实际反应判定，而不是按模型名猜。
-         * 空值表示没探出来（例如端点默认就开着思考、两种写法都被接受）。
-         */
-        String thinkingFormat = "";
-        /** 整轮失败原因（认证、网络、端点不可用）；为空表示至少走完了探测 */
-        String error = "";
-        /** 失败前的进展描述，列表里直接显示 */
+    /** 单项结果：通过/未通过/未判定（null）以及 AI 的回复。 */
+    static final class Item {
+        final int index;
+        Boolean pass;
+        /** 失败或未判定原因；界面在状态下方显示。 */
         String note = "";
+        /** AI 的回复正文（工具项为调用内容，视觉项为两轮回复，关闭思考项为关闭后的回复）。 */
+        String reply = "";
+        /** 思考过程正文（若端点返回了 reasoning_content）。 */
+        String reasoning = "";
+        long ms;
+        boolean skipped;
+
+        Item(int index) {
+            this.index = index;
+        }
+    }
+
+    static final class Report {
+        final Item[] items = new Item[ITEM_COUNT];
+        /** 前置校验失败原因（提供商、地址、Key、模型）；为空表示测试已经跑起来。 */
+        String error = "";
+
+        Report() {
+            for (int i = 0; i < ITEM_COUNT; i++) items[i] = new Item(i);
+        }
 
         boolean ok() {
             return error == null || error.length() == 0;
         }
+
+        boolean anyConclusion() {
+            for (int i = 0; i < ITEM_COUNT; i++) {
+                if (items[i].pass != null) return true;
+            }
+            return false;
+        }
+    }
+
+    /** 测试过程回调：开始、实时回复、单项完成；全部在工作线程上调用。 */
+    interface Listener {
+        void onItemStart(int index);
+
+        void onItemReply(int index, String reply);
+
+        void onItemDone(int index, Item item);
+    }
+
+    /** 用户点停止时返回 true，测试在下一个请求前退出。 */
+    interface Stop {
+        boolean stopped();
     }
 
     private CapabilityProbe() {
     }
 
     /**
-     * 完整探测：思考六档 + 图片输入。
+     * 依次测试四项能力：基础连通 → 工具调用 → 视觉能力 → 关闭思考。
      *
-     * @param stop 每发一次请求前检查，返回 true 则尽快结束（用户点了停止）
+     * <p>基础连通没通过就不再发后面的请求（与 Chatbox 的 testModelCapabilities 一致），
+     * 把后三项标成「已跳过」；既省额度，也避免把同一个认证/网络错误重复报四遍。
+     *
+     * @param stop 每发一次请求前检查；返回 true 则把剩余项标为已停止
      */
-    static Report probe(ProviderInfo p, String modelName, Stop stop) {
+    static Report probe(ProviderInfo p, String modelName, Listener listener, Stop stop) {
         Report rep = new Report();
         if (p == null) {
             rep.error = Strings.get(R.string.capabilityprobe_002);
@@ -234,349 +198,824 @@ final class CapabilityProbe {
             rep.error = Strings.get(R.string.capabilityprobe_005);
             return rep;
         }
-        // 每次探测都从干净状态开始：上一次的结论不能顺着本次的判定继续生效。
-        // 「关不掉」只在真实聊天里由端点明确拒绝时落地（见 ChatStreamRunner），
-        // 探测本身只给建议，不改配置。
+        // 每次测试从干净状态开始：上一次真实聊天记下的「关不掉」不能顺着本次判定继续生效。
         ThinkingOff.forget(model);
-
         String url = Endpoint.chatUrl(snap);
 
-        // ---- 思考开关 ----
-        // 顺序很关键：先探「关闭」，再探「打开」。先关后开能区分两件事：
-        //   · 默认就开着思考、又关不掉的端点，从「打开」那次看不出任何差别；
-        //   · 默认关着思考的端点，光看「关闭」也看不出它是否支持打开。
-        if (stop == null || !stop.stopped()) {
-            Intent off = probeOff(url, snap, model, stop);
-            rep.offSupported = off.supported;
-            if (Boolean.FALSE.equals(off.supported)) {
-                // 关不掉思考 ≠ 不能思考，也 ≠ 没有档位：只标记「关不掉」
-                rep.offBlocked = true;
-            } else if (off.supported == null) {
-                rep.offUnverifiable = true;
-            }
+        runBasic(rep.items[ITEM_BASIC], url, snap, model, listener, stop);
+        if (!Boolean.TRUE.equals(rep.items[ITEM_BASIC].pass)) {
+            skip(rep, ITEM_TOOL, stopped(stop)
+                    ? Strings.get(R.string.capabilityprobe_047)
+                    : Strings.get(R.string.capabilityprobe_046), listener);
+            return rep;
+        }
+        if (stopped(stop)) {
+            skip(rep, ITEM_TOOL, Strings.get(R.string.capabilityprobe_047), listener);
+            return rep;
         }
 
-        // 开关：能不能打开思考、用哪种写法。档位强度不再逐个探（见 probeSwitch 的说明）。
-        if (stop == null || !stop.stopped()) {
-            probeSwitch(rep, url, snap, model);
+        runTool(rep.items[ITEM_TOOL], url, snap, model, listener);
+        if (stopped(stop)) {
+            skip(rep, ITEM_VISION, Strings.get(R.string.capabilityprobe_047), listener);
+            return rep;
         }
 
-        // ---- 图片输入 ----
-        // 与思考开关互不影响：不支持思考参数的模型也可能能看图，所以开关探不出来时
-        // 图片这一项照样要探，不能跟着一起作废。
-        if (stop == null || !stop.stopped()) {
-            probeVision(rep, url, snap, model, stop);
+        runVision(rep.items[ITEM_VISION], url, snap, model, listener, stop);
+        if (stopped(stop)) {
+            skip(rep, ITEM_OFF, Strings.get(R.string.capabilityprobe_047), listener);
+            return rep;
         }
 
-        return finish(rep, rep.levels, rep.vision, rep.unverifiable);
+        runOff(rep.items[ITEM_OFF], url, snap, model, listener, stop);
+        return rep;
     }
 
-    /**
-     * 关闭思考探测：同一道题发两次——一次不带任何思考参数，一次带上写全的关闭字段。
-     *
-     * <p><b>为什么不再「逐个方案试」</b>：关闭字段一次写全之后，方案已经只有一种；
-     * 更重要的是旧判据本身不成立。旧版只看「关掉之后还有没有推理痕迹」，于是：
-     * <ul>
-     *   <li>端点默认就关着思考时，任何字段都不比基线低，能关的模型被报成关不掉；</li>
-     *   <li>网关把 {@code reasoning_content} 丢掉、只在用量里留推理计数时，</li>
-     *   <li>端点对未知字段一律回 200，只看状态码会把忽略当成生效。</li>
-     * </ul>
-     *
-     * <p>现在的判据是一组对照：默认那次有推理、关掉那次没有，才算「关得掉」；
-     * 两次都有推理，才算「关不掉」。任一次失败（网络、限流、非 400 的错误）都
-     * 不下结论——「测不出来」绝不能当成「关不掉」，否则界面会据此删掉「关闭」。
-     *
-     * <p>请求体与聊天路径共用 {@link #offBody}，探测发出去的就是聊天会发的那份。
-     *
-     * @return true 能关 / false 关不掉 / null 没能判定（网络、限流、中途停止、被拒）
-     */
-    private static Intent probeOff(String url, ProviderInfo snap, String model, Stop stop) {
-        if (stop != null && stop.stopped()) return Intent.unknown();
-        Raw base = post(url, snap.apiKey, thinkingBody(snap, model, null, false), TIMEOUT_MS);
-        if (base.error != null || base.httpCode < 200 || base.httpCode >= 300) {
-            LogUtil.d(TAG, "off probe: baseline unusable (code=%d, err=%s)",
-                    base.httpCode, base.error);
-            return Intent.unknown();
-        }
-        if (stop != null && stop.stopped()) return Intent.unknown();
-        int baseSig = reasoningSignal(base.body);
-        OffDiag.log("探测·关闭：默认请求 HTTP=%d 推理信号=%d", base.httpCode, baseSig);
-        Raw off = post(url, snap.apiKey, offBody(snap, model), TIMEOUT_MS);
-        if (off.error != null) {
-            OffDiag.log("探测·关闭：关闭请求失败（%s），不下结论", off.error);
-            return Intent.unknown();
-        }
-        if (off.httpCode == 400 || off.httpCode == 422) {
-            // 端点拒收关闭字段：这次请求根本不成立，不下结论。
-            // 旧版在这里直接判「关不掉」，随后界面就删掉了「关闭」——用户看到
-            // 的「选项忽然没了」就是这么来的。真实聊天里还有「去掉自填字段重发」
-            // 这一步，探测不该比聊天更早下结论。
-            LogUtil.d(TAG, "off probe: fields rejected (HTTP %d), no conclusion", off.httpCode);
-            OffDiag.log("探测·关闭：端点拒收关闭字段 HTTP=%d，不下结论", off.httpCode);
-            return Intent.unknown();
-        }
-        if (off.httpCode < 200 || off.httpCode >= 300) {
-            // 认证、限流、服务端错误与关闭能力无关
-            return Intent.unknown();
-        }
-        Signal baseSignal = signalOf(base.body);
-        Signal offSignal = signalOf(off.body);
-        int offText = hasText(offSignal.reasoningText) ? 1 : 0;
-        int baseText = hasText(baseSignal.reasoningText) ? 1 : 0;
-        LogUtil.d(TAG, "off probe: baselineText=%d offText=%d baseline=%d off=%d",
-                baseText, offText, reasoningSignal(base.body), reasoningSignal(off.body));
-        OffDiag.log("探测·关闭：关闭请求 HTTP=%d 推理正文=%d 推理tokens=%d，结论=%s",
-                off.httpCode, offText, offSignal.reasoningTokens,
-                (baseText > 0 && offText == 0) ? "能关"
-                        : (baseText > 0 && offText > 0) ? "关不掉"
-                        : "测不出来");
-        // 判据只看推理正文：用量里的推理 token 在关闭后也可能残留（有的端点在
-        // 内部仍按思考模式跑一遍），拿它当「还在想」的证据会把能关的模型判成关不掉。
-        if (baseText > 0 && offText == 0) return Intent.withBase(Boolean.TRUE, 0, base.body);
-        // 「关不掉」是唯一会让界面删掉「关闭」这个选项的结论，必须多验一次。
-        //
-        // 实测同一条流里草稿是否带结束标记、端点默认档是否落在中间，都会在
-        // 相邻两次请求之间变化（sensenova 首次请求完全不带标记、第二次才带），
-        // 单次「两次都有推理正文」很可能是这一次的特殊情况。这里再关一次，
-        // 两次都还有推理才落这个结论；第二次失败（限流、网络）就不下结论。
-        if (baseText > 0 && offText > 0) {
-            if (stop != null && stop.stopped()) return Intent.withBase(null, -1, base.body);
-            Raw again = post(url, snap.apiKey, offBody(snap, model), TIMEOUT_MS);
-            if (again.error != null || again.httpCode < 200 || again.httpCode >= 300) {
-                LogUtil.d(TAG, "off probe: second confirmation unusable (code=%d)",
-                        again.httpCode);
-                OffDiag.log("探测·关闭：复核请求不可用（HTTP=%d），不下结论", again.httpCode);
-                return Intent.withBase(null, -1, base.body);
-            }
-            boolean stillThinking = hasText(signalOf(again.body).reasoningText);
-            OffDiag.log("探测·关闭：复核第二次 → %s", stillThinking ? "仍在推理" : "无推理");
-            if (stillThinking) return Intent.withBase(Boolean.FALSE, -1, base.body);
-            return Intent.withBase(Boolean.TRUE, 0, base.body);
-        }
-        return Intent.withBase(null, -1, base.body);
+    private static boolean stopped(Stop stop) {
+        return stop != null && stop.stopped();
     }
 
-    /**
-     * 思考开关探测：打开思考发一次，看端点认哪种写法。
-     *
-     * <p><b>为什么不再逐个探六个档位</b>：2026-11 实测两个端点、同一道短题、
-     * 每档重复 3 次，档位之间的推理量根本没有单调关系：
-     * <table border="1">
-     *   <caption>各档推理 token（minimal→max）</caption>
-     *   <tr><th>端点</th><th>均值</th><th>信噪比</th></tr>
-     *   <tr><td>hy4-flash</td><td>79 / 91 / 75 / 65 / 55 / 54</td>
-     *       <td>2.4</td></tr>
-     *   <tr><td>sensenova-6.8-flash</td><td>328 / 77 / 404 / 186 / 455 / 446</td>
-     *       <td>1.15</td></tr>
-     * </table>
-     * 商汤同一档位三次分别是 8 / 968 / 8 token——档内波动比档间差异还大，
-     * 判据怎么写都分不出来。既然测不出，就不该花 6 次请求、上万 token 去测，
-     * 更不该把「测不出来」显示成「六档支持」或「六档被拒绝」。
-     *
-     * <p>所以这里只回答一个问题：<b>这个端点能不能打开思考、用哪种写法</b>。
-     * 用 {@code adaptive} 而不是 {@code high}，是因为它代表端点自己的默认强度，
-     * 不假设端点认识任何档位名。档位列表留空，界面据此显示「档位未区分」，
-     * 六档仍然可选——选哪档由用户决定，不再由一次不可信的测量决定。
-     */
-    private static void probeSwitch(Report rep, String url, ProviderInfo snap, String model) {
-        rep.levelsSkipped = true;
-        if (url == null || snap.apiKey == null || snap.apiKey.trim().length() == 0) return;
-        Raw r = post(url, snap.apiKey, thinkingBody(snap, model, ThinkingLevels.ORDER.get(2)));
+    private static void skip(Report rep, int from, String note, Listener listener) {
+        for (int i = from; i < ITEM_COUNT; i++) {
+            Item it = rep.items[i];
+            it.skipped = true;
+            it.pass = null;
+            it.note = note;
+            if (listener != null) listener.onItemDone(i, it);
+        }
+    }
+
+    // ---- 1. 基础连通性 ----
+
+    private static void runBasic(final Item item, String url, ProviderInfo snap, String model,
+            final Listener listener, Stop stop) {
+        long t0 = System.currentTimeMillis();
+        if (listener != null) listener.onItemStart(item.index);
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            done(listener, item);
+            return;
+        }
+        Reply r = streamPost(url, snap.apiKey, basicBody(model), READ_TIMEOUT_MS,
+                new PartialListener() {
+                    public void onPartial(Reply reply, boolean done) {
+                        if (listener != null) listener.onItemReply(item.index, display(reply));
+                    }
+                });
+        item.ms = System.currentTimeMillis() - t0;
         if (r.error != null) {
-            LogUtil.d(TAG, "switch probe: network %s", r.error);
-            return;
-        }
-        if (r.httpCode >= 200 && r.httpCode < 300) {
-            applySwitch(rep, true, hasText(signalOf(r.body).reasoningText));
-            return;
-        }
-        if (!isRejection(r.httpCode)) {
-            // 认证、限流、服务端错误：开关没测出来，不下结论
-            LogUtil.d(TAG, "switch probe: HTTP %d, no conclusion", r.httpCode);
-            return;
-        }
-        // 对象写法被拒：换成布尔开关再试一次，这是 vLLM / 自建网关的常见形态
-        try {
-            JSONObject b = new JSONObject(
-                    thinkingBody(snap, model, ThinkingLevels.ORDER.get(2), false));
-            b.put("enable_thinking", true);
-            Raw r2 = post(url, snap.apiKey, b.toString());
-            boolean ok = r2.httpCode >= 200 && r2.httpCode < 300;
-            applySwitch(rep, ok, ok && hasText(signalOf(r2.body).reasoningText));
-            OffDiag.log("探测·开关：对象写法 HTTP=%d，布尔写法 HTTP=%d → %s",
-                    r.httpCode, r2.httpCode,
-                    ok ? "布尔可用" : "两种写法都被拒");
-        } catch (Exception e) {
-            LogUtil.w(TAG, "switch probe boolean fallback failed: %s", e.getMessage());
-        }
-    }
-
-    /**
-     * 把「对象写法这次的结果」落成开关结论。
-     *
-     * <p>抽成纯函数是为了能离线验证：判错一次就会把「不能用思考」的模型显示成
-     * 能用（或反过来），而这条路径在设备上很难复现各种端点的组合。
-     *
-     * @param accepted 对象写法（{@code thinking.type=enabled}）是否被接受；
-     *                 为 false 时本参数表示「布尔写法是否可用」
-     */
-    static void applySwitch(Report rep, boolean accepted, boolean thinking) {
-        if (accepted) {
-            // 接受即认这种写法。没出现推理时不判「不支持」：端点可能默认就不思考，
-            // 也可能把「打开」当空操作；真不支持会在下一轮被 400 挡回来。
-            rep.thinkingFormat = "object";
-            return;
-        }
-        // 对象写法被拒：改由布尔写法决定。thinking 在这里表示「布尔写法是否可用」。
-        if (thinking) {
-            rep.thinkingFormat = "boolean";
+            item.pass = Boolean.FALSE;
+            item.note = ProviderTester.explainNetwork(snap, r.error);
+            LogUtil.w(TAG, "basic probe network error: %s", r.error);
+        } else if (!ok2xx(r)) {
+            item.pass = Boolean.FALSE;
+            item.note = ProviderTester.describeFailure(snap, r.httpCode, r.raw, model);
+            LogUtil.w(TAG, "basic probe HTTP %d", r.httpCode);
         } else {
-            // 两种写法都被拒：这个端点不接受思考参数
-            rep.thinkingFormat = "";
-            rep.levelsRejected = true;
+            String content = TextKit.cut(r.content.toString().trim(), MAX_REPLY_CHARS);
+            String reasoning = TextKit.cut(r.reasoning.toString().trim(), MAX_REPLY_CHARS);
+            item.reply = content.length() > 0 ? content : reasoning;
+            item.reasoning = reasoning;
+            if (content.length() > 0) {
+                item.pass = Boolean.TRUE;
+            } else if (reasoning.length() > 0) {
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_041);
+            } else {
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_040);
+            }
+        }
+        if (listener != null) listener.onItemReply(item.index, display(item));
+        done(listener, item);
+    }
+
+    private static JSONObject basicBody(String model) {
+        try {
+            JSONObject body = baseBody(model, BASIC_MAX_TOKENS);
+            body.put("messages", messages(BASIC_ASK, null));
+            return body;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "build basic body failed: %s", e.getMessage());
+            return null;
         }
     }
 
-    /**
-     * 推理正文是否有实际内容。
-     *
-     * <p>「默认不思考」时（两次都没有推理正文）不下结论：这道题分不出关闭是否生效。
-     */
-    private static boolean hasText(String s) {
-        return s != null && s.trim().length() > 0;
+    // ---- 2. 工具调用连通性 ----
+
+    private static void runTool(final Item item, String url, ProviderInfo snap, String model,
+            final Listener listener) {
+        long t0 = System.currentTimeMillis();
+        if (listener != null) listener.onItemStart(item.index);
+        Reply r = streamPost(url, snap.apiKey, toolBody(model), READ_TIMEOUT_MS,
+                new PartialListener() {
+                    public void onPartial(Reply reply, boolean done) {
+                        if (listener != null) listener.onItemReply(item.index, display(reply));
+                    }
+                });
+        item.ms = System.currentTimeMillis() - t0;
+        if (r.error != null) {
+            item.pass = Boolean.FALSE;
+            item.note = ProviderTester.explainNetwork(snap, r.error);
+            LogUtil.w(TAG, "tool probe network error: %s", r.error);
+        } else if (!ok2xx(r)) {
+            item.pass = Boolean.FALSE;
+            item.note = ProviderTester.describeFailure(snap, r.httpCode, r.raw, model);
+            LogUtil.w(TAG, "tool probe HTTP %d", r.httpCode);
+        } else {
+            String tool = r.toolName.toString().trim();
+            String args = r.toolArgs.toString().trim();
+            String content = r.content.toString().trim();
+            String reasoning = r.reasoning.toString().trim();
+            if (tool.length() > 0) {
+                item.reply = TextKit.cut(tool + "(" + args + ")", MAX_REPLY_CHARS);
+                item.pass = Boolean.TRUE;
+            } else if (content.length() > 0) {
+                item.reply = TextKit.cut(content, MAX_REPLY_CHARS);
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_042);
+            } else if (reasoning.length() > 0) {
+                item.reply = TextKit.cut(reasoning, MAX_REPLY_CHARS);
+                item.reasoning = TextKit.cut(reasoning, MAX_REPLY_CHARS);
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_040);
+            } else {
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_040);
+            }
+        }
+        if (listener != null) listener.onItemReply(item.index, display(item));
+        done(listener, item);
     }
 
-    /** 关闭探测的结论：能否关掉 + 关掉时的推理量（用作档位对照的干净基线）。 */
-    static final class Intent {
-        /** true 能关 / false 关不掉 / null 没能判定。 */
-        final Boolean supported;
-        /** 关掉时的推理量；未能判定或关不掉时 -1。 */
-        final int signal;
-        /** 「不设参数」那一次的响应体（已发出，可供后续判定复用）。 */
-        final String baseBody;
-
-        private Intent(Boolean supported, int signal) {
-            this(supported, signal, null);
-        }
-
-        private Intent(Boolean supported, int signal, String baseBody) {
-            this.supported = supported;
-            this.signal = signal;
-            this.baseBody = baseBody;
-        }
-
-        static Intent yes(int signal) {
-            return new Intent(Boolean.TRUE, signal);
-        }
-
-        static Intent yes(int signal, String baseBody) {
-            return new Intent(Boolean.TRUE, signal, baseBody);
-        }
-
-        static Intent withBase(Boolean supported, int signal, String baseBody) {
-            return new Intent(supported, signal, baseBody);
-        }
-
-        static Intent no() {
-            return new Intent(Boolean.FALSE, -1);
-        }
-
-        static Intent unknown() {
-            return new Intent(null, -1);
+    private static JSONObject toolBody(String model) {
+        try {
+            JSONObject body = baseBody(model, TOOL_MAX_TOKENS);
+            JSONArray tools = new JSONArray();
+            JSONObject fn = new JSONObject();
+            fn.put("name", TOOL_NAME);
+            fn.put("description", "Get the current weather for a city");
+            JSONObject params = new JSONObject();
+            params.put("type", "object");
+            JSONObject props = new JSONObject();
+            JSONObject city = new JSONObject();
+            city.put("type", "string");
+            city.put("description", "City name");
+            props.put("city", city);
+            params.put("properties", props);
+            JSONArray req = new JSONArray();
+            req.put("city");
+            params.put("required", req);
+            fn.put("parameters", params);
+            JSONObject def = new JSONObject();
+            def.put("type", "function");
+            def.put("function", fn);
+            tools.put(def);
+            body.put("tools", tools);
+            body.put("tool_choice", "auto");
+            body.put("messages", messages(TOOL_ASK, null));
+            return body;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "build tool body failed: %s", e.getMessage());
+            return null;
         }
     }
 
-    /**
-     * 推理量是否明显高于基线。
-     *
-     * <p>没有基线时只看有没有痕迹；有基线时要求高出 50% 且至少 16 token，
-     * 避免端点抖动一两个字就被判成「这一档生效了」。
-     */
-    static boolean aboveBaseline(int signal, int baseline) {
-        if (signal <= 0) return false;
-        if (baseline < 0) return true;
-        return signal >= baseline + Math.max(16, baseline / 2);
-    }
+    // ---- 3. 视觉能力 ----
 
-    /**
-     * 这一档是否真的按档位改变了推理量：比基线高或者低都算。
-     *
-     * <p>基线是「关掉思考」时测出来的（近似 0）就退化成 {@link #aboveBaseline}——
-     * 那时只能往上看；基线是端点默认档时两边都要看，否则默认档以下的档位会被
-     * 一律判成不支持。容差和单向判据一致，避免端点抖动一两个字就被算成生效。
-     */
-    static boolean differsFrom(int signal, int baseline) {
-        if (baseline <= 0) return aboveBaseline(signal, baseline);
-        if (signal < 0) return false;
-        // 相对差与绝对差都要满足：推理量小时（十几 token）一两句客套就能差出
-        // 50%，只看相对差会把端点抖动当成「这一档生效了」；推理量大时一两百
-        // token 的差又说明不了档位变化，只看绝对差会误收。
-        int d = Math.abs(signal - baseline);
-        return d >= Math.max(16, baseline / 5) && d >= 48;
-    }
-
-    /**
-     * 图片输入探测：同一句话、换两张图，各问一次。
-     *
-     * <p>一轮答对说明不了模型看到了图 —— 没视觉能力的模型也会顺着问题编数字，
-     * 碰巧一致就是误判。两轮各答对一张，才算支持。
-     */
-    private static void probeVision(Report rep, String url, ProviderInfo snap, String model,
-            Stop stop) {
-        VisionJudge.Round a = askNumber(url, snap, model, IMAGE_A_BASE64,
-                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN);
+    private static void runVision(final Item item, String url, ProviderInfo snap, String model,
+            final Listener listener, Stop stop) {
+        long t0 = System.currentTimeMillis();
+        if (listener != null) listener.onItemStart(item.index);
+        final String[] replyA = new String[]{""};
+        VisionJudge.Round a = askVision(url, snap, model, IMAGE_A_BASE64,
+                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA);
         if (Boolean.FALSE.equals(a.correct)) {
-            // 第一张就读错了，不可能是视觉模型，省掉第二次请求
-            rep.vision = Boolean.FALSE;
-            rep.visionNote = roundReason(a);
+            item.pass = Boolean.FALSE;
+            item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
+            item.note = roundReason(a);
+            item.ms = System.currentTimeMillis() - t0;
+            if (listener != null) listener.onItemReply(item.index, item.reply);
+            done(listener, item);
             return;
         }
-        VisionJudge.Round b;
         if (a.correct == null) {
-            // 第一张没读出结论：再发一次同一张图，多给一次机会。
-            // 模型先想后答时容易「思考用掉额度、正文为空」，一次空回复不足以判死。
-            if (stop != null && stop.stopped()) {
-                rep.visionNote = Strings.get(R.string.capabilityprobe_010, roundReason(a));
+            if (stopped(stop)) {
+                item.skipped = true;
+                item.note = Strings.get(R.string.capabilityprobe_047);
+                done(listener, item);
                 return;
             }
-            b = askNumber(url, snap, model, IMAGE_A_BASE64,
-                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN);
-            if (b.correct == null) {
-                rep.visionNote = Strings.get(R.string.capabilityprobe_010, roundReason(b));
+            // 第一张没读出结论：再发一次同一张图，多给一次机会（思考型模型首次容易空正文）
+            VisionJudge.Round again = askVision(url, snap, model, IMAGE_A_BASE64,
+                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA);
+            if (again.correct == null) {
+                item.pass = null;
+                item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
+                item.note = Strings.get(R.string.capabilityprobe_010, roundReason(again));
+                item.ms = System.currentTimeMillis() - t0;
+                if (listener != null) listener.onItemReply(item.index, item.reply);
+                done(listener, item);
                 return;
             }
-            rep.vision = b.correct;
-            rep.visionNote = b.correct.booleanValue() ? "" : roundReason(b);
+            a = again;
+            if (Boolean.FALSE.equals(a.correct)) {
+                item.pass = Boolean.FALSE;
+                item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
+                item.note = roundReason(a);
+                item.ms = System.currentTimeMillis() - t0;
+                if (listener != null) listener.onItemReply(item.index, item.reply);
+                done(listener, item);
+                return;
+            }
+        }
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            done(listener, item);
             return;
         }
-        if (stop != null && stop.stopped()) {
-            rep.visionNote = Strings.get(R.string.capabilityprobe_012);
-            return;
-        }
-        b = askNumber(url, snap, model, IMAGE_B_BASE64,
-                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN);
+        final String[] replyB = new String[]{""};
+        VisionJudge.Round b = askVision(url, snap, model, IMAGE_B_BASE64,
+                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN, item.index, listener, replyB);
         VisionJudge.Result j = VisionJudge.combine(a, b);
-        rep.vision = j.supported;
-        rep.visionNote = resultReason(j);
+        item.pass = j.supported;
+        StringBuilder sb = new StringBuilder();
+        sb.append(Strings.get(R.string.capabilityprobe_038, TextKit.cut(replyA[0], 400)));
+        if (replyB[0].length() > 0) {
+            sb.append("\n").append(Strings.get(R.string.capabilityprobe_039,
+                    TextKit.cut(replyB[0], 400)));
+        }
+        item.reply = sb.toString();
+        if (!Boolean.TRUE.equals(j.supported)) item.note = resultReason(j);
+        item.ms = System.currentTimeMillis() - t0;
+        if (listener != null) listener.onItemReply(item.index, item.reply);
+        done(listener, item);
+    }
+
+    private static VisionJudge.Round askVision(String url, ProviderInfo snap, String model,
+            String imageBase64, String answer, String answerCn, final int index,
+            final Listener listener, final String[] replyOut) {
+        VisionJudge.Round out = new VisionJudge.Round();
+        final String[] live = new String[]{""};
+        Reply v = streamPost(url, snap.apiKey, visionBody(snap, model, imageBase64),
+                VISION_TIMEOUT_MS, new PartialListener() {
+                    public void onPartial(Reply reply, boolean done) {
+                        String d = display(reply);
+                        if (d.length() > 0) {
+                            live[0] = d;
+                            if (listener != null) listener.onItemReply(index, d);
+                        }
+                    }
+                });
+        if (v.error != null) {
+            out.note = ProviderTester.explainNetwork(snap, v.error);
+            replyOut[0] = live[0];
+            return out;
+        }
+        if (ok2xx(v)) {
+            String content = v.content.toString().trim();
+            replyOut[0] = content.length() > 0 ? content : v.reasoning.toString().trim();
+            out = VisionJudge.judgeText(v.content.toString(), answer, answerCn);
+            return out;
+        }
+        if (visionRejection(v.httpCode)) {
+            out.correct = Boolean.FALSE;
+            out.note = Strings.get(R.string.capabilityprobe_013,
+                    ProviderTester.shortError(v.raw));
+            replyOut[0] = live[0];
+            return out;
+        }
+        out.note = ProviderTester.describeFailure(snap, v.httpCode, v.raw, model);
+        replyOut[0] = live[0];
+        return out;
+    }
+
+    // ---- 4. 关闭思考 ----
+
+    private static void runOff(final Item item, String url, ProviderInfo snap, String model,
+            final Listener listener, Stop stop) {
+        long t0 = System.currentTimeMillis();
+        if (listener != null) listener.onItemStart(item.index);
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            done(listener, item);
+            return;
+        }
+        Reply base = streamPost(url, snap.apiKey, thinkingOnBody(snap, model), READ_TIMEOUT_MS,
+                new PartialListener() {
+                    public void onPartial(Reply reply, boolean done) {
+                        // 对照请求只用于判断有没有思考，不覆盖「关闭后的回复」
+                    }
+                });
+        if (base.error != null || !ok2xx(base)) {
+            String why = base.error != null
+                    ? ProviderTester.explainNetwork(snap, base.error)
+                    : ProviderTester.describeFailure(snap, base.httpCode, base.raw, model);
+            item.pass = null;
+            item.note = Strings.get(R.string.capabilityprobe_048, why);
+            item.ms = System.currentTimeMillis() - t0;
+            done(listener, item);
+            return;
+        }
+        boolean baseThinking = base.reasoning.toString().trim().length() > 0;
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            done(listener, item);
+            return;
+        }
+        Reply off = sendOff(url, snap, model, item.index, listener);
+        if (off.error != null) {
+            item.pass = null;
+            item.note = ProviderTester.explainNetwork(snap, off.error);
+            item.ms = System.currentTimeMillis() - t0;
+            done(listener, item);
+            return;
+        }
+        if (!ok2xx(off)) {
+            if (off.httpCode == 400 || off.httpCode == 422) {
+                item.pass = Boolean.FALSE;
+                item.note = Strings.get(R.string.capabilityprobe_045,
+                        ProviderTester.shortError(off.raw));
+            } else {
+                item.pass = null;
+                item.note = ProviderTester.describeFailure(snap, off.httpCode, off.raw, model);
+            }
+            item.ms = System.currentTimeMillis() - t0;
+            done(listener, item);
+            return;
+        }
+        String content = TextKit.cut(off.content.toString().trim(), MAX_REPLY_CHARS);
+        String reasoning = TextKit.cut(off.reasoning.toString().trim(), MAX_REPLY_CHARS);
+        item.reply = content.length() > 0 ? content : reasoning;
+        item.reasoning = reasoning;
+        if (!baseThinking) {
+            // 开启思考时也没有推理正文：可能端点隐藏了思考过程，测不出关闭是否生效
+            item.pass = null;
+            item.note = Strings.get(R.string.capabilityprobe_044);
+            item.ms = System.currentTimeMillis() - t0;
+            if (listener != null) listener.onItemReply(item.index, display(item));
+            done(listener, item);
+            return;
+        }
+        boolean offThinking = off.reasoning.toString().trim().length() > 0;
+        if (!offThinking) {
+            item.pass = Boolean.TRUE;
+            item.note = Strings.get(R.string.capabilityprobe_049);
+            item.ms = System.currentTimeMillis() - t0;
+            if (listener != null) listener.onItemReply(item.index, display(item));
+            done(listener, item);
+            return;
+        }
+        // 关闭后仍有推理正文：再发一次确认，避免端点抖动一次就把模型判成关不掉
+        if (!stopped(stop)) {
+            Reply again = sendOff(url, snap, model, item.index, listener);
+            if (again.error == null && ok2xx(again)) {
+                String c2 = TextKit.cut(again.content.toString().trim(), MAX_REPLY_CHARS);
+                String r2 = TextKit.cut(again.reasoning.toString().trim(), MAX_REPLY_CHARS);
+                item.reply = c2.length() > 0 ? c2 : r2;
+                item.reasoning = r2;
+                offThinking = again.reasoning.toString().trim().length() > 0;
+            }
+        }
+        if (offThinking) {
+            item.pass = Boolean.FALSE;
+            item.note = Strings.get(R.string.capabilityprobe_043);
+        } else {
+            item.pass = Boolean.TRUE;
+            item.note = Strings.get(R.string.capabilityprobe_049);
+        }
+        item.ms = System.currentTimeMillis() - t0;
+        if (listener != null) listener.onItemReply(item.index, display(item));
+        done(listener, item);
+    }
+
+    private static Reply sendOff(String url, ProviderInfo snap, String model, final int index,
+            final Listener listener) {
+        return streamPost(url, snap.apiKey, offBody(snap, model), READ_TIMEOUT_MS,
+                new PartialListener() {
+                    public void onPartial(Reply reply, boolean done) {
+                        if (listener != null) listener.onItemReply(index, display(reply));
+                    }
+                });
+    }
+
+    private static JSONObject thinkingOnBody(ProviderInfo p, String model) {
+        try {
+            JSONObject body = baseBody(model, OFF_MAX_TOKENS);
+            String pName = p.thinkingParamName;
+            if (pName == null || pName.trim().length() == 0) pName = "thinking";
+            if ("boolean".equals(p.thinkingType)) {
+                body.put(pName, true);
+                body.put("thinking_budget", OFF_MAX_TOKENS);
+            } else {
+                JSONObject t = new JSONObject();
+                t.put("type", "enabled");
+                body.put(pName, t);
+                if (ReasoningProfiles.needsBudget(model)) {
+                    body.put("thinking_budget", OFF_MAX_TOKENS);
+                }
+            }
+            body.put("messages", messages(OFF_ASK, null));
+            return body;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "build thinking-on body failed: %s", e.getMessage());
+            return null;
+        }
+    }
+
+    private static JSONObject offBody(ProviderInfo p, String model) {
+        try {
+            JSONObject body = baseBody(model, OFF_MAX_TOKENS);
+            ThinkingOff.apply(body, p, model);
+            body.put("messages", messages(OFF_ASK, null));
+            return body;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "build off body failed: %s", e.getMessage());
+            return null;
+        }
+    }
+
+    // ---- 请求体 ----
+
+    private static JSONArray messages(String content, String imageBase64) throws Exception {
+        JSONArray msgs = new JSONArray();
+        JSONObject m = new JSONObject();
+        m.put("role", "user");
+        if (imageBase64 == null) {
+            m.put("content", content);
+        } else {
+            JSONArray parts = new JSONArray();
+            JSONObject text = new JSONObject();
+            text.put("type", "text");
+            text.put("text", content);
+            parts.put(text);
+            JSONObject img = new JSONObject();
+            img.put("type", "image_url");
+            JSONObject u = new JSONObject();
+            u.put("url", "data:image/png;base64," + imageBase64);
+            img.put("image_url", u);
+            parts.put(img);
+            m.put("content", parts);
+        }
+        msgs.put(m);
+        return msgs;
+    }
+
+    private static JSONObject baseBody(String model, int maxTokens) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("max_tokens", maxTokens);
+        body.put("stream", true);
+        return body;
+    }
+
+    private static JSONObject visionBody(ProviderInfo p, String model, String imageBase64) {
+        try {
+            JSONObject body = baseBody(model, VISION_MAX_TOKENS);
+            ThinkingOff.apply(body, p, model);
+            body.put("messages", messages(VISION_ASK, imageBase64));
+            return body;
+        } catch (Exception e) {
+            LogUtil.w(TAG, "build vision body failed: %s", e.getMessage());
+            return null;
+        }
+    }
+
+    // ---- 流式 HTTP ----
+
+    private static final class Reply {
+        int httpCode;
+        String error;
+        String raw = "";
+        final StringBuilder content = new StringBuilder();
+        final StringBuilder reasoning = new StringBuilder();
+        final StringBuilder toolName = new StringBuilder();
+        final StringBuilder toolArgs = new StringBuilder();
+
+        boolean hasAny() {
+            return content.length() > 0 || reasoning.length() > 0 || toolName.length() > 0;
+        }
+    }
+
+    private interface PartialListener {
+        void onPartial(Reply reply, boolean done);
+    }
+
+    private static boolean ok2xx(Reply r) {
+        return r.httpCode >= 200 && r.httpCode < 300;
+    }
+
+    private static boolean visionRejection(int code) {
+        return code == 400 || code == 413 || code == 415 || code == 422;
+    }
+
+    /** 当前能显示的 AI 回复：工具调用优先，其次正文，再其次思考内容。 */
+    private static String display(Reply r) {
+        String tn = r.toolName.toString().trim();
+        if (tn.length() > 0) {
+            return TextKit.cut(tn + "(" + r.toolArgs.toString().trim() + ")", MAX_REPLY_CHARS);
+        }
+        String c = r.content.toString().trim();
+        if (c.length() > 0) return TextKit.cut(c, MAX_REPLY_CHARS);
+        String re = r.reasoning.toString().trim();
+        return TextKit.cut(re, MAX_REPLY_CHARS);
+    }
+
+    private static String display(Item item) {
+        return item.reply == null || item.reply.length() == 0 ? "" : item.reply;
+    }
+
+    private static void done(Listener listener, Item item) {
+        if (listener != null) listener.onItemDone(item.index, item);
     }
 
     /**
-     * 把单轮的原因翻成人话。
+     * 发一次流式请求，边读边回调；兼容端点忽略 {@code stream} 直接回整段 JSON。
      *
-     * <p>调用方自己写的说明（网络失败、端点拒绝）优先，它比原因码具体。
+     * <p>读超时不能设 0（见 AGENTS.md §12）：思考型模型可能几十秒才出首包，
+     * 但卡死的连接必须有上限，否则界面会永远停在「测试中」。
      */
+    private static Reply streamPost(String url, String apiKey, JSONObject body, int timeoutMs,
+            final PartialListener listener) {
+        Reply out = new Reply();
+        if (body == null) {
+            out.error = Strings.get(R.string.capabilityprobe_018);
+            return out;
+        }
+        String payload = body.toString();
+        HttpURLConnection conn = null;
+        final DebugNet.Track cap = DebugNet.track("POST", url);
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            if (conn instanceof HttpsURLConnection) {
+                TlsCompat.apply((HttpsURLConnection) conn);
+            }
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("Accept", "text/event-stream, application/json");
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            if (apiKey != null && apiKey.trim().length() > 0) {
+                conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
+            }
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] bytes = payload.getBytes("UTF-8");
+            conn.setFixedLengthStreamingMode(bytes.length);
+            final String reqHdrs = DebugNet.snapshotHeaders(conn);
+            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+            if (rec != null) rec.request(null, payload);
+            OutputStream os = conn.getOutputStream();
+            os.write(bytes);
+            os.flush();
+            os.close();
+            out.httpCode = conn.getResponseCode();
+            if (rec != null) rec.status(out.httpCode, DebugNet.readResponseHeaders(conn));
+            if (out.httpCode < 200 || out.httpCode >= 300) {
+                out.raw = readLimited(conn.getErrorStream(), 8192);
+                if (rec != null) {
+                    rec.response(out.raw);
+                    rec.finish();
+                }
+                return out;
+            }
+            readStream(conn.getInputStream(), out, rec, listener);
+            if (rec != null) {
+                rec.response(out.raw);
+                rec.finish();
+            }
+            LogUtil.d(TAG, "probe stream POST -> %d (content=%d reasoning=%d tool=%s)",
+                    out.httpCode, out.content.length(), out.reasoning.length(),
+                    out.toolName.toString());
+        } catch (Exception e) {
+            out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
+            LogUtil.w(TAG, "probe POST failed: %s", out.error);
+            DebugNet.endTrack(cap, out.error);
+        } finally {
+            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
+            if (conn != null) conn.disconnect();
+        }
+        return out;
+    }
+
+    /**
+     * 读响应：SSE 逐行解析；整段 JSON 在结束时解析。
+     *
+     * <p>4.4 上只能用 {@code BufferedReader.readLine()} 读 SSE——每次 {@code data:}
+     * 事件是一行 JSON，按行读比自己拼字节缓冲可靠，也不会把中文多字节拆坏。
+     */
+    private static void readStream(InputStream in, Reply out, DebugNet.Recorder rec,
+            final PartialListener listener) throws Exception {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+        StringBuilder raw = new StringBuilder();
+        boolean sawData = false;
+        long lastNotify = 0L;
+        try {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (raw.length() < 65536) raw.append(line).append('\n');
+                String t = line.trim();
+                if (t.length() == 0) continue;
+                if (t.startsWith("data:")) {
+                    sawData = true;
+                    String data = t.substring(5).trim();
+                    if (data.length() == 0) continue;
+                    if ("[DONE]".equals(data)) break;
+                    boolean changed = false;
+                    try {
+                        JSONObject chunk = new JSONObject(data);
+                        changed = parseChunk(chunk, out);
+                    } catch (Exception pe) {
+                        // 非 JSON 的 data 行（个别中转会发心跳）跳过，不影响主流程
+                    }
+                    if (changed) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastNotify >= 80L) {
+                            lastNotify = now;
+                            maybePartial(out, rec, listener);
+                        }
+                    }
+                } else if (t.startsWith(":") || t.startsWith("event:")
+                        || t.startsWith("id:") || t.startsWith("retry:")) {
+                    // SSE 注释、事件名与重试字段：不参与正文解析
+                }
+                // 其余行（整段 JSON 或 HTML 错误页）先落 raw，最后统一处理
+            }
+            out.raw = raw.toString();
+            if (!sawData) parseWhole(out);
+            else maybePartial(out, rec, listener);
+            if (listener != null) listener.onPartial(out, true);
+        } finally {
+            try {
+                r.close();
+            } catch (Exception ignored) {
+                // 关闭失败不影响已经读到的结果
+            }
+        }
+    }
+
+    private static void maybePartial(Reply out, DebugNet.Recorder rec,
+            PartialListener listener) {
+        String d = display(out);
+        if (d.length() > 0 && rec != null) rec.partial(d);
+        if (listener != null && out.hasAny()) listener.onPartial(out, false);
+    }
+
+    /** 解析一条流式 JSON 分片。 */
+    private static boolean parseChunk(JSONObject chunk, Reply out) {
+        if (chunk == null) return false;
+        JSONObject err = chunk.optJSONObject("error");
+        if (err != null) {
+            String msg = text(err, "message");
+            if (msg.length() == 0) msg = err.toString();
+            out.error = msg;
+            return false;
+        }
+        JSONArray choices = chunk.optJSONArray("choices");
+        if (choices == null || choices.length() == 0) return false;
+        JSONObject c0 = choices.optJSONObject(0);
+        if (c0 == null) return false;
+        JSONObject d = c0.optJSONObject("delta");
+        if (d == null) d = c0.optJSONObject("message");
+        if (d == null) return false;
+        boolean changed = false;
+        changed |= appendField(out.content, d, "content");
+        changed |= appendField(out.reasoning, d, "reasoning_content");
+        if (!changed) changed |= appendField(out.reasoning, d, "reasoning");
+        JSONArray tc = d.optJSONArray("tool_calls");
+        if (tc != null) changed |= parseToolCalls(tc, out);
+        JSONObject fc = d.optJSONObject("function_call");
+        if (fc != null) {
+            appendField(out.toolName, fc, "name");
+            appendField(out.toolArgs, fc, "arguments");
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** 整段 JSON（非流式响应或错误体）解析成与流式同样的字段。 */
+    private static void parseWhole(Reply out) {
+        String raw = out.raw == null ? "" : out.raw.trim();
+        if (raw.length() == 0) return;
+        try {
+            JSONObject o = new JSONObject(raw);
+            JSONObject err = o.optJSONObject("error");
+            if (err != null) {
+                String msg = text(err, "message");
+                out.error = msg.length() > 0 ? msg : err.toString();
+                return;
+            }
+            JSONArray choices = o.optJSONArray("choices");
+            if (choices == null || choices.length() == 0) return;
+            JSONObject c0 = choices.optJSONObject(0);
+            if (c0 == null) return;
+            JSONObject msg = c0.optJSONObject("message");
+            if (msg == null) msg = c0.optJSONObject("delta");
+            if (msg == null) {
+                String legacy = text(c0, "text");
+                if (legacy.length() > 0) out.content.append(legacy);
+                return;
+            }
+            appendField(out.content, msg, "content");
+            if (out.reasoning.length() == 0) appendField(out.reasoning, msg, "reasoning_content");
+            if (out.reasoning.length() == 0) appendField(out.reasoning, msg, "reasoning");
+            JSONArray tc = msg.optJSONArray("tool_calls");
+            if (tc != null) parseToolCalls(tc, out);
+            JSONObject fc = msg.optJSONObject("function_call");
+            if (fc != null) {
+                appendField(out.toolName, fc, "name");
+                appendField(out.toolArgs, fc, "arguments");
+            }
+        } catch (Exception e) {
+            // 非 JSON 响应（HTML 网关错误页等）没有可提取的正文，保留 raw 供错误展示
+        }
+    }
+
+    private static boolean parseToolCalls(JSONArray tc, Reply out) {
+        boolean changed = false;
+        for (int i = 0; i < tc.length(); i++) {
+            JSONObject call = tc.optJSONObject(i);
+            if (call == null) continue;
+            int idx = call.optInt("index", 0);
+            if (idx != 0) continue;
+            JSONObject fn = call.optJSONObject("function");
+            if (fn == null) continue;
+            changed |= appendField(out.toolName, fn, "name");
+            changed |= appendField(out.toolArgs, fn, "arguments");
+        }
+        return changed;
+    }
+
+    /** 把字符串字段（或 Anthropic 的分块数组）追加到缓冲；返回是否有新增内容。 */
+    private static boolean appendField(StringBuilder sb, JSONObject o, String key) {
+        Object v = o.opt(key);
+        if (v == null || v == JSONObject.NULL) return false;
+        int before = sb.length();
+        if (v instanceof String) {
+            sb.append((String) v);
+        } else if (v instanceof JSONArray) {
+            JSONArray parts = (JSONArray) v;
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject part = parts.optJSONObject(i);
+                if (part == null) continue;
+                String ty = text(part, "type");
+                if (ty.length() > 0 && !"text".equals(ty)) continue;
+                sb.append(text(part, "text"));
+            }
+        }
+        return sb.length() > before;
+    }
+
+    /** 取字符串字段，显式 null 返回空串（4.4 的 optString 对 null 会返回 "null"）。 */
+    private static String text(JSONObject o, String key) {
+        if (o == null) return "";
+        if (o.isNull(key)) return "";
+        String s = o.optString(key, "");
+        return s == null || "null".equals(s) ? "" : s;
+    }
+
+    private static String readLimited(InputStream in, int max) {
+        if (in == null) return "";
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            char[] buf = new char[1024];
+            int n;
+            while ((n = r.read(buf)) > 0) {
+                sb.append(buf, 0, n);
+                if (sb.length() >= max) break;
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (r != null) {
+                try {
+                    r.close();
+                } catch (Exception ignored) {
+                    // 读错误体失败不影响主流程
+                }
+            }
+        }
+    }
+
+    // ---- 文案转换 ----
+
     private static String roundReason(VisionJudge.Round r) {
         if (r.note != null && r.note.length() > 0) return r.note;
         return reasonText(r.reason, r.arg);
     }
 
-    /** 把两轮汇总的原因翻成人话。 */
     private static String resultReason(VisionJudge.Result r) {
         if (r.note != null && r.note.length() > 0) return r.note;
         return reasonText(r.reason, r.arg);
     }
 
-    /** 原因码到界面文案。{@link VisionJudge} 只给码，文字在这里取。 */
     private static String reasonText(int reason, String arg) {
         switch (reason) {
             case VisionJudge.REASON_NO_BODY:
@@ -590,500 +1029,5 @@ final class CapabilityProbe {
             default:
                 return "";
         }
-    }
-
-    /** 发一张图问数字，返回这一轮的结论；答复里带上端点拒绝、网络失败的原因。 */
-    private static VisionJudge.Round askNumber(String url, ProviderInfo snap, String model,
-            String imageBase64, String answer, String answerCn) {
-        VisionJudge.Round out = new VisionJudge.Round();
-        Raw v = post(url, snap.apiKey, visionBody(snap, model, imageBase64), VISION_TIMEOUT_MS);
-        if (v.error != null) {
-            out.note = ProviderTester.explainNetwork(snap, v.error);
-            return out;
-        }
-        if (v.httpCode >= 200 && v.httpCode < 300) {
-            return VisionJudge.judge(v.body, answer, answerCn);
-        }
-        if (visionRejection(v.httpCode)) {
-            out.correct = Boolean.FALSE;
-            out.note = Strings.get(R.string.capabilityprobe_013,
-                    ProviderTester.shortError(v.body));
-            return out;
-        }
-        out.note = ProviderTester.describeFailure(snap, v.httpCode, v.body, model);
-        return out;
-    }
-
-    /** 探测收尾：把结论整理成一句人能看懂的备注。 */
-    private static Report finish(Report rep, List<String> levels, Boolean vision,
-            boolean unverifiable) {
-        StringBuilder sb = new StringBuilder();
-        if (levels != null && levels.size() > 0) {
-            sb.append(Strings.get(R.string.capabilityprobe_014, ThinkingLevels.describe(levels)));
-            if (unverifiable) sb.append(Strings.get(R.string.capabilityprobe_015));
-        }
-        if (rep.levelsSkipped && rep.thinkingFormat.length() > 0) {
-            // 只测了开关：如实写成「能打开」，不把没测的档位说成支持或被拒
-            if (sb.length() > 0) sb.append("；");
-            sb.append(Strings.get(R.string.capabilityprobe_025,
-                    Strings.get(R.string.capabilityprobe_026)));
-        }
-        if (vision != null) {
-            if (sb.length() > 0) sb.append("；");
-            if (vision.booleanValue()) {
-                sb.append(Strings.get(R.string.capabilityprobe_016));
-            } else {
-                sb.append(Strings.get(R.string.capabilityprobe_017));
-                if (rep.visionNote.length() > 0) {
-                    sb.append("（").append(rep.visionNote).append("）");
-                }
-            }
-        } else if (rep.visionNote.length() > 0) {
-            if (sb.length() > 0) sb.append("；");
-            sb.append(rep.visionNote);
-        }
-        if (rep.offBlocked) {
-            if (sb.length() > 0) sb.append("；");
-            sb.append(Strings.get(R.string.capabilityprobe_024));
-        }
-        if (rep.note.length() > 0) {
-            if (sb.length() > 0) sb.append("；");
-            sb.append(rep.note);
-        }
-        rep.note = sb.toString();
-        if (rep.error == null) rep.error = "";
-        return rep;
-    }
-
-    /**
-     * 这一档的推理痕迹有多大：优先取推理 token 数，其次取推理正文的长度。
-     *
-     * <p>0 表示「没有任何痕迹」。分档对照时用的是这个量而不是布尔值——
-     * 只看有无，端点随便抖一个字就会被判成「这一档生效了」。
-     */
-    static int reasoningSignal(String body) {
-        if (body == null || body.length() == 0) return 0;
-        Signal sig = signalOf(body);
-        if (sig.reasoningTokens > 0) return sig.reasoningTokens;
-        String text = sig.reasoningText;
-        if (text == null || text.trim().length() == 0) return 0;
-        // 没有 token 计数时按推理正文的长度估：中文约 1.5 字/token
-        return Math.max(1, text.trim().length() * 2 / 3);
-    }
-
-    /**
-     * 一次回复里的两样痕迹：单独的推理正文，以及用量里的推理 token。
-     *
-     * <p><b>为什么要分开</b>：两者是不同层级的证据。
-     * <ul>
-     *   <li>推理正文（{@code reasoning_content}）说明端点确实在思考并把过程透了出来；</li>
-     *   <li>推理 token 只说明内部算了，正文里一个字的思考都看不到。</li>
-     * </ul>
-     * 档位强度只能靠推理正文比较——用量里的推理 token 受温度与问题复杂度影响，
-     * 同一档连发两次就能差三成，拿它比档位等于在噪声里找信号。
-     */
-    static final class Signal {
-        final String reasoningText;
-        final int reasoningTokens;
-        /** 正文（content）的长度：没有推理正文时可判断「是不是答了」。 */
-        final int contentChars;
-
-        Signal(String reasoningText, int reasoningTokens, int contentChars) {
-            this.reasoningText = reasoningText;
-            this.reasoningTokens = reasoningTokens;
-            this.contentChars = contentChars;
-        }
-    }
-
-    /** 从响应体里取两类痕迹。 */
-    static Signal signalOf(String body) {
-        if (body == null || body.length() == 0) return new Signal(null, 0, 0);
-        int tokens = firstInt(body, "reasoning_tokens");
-        if (tokens <= 0) tokens = firstInt(body, "thinking_tokens");
-        String text = firstText(body, "reasoning_content");
-        if (text == null) text = firstText(body, "reasoning");
-        int content = 0;
-        try {
-            JSONObject o = new JSONObject(body);
-            JSONArray ch = o.optJSONArray("choices");
-            if (ch != null && ch.length() > 0) {
-                JSONObject m = ch.optJSONObject(0) == null ? null
-                        : ch.optJSONObject(0).optJSONObject("message");
-                if (m != null) {
-                    String c = m.optString("content", "");
-                    content = c == null ? 0 : c.trim().length();
-                }
-            }
-            JSONObject u = o.optJSONObject("usage");
-            UsageView uv = UsageView.of(u);
-            if (tokens <= 0 && uv.reasoning > 0) tokens = uv.reasoning;
-        } catch (Throwable ignored) {
-            // 结构不认识就按上面的字符串扫描结果处理
-        }
-        return new Signal(text, Math.max(0, tokens), content);
-    }
-
-    /**
-     * 回复是否被输出上限截断（用量里的输出量顶到 max_tokens）。
-     *
-     * <p>Anthropic 一类的端点不写 {@code completion_tokens}，只写
-     * {@code output_tokens}；只认前者时这类端点永远判不出截断。
-     */
-    private static boolean truncated(String body, int maxTokens) {
-        if (body == null || body.length() == 0) return false;
-        int ct = -1;
-        try {
-            UsageView uv = UsageView.of(new JSONObject(body).optJSONObject("usage"));
-            ct = uv.output;
-        } catch (Throwable ignored) {
-            // 结构不认识：退回字符串扫描
-        }
-        if (ct <= 0) {
-            ct = firstInt(body, "completion_tokens");
-            if (ct <= 0) ct = firstInt(body, "output_tokens");
-        }
-        return ct > 0 && ct >= maxTokens - 1;
-    }
-
-    /** 各档位的痕迹量是否拉开差距：最大与最小的差达到最大值的 20%（至少 8）。 */
-    static boolean spread(List<Integer> signals) {
-        if (signals == null || signals.size() < 2) return false;
-        int max = -1;
-        int min = Integer.MAX_VALUE;
-        for (int i = 0; i < signals.size(); i++) {
-            int v = signals.get(i).intValue();
-            if (v > max) max = v;
-            if (v < min) min = v;
-        }
-        int need = Math.max(8, max / 5);
-        return max - min >= need;
-    }
-
-    /** 取 JSON 里某个整数字段的值（不看层级，端点把它放在哪一层都认）。 */
-    private static int firstInt(String body, String key) {
-        int at = body.indexOf("\"" + key + "\"");
-        while (at >= 0) {
-            int p = at + key.length() + 2;
-            while (p < body.length() && (body.charAt(p) == ' ' || body.charAt(p) == ':')) p++;
-            int q = p;
-            while (q < body.length() && Character.isDigit(body.charAt(q))) q++;
-            if (q > p) {
-                try {
-                    return Integer.parseInt(body.substring(p, q));
-                } catch (NumberFormatException ignored) {
-                    return 0;
-                }
-            }
-            at = body.indexOf("\"" + key + "\"", at + key.length() + 2);
-        }
-        return 0;
-    }
-
-    /** 取 JSON 里某个字符串字段的值；没有则返回 null。 */
-    private static String firstText(String body, String key) {
-        int at = body.indexOf("\"" + key + "\"");
-        if (at < 0) return null;
-        int p = at + key.length() + 2;
-        while (p < body.length() && (body.charAt(p) == ' ' || body.charAt(p) == ':')) p++;
-        if (p >= body.length() || body.charAt(p) != '"') return null;
-        StringBuilder sb = new StringBuilder();
-        int q = p + 1;
-        while (q < body.length() && body.charAt(q) != '"') {
-            char c = body.charAt(q);
-            if (c == '\\' && q + 1 < body.length()) {
-                char n = body.charAt(q + 1);
-                // 码点转义按长度折算即可，不必真的解码：这里只比较长短
-                sb.append(n == 'u' ? 'x' : n);
-                q += n == 'u' ? 6 : 2;
-                continue;
-            }
-            sb.append(c);
-            q++;
-        }
-        return sb.toString();
-    }
-
-    /**
-     * 回复里有没有「真的思考过」的痕迹。
-     *
-     * <p>这是逐档 200 之外唯一可用的实证：能关/开思考的端点通常在
-     * {@code reasoning_content} 或 {@code completion_tokens_details.reasoning_tokens}
-     * 里留下记录。两者都没有时只能说「不可验证」，不能反推支持。
-     */
-    static boolean hasReasoningEvidence(String body) {
-        if (body == null || body.length() == 0) return false;
-        String t = body.toLowerCase(Locale.US);
-        int at = t.indexOf("reasoning_content");
-        if (at >= 0 && fieldHasText(t, at + "reasoning_content".length())) return true;
-        at = t.indexOf("\"reasoning\"");
-        if (at >= 0 && fieldHasText(t, at + "\"reasoning\"".length())) return true;
-        at = t.indexOf("reasoning_tokens");
-        if (at >= 0) {
-            int p = at + "reasoning_tokens".length();
-            while (p < t.length() && (t.charAt(p) == ' ' || t.charAt(p) == ':')) p++;
-            int q = p;
-            while (q < t.length() && Character.isDigit(t.charAt(q))) q++;
-            if (q > p) {
-                try {
-                    if (Integer.parseInt(t.substring(p, q)) > 0) return true;
-                } catch (NumberFormatException ignored) {
-                    // 数字过长按「没有」处理，不影响结论
-                }
-            }
-        }
-        return false;
-    }
-
-    /** 字段值是不是非空字符串（{@code "reasoning_content":"..."} 里有内容）。 */
-    private static boolean fieldHasText(String s, int from) {
-        int i = from;
-        while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == ':')) i++;
-        if (i >= s.length() || s.charAt(i) != '"') return false;
-        int j = i + 1;
-        while (j < s.length() && s.charAt(j) != '"') {
-            if (s.charAt(j) != ' ' && s.charAt(j) != '\n') return true;
-            j++;
-        }
-        return false;
-    }
-
-    /**
-     * 一条「关闭请求」的原始响应，离线判断用的入口。
-     *
-     * @return 关闭请求带上的字段在响应里有没有被证明生效：
-     *         响应里没有推理正文即为生效（true），有推理正文为未生效（false），
-     *         响应体不可用返回 null
-     */
-    static Boolean offFieldsHonored(String body, int httpCode) {
-        if (httpCode < 200 || httpCode >= 300 || body == null || body.length() == 0) return null;
-        return !hasText(signalOf(body).reasoningText);
-    }
-
-    /** 400/422 视为「参数不被接受」；其余 4xx/5xx 不是档位本身的问题。 */
-    private static boolean isRejection(int code) {
-        return code == 400 || code == 422;
-    }
-
-    /** 图片请求里，这几个状态码表示「不接受图片」；其余 4xx/5xx 不归因于图片本身。 */
-    private static boolean visionRejection(int code) {
-        return code == 400 || code == 413 || code == 415 || code == 422;
-    }
-
-    // ---- 请求体 ----
-
-    /**
-     * 按提供商声明的思考参数形态生成单档请求体。
-     *
-     * <p>与 {@link ChatTransport#buildRequestBody} 保持同一套写法，否则探测通过、
-     * 真实聊天却 400，结论就没意义了。
-     */
-    static String thinkingBody(ProviderInfo p, String model, String level) {
-        return thinkingBody(p, model, level, true);
-    }
-
-    /**
-     * @param includeThinking 是否带思考参数。带上应答格式（非流式）与探针问题，
-     *                        与真实聊天一致；分析推理痕迹时用不带思考的同题请求
-     *                        做基线，两者之差才是思考真正用掉的量。
-     */
-    static String thinkingBody(ProviderInfo p, String model, String level, boolean includeThinking) {
-        try {
-            JSONObject body = baseBody(model, probeMaxTokens(level));
-            if (includeThinking) {
-                String pName = p.thinkingParamName;
-                if (pName == null || pName.trim().length() == 0) pName = "thinking";
-                if ("boolean".equals(p.thinkingType)) {
-                    body.put(pName, true);
-                    body.put("thinking_budget", probeBudget(level));
-                } else {
-                    JSONObject t = new JSONObject();
-                    t.put("type", "enabled");
-                    body.put(pName, t);
-                    // Anthropic 开启思考必须给预算，漏了会被 400 记成「档位不支持」
-                    if (ReasoningProfiles.needsBudget(model)) {
-                        body.put("thinking_budget", probeBudget(level));
-                    }
-                    String effort = ThinkingLevels.reasoningEffort(level);
-                    if (effort != null) body.put("reasoning_effort", effort);
-                }
-            }
-            JSONArray msgs = new JSONArray();
-            JSONObject m = new JSONObject();
-            m.put("role", "user");
-            m.put("content", THINK_ASK);
-            msgs.put(m);
-            body.put("messages", msgs);
-            return body.toString();
-        } catch (Exception e) {
-            return "{\"model\":\"" + model + "\",\"max_tokens\":" + THINKING_MIN_TOKENS
-                    + ",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
-        }
-    }
-
-    /**
-     * 关闭请求体：与真实聊天同一套关闭字段，只是换成探测问题、非流式。
-     */
-    static String offBody(ProviderInfo p, String model) {
-        try {
-            JSONObject body = baseBody(model, OFF_MAX_TOKENS);
-            JSONArray msgs = new JSONArray();
-            JSONObject m = new JSONObject();
-            m.put("role", "user");
-            m.put("content", THINK_ASK);
-            msgs.put(m);
-            body.put("messages", msgs);
-            // 与聊天完全一致：关闭字段一次写全，是否真的关掉由响应里有没有推理
-            // 痕迹来判定，不靠提示词压制。
-            ThinkingOff.apply(body, p, model);
-            return body.toString();
-        } catch (Exception e) {
-            LogUtil.w(TAG, "build off body failed: %s", e.getMessage());
-            return null;
-        }
-    }
-
-    /** 带一张数字图的请求体，{@code content} 用 OpenAI 的多模态数组格式。 */
-    static String visionBody(ProviderInfo p, String model, String imageBase64) {
-        try {
-            JSONObject body = baseBody(model, VISION_MAX_TOKENS);
-            disableThinking(p, body, model);
-            JSONArray content = new JSONArray();
-            JSONObject text = new JSONObject();
-            text.put("type", "text");
-            text.put("text", VISION_ASK);
-            content.put(text);
-            JSONObject img = new JSONObject();
-            img.put("type", "image_url");
-            JSONObject u = new JSONObject();
-            u.put("url", "data:image/png;base64," + imageBase64);
-            img.put("image_url", u);
-            content.put(img);
-            JSONObject msg = new JSONObject();
-            msg.put("role", "user");
-            msg.put("content", content);
-            JSONArray msgs = new JSONArray();
-            msgs.put(msg);
-            body.put("messages", msgs);
-            return body.toString();
-        } catch (Exception e) {
-            LogUtil.w(TAG, "build vision body failed: %s", e.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * 图片探测显式关掉思考。
-     *
-     * <p>看图任务不需要推理，关掉能让模型直接作答，既快也避开「想完没给正文」的
-     * 空回复。关不掉的端点（不认识这个参数）多半会忽略，不影响判定。
-     */
-    private static void disableThinking(ProviderInfo p, JSONObject body, String model) {
-        // 与聊天共用首选关闭方案：字段形态对了才关得掉，否则看图请求会先被
-        // 推理吃掉额度，返回空正文，模型被误判成「没有视觉能力」。
-        if (!ThinkingOff.apply(body, p, model)) {
-            LogUtil.d(TAG, "no thinking-off plan for %s, vision probe runs with defaults", model);
-        }
-    }
-
-    private static JSONObject baseBody(String model, int maxTokens) throws Exception {
-        JSONObject body = new JSONObject();
-        body.put("model", model);
-        body.put("max_tokens", maxTokens);
-        body.put("stream", false);
-        JSONArray msgs = new JSONArray();
-        JSONObject m = new JSONObject();
-        m.put("role", "user");
-        m.put("content", "hi");
-        msgs.put(m);
-        body.put("messages", msgs);
-        return body;
-    }
-
-    // ---- HTTP ----
-
-    private static final class Raw {
-        int httpCode;
-        String body;
-        String error;
-    }
-
-    private static Raw post(String url, String apiKey, String body) {
-        return post(url, apiKey, body, TIMEOUT_MS);
-    }
-
-    private static Raw post(String url, String apiKey, String body, int timeoutMs) {
-        Raw out = new Raw();
-        if (body == null) {
-            out.error = Strings.get(R.string.capabilityprobe_018);
-            return out;
-        }
-        HttpURLConnection conn = null;
-        final DebugNet.Track cap = DebugNet.track("POST", url);
-        try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            // TLS 兼容必须在任何建连动作之前（getOutputStream 当场握手，之后再换就晚了）
-            if (conn instanceof HttpsURLConnection) {
-                TlsCompat.apply((HttpsURLConnection) conn);
-            }
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(timeoutMs);
-            conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("Accept-Encoding", "identity");
-            if (apiKey != null && apiKey.trim().length() > 0) {
-                conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
-            }
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            byte[] bytes = body.getBytes("UTF-8");
-            conn.setFixedLengthStreamingMode(bytes.length);
-            final String reqHdrs = DebugNet.snapshotHeaders(conn);
-            final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
-            if (rec != null) rec.request(null, body);
-            OutputStream os = conn.getOutputStream();
-            os.write(bytes);
-            os.flush();
-            os.close();
-            out.httpCode = conn.getResponseCode();
-            if (rec != null) rec.status(out.httpCode, DebugNet.readResponseHeaders(conn));
-            InputStream in = out.httpCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            out.body = read(in);
-            if (rec != null) {
-                rec.response(out.body);
-                rec.finish();
-            }
-            LogUtil.d(TAG, "probe POST -> %d (body %d bytes, resp %d chars)",
-                    out.httpCode, bytes.length, out.body == null ? 0 : out.body.length());
-        } catch (Exception e) {
-            out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
-            LogUtil.w(TAG, "probe POST failed: %s", out.error);
-            DebugNet.endTrack(cap, out.error);
-        } finally {
-            DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
-            if (conn != null) conn.disconnect();
-        }
-        return out;
-    }
-
-    private static String read(InputStream in) throws Exception {
-        if (in == null) return "";
-        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        try {
-            char[] buf = new char[2048];
-            int n;
-            while ((n = r.read(buf)) > 0) {
-                sb.append(buf, 0, n);
-                if (sb.length() > 8192) break; // 探测只看状态码，正文留一段错误信息就够
-            }
-        } finally {
-            r.close();
-        }
-        return sb.toString();
-    }
-
-    /** 用户点停止时返回 true，探测在下一个请求前退出。 */
-    interface Stop {
-        boolean stopped();
     }
 }
