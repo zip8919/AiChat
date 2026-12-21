@@ -466,6 +466,10 @@ final class ConversationReader {
      *   <li>{@code image:<序号>|<图片数组 JSON>} —— 交给图片查看器（公式位图也走这里，
      *       查看器按 {@code math} 标记决定是否给「源码」入口）</li>
      *   <li>{@code save:<语言>|<代码正文>} —— 走与聊天页同一个「另存为」流程</li>
+     *   <li>{@code att:<消息下标>|<附件下标>} —— 附件卡片，从本页会话数据取正文</li>
+     *   <li>{@code remote:<标题>|<地址>} —— 图片搜索卡片的原图，下载后进图片查看器</li>
+     *   <li>{@code code:<语言>|<代码正文>} —— 代码块「预览」，进代码预览器</li>
+     *   <li>{@code run:js|<代码正文>} —— 代码块「运行」，进脚本运行器</li>
      * </ul>
      *
      * <p>只读页不注册 JS 桥，这条自定义地址是页面回到原生侧的唯一通道，
@@ -511,6 +515,32 @@ final class ConversationReader {
                 // 查看器自己按 math 标记决定要不要显示「源码」入口。
                 // 这里不再单独弹源码框——那是两套界面，用户点两处会得到两种结果。
                 viewer().showImage(idx, json, tapAt(), web);
+            } else if ("remote".equals(kind)) {
+                // 图片搜索卡片的原图：载荷是「标题|地址」，标题只在第一个 | 之前。
+                // 与聊天页 openRemoteImage 同一个出口（下载→转 data URI→图片查看器），
+                // 页面在点击当下已把缩略图换成转圈，查到图后由查看器出画回调收圈。
+                int bar = data.indexOf('|');
+                if (bar < 0) return;
+                openRemoteImage(data.substring(0, bar), data.substring(bar + 1));
+            } else if ("code".equals(kind)) {
+                // 代码块「预览」：代码预览窗口（与聊天页 previewCode 同一个查看器）
+                int bar = data.indexOf('|');
+                if (bar < 0) return;
+                String lang = data.substring(0, bar).trim();
+                String code = data.substring(bar + 1);
+                if (code.trim().length() == 0) return;
+                viewer().showCode(lang, code, tapAt(), web);
+            } else if ("run".equals(kind)) {
+                // 代码块「运行」：只接 JS，交给脚本运行器（与聊天页 runJs 同一个出口）
+                int bar = data.indexOf('|');
+                if (bar < 0) return;
+                String code = data.substring(bar + 1);
+                if (code.trim().length() == 0) return;
+                try {
+                    activity.startActivity(MainActivity.newJsRunnerIntent(activity, code, "js"));
+                } catch (Throwable t) {
+                    LogUtil.w(TAG, "run js failed: %s", t.getMessage());
+                }
             } else if ("att".equals(kind)) {
                 // 附件：载荷只有「消息下标|附件下标」，正文从本页持有的列表取
                 int bar = data.indexOf('|');
@@ -536,6 +566,67 @@ final class ConversationReader {
             }
         } catch (Throwable t) {
             LogUtil.w(TAG, "viewer url failed (%s): %s", kind, t.getMessage());
+        }
+    }
+
+    /**
+     * 图片搜索卡片的缩略图：下载原图 → 转 data URI → 图片查看器。
+     *
+     * <p>与聊天页 {@code MainActivity.JsBridge.openRemoteImage} 同一个出口。
+     * 页面侧在点击当下把缩略图换成转圈；取图失败要把转圈收掉，否则那张卡片停住。
+     */
+    private void openRemoteImage(final String title, final String url) {
+        if (url == null || url.length() == 0) {
+            releaseOpenBusy();
+            return;
+        }
+        if (url.startsWith("data:image/")) {
+            // 少数结果本身就是 data URI，不必再下载
+            showSingleImage(url, title == null ? "" : title);
+            return;
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                String src = null;
+                String err = null;
+                try {
+                    src = AttachmentFiles.remoteToDataUri(url, 1600);
+                } catch (Exception e) {
+                    err = e.getMessage();
+                } catch (OutOfMemoryError e) {
+                    err = Strings.get(R.string.mainactivity_090);
+                }
+                final String data = src;
+                final String error = err;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isGone()) return;
+                        if (data == null) {
+                            AcToast.showLong(activity, Strings.get(R.string.mainactivity_091,
+                                    error == null ? Strings.get(R.string.mainactivity_014) : error));
+                            releaseOpenBusy();
+                            return;
+                        }
+                        showSingleImage(data, title == null ? "" : title);
+                    }
+                });
+            }
+        }, "aichat-reader-remote").start();
+    }
+
+    /** 单张远程图交给图片查看器；页面上的转圈由查看器出画回调（releasePageBusy）收掉。 */
+    private void showSingleImage(String src, String alt) {
+        try {
+            JSONArray arr = new JSONArray();
+            JSONObject o = new JSONObject();
+            o.put("src", src);
+            o.put("alt", alt);
+            o.put("type", "raster");
+            arr.put(o);
+            viewer().showImage(0, arr.toString(), tapAt(), web);
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "showSingleImage failed: %s", t.getMessage());
+            releaseOpenBusy();
         }
     }
 
@@ -612,13 +703,17 @@ final class ConversationReader {
         }, 300);
     }
 
-    /** 收起页面上附件卡片的「打开中」转圈（与聊天页同一个入口）。 */
+    /** 收起页面上被点元素的「打开中」转圈（与查看器同一个入口与同一份实现）。 */
     private void releaseOpenBusy() {
         WebView v = web;
         if (v == null) return;
         try {
-            // 不用 evaluateJavascript：minSdk 18 上有这个方法的机型不一定都有实现
-            v.loadUrl("javascript:window.__acOpenDone&&window.__acOpenDone()");
+            if (Build.VERSION.SDK_INT >= 19) {
+                v.evaluateJavascript("window.__acOpenDone&&window.__acOpenDone()", null);
+            } else {
+                v.loadUrl("javascript:" + TextKit.forJsUrl(
+                        "window.__acOpenDone&&window.__acOpenDone()"));
+            }
         } catch (Throwable t) {
             LogUtil.w(TAG, "releaseOpenBusy failed: %s", t.getMessage());
         }
@@ -647,9 +742,9 @@ final class ConversationReader {
      * {@code shouldOverrideUrlLoading}，在那台词典笔的 WebView 上根本不触发：
      * 图片、表格、代码点击全靠这条地址，结果是「只读页点了没反应」。只读页原本
      * 不挂 JS 桥是为了让页面碰不到 Java，现在改成白名单桥——只在
-     * {@link #handleViewerUrl} 的四类动作里挑，页面拿不到别的入口。
+     * {@link #handleViewerUrl} 的动作白名单里挑，页面拿不到别的入口。
      *
-     * <p>四类动作都与聊天页同一个实现（{@link ViewerController} / {@link ExportHelper}），
+     * <p>动作都与聊天页同一个实现（{@link ViewerController} / {@link ExportHelper}），
      * 只是调用方不同，语义上仍然改不动会话数据。
      */
     private final class ReadonlyBridge {
