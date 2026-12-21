@@ -67,10 +67,7 @@ public class WebSearchTool {
             search.put("type", "function");
             JSONObject searchFn = new JSONObject();
             searchFn.put("name", TOOL_SEARCH);
-            searchFn.put("description",
-                    "联网搜索网页。仅在用户明确要求搜索、查询最新或实时信息（新闻、价格、天气、版本等），"
-                            + "或问题必须依赖外部资料时调用。常识、计算、推理、写作、代码和闲聊直接回答，不要搜索。"
-                            + "使用结果时引用来源链接，只陈述实际返回的内容；搜索失败就如实说明。");
+            searchFn.put("description", "搜索网页，返回标题、链接与摘要。");
             JSONObject searchParams = new JSONObject();
             searchParams.put("type", "object");
             JSONObject searchProps = new JSONObject();
@@ -94,8 +91,7 @@ public class WebSearchTool {
             fetch.put("type", "function");
             JSONObject fetchFn = new JSONObject();
             fetchFn.put("name", TOOL_FETCH);
-            fetchFn.put("description",
-                    "抓取指定网页的正文并以 Markdown 返回。需要继续阅读搜索结果里的某篇网页时调用。");
+            fetchFn.put("description", "获取指定网页正文，以 Markdown 返回。");
             JSONObject fetchParams = new JSONObject();
             fetchParams.put("type", "object");
             JSONObject fetchProps = new JSONObject();
@@ -113,12 +109,9 @@ public class WebSearchTool {
             image.put("type", "function");
             JSONObject imageFn = new JSONObject();
             imageFn.put("name", TOOL_IMAGE);
+            // 编号要写进工具定义：模型回答里点名「第几张」时得有个唯一的号可用
             imageFn.put("description",
-                    "搜索网络图片，返回图片直链与描述。仅在用户明确要图、或需要看外观、图表、海报等视觉内容时调用。"
-                            + "支持图片输入的模型会直接看到图片；不支持时只能拿到链接与描述，"
-                            + "要说明无法直接查看图片，不要臆测画面细节。"
-                            // 编号要写进工具定义：模型回答里点名「第几张」时得有个唯一的号可用
-                            + "每张图带 ref 编号（P1、P2…），引用时写编号。");
+                    "搜索网络图片，返回图片链接与描述。每张图带 ref 编号（P1、P2…）。");
             JSONObject imageParams = new JSONObject();
             imageParams.put("type", "object");
             JSONObject imageProps = new JSONObject();
@@ -144,9 +137,7 @@ public class WebSearchTool {
         time.put("type", "function");
         JSONObject timeFn = new JSONObject();
         timeFn.put("name", TOOL_TIME);
-        timeFn.put("description",
-                "获取设备当前的日期、时间、星期与时区。用户问到当前日期或时间、或回答必须知道今天是哪天时调用；"
-                        + "不要凭训练数据猜测当前日期。");
+        timeFn.put("description", "获取设备当前的日期、时间、星期与时区。");
         JSONObject timeParams = new JSONObject();
         timeParams.put("type", "object");
         timeParams.put("properties", new JSONObject());
