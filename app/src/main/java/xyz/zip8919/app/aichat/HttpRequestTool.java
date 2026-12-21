@@ -54,10 +54,8 @@ final class HttpRequestTool {
         JSONObject fn = new JSONObject();
         fn.put("name", TOOL_HTTP);
         fn.put("description",
-                "直接向指定 URL 发起 HTTP 请求，用于调用 REST API 或获取结构化数据。"
-                        + "默认只能访问公网地址；若被拒绝，说明用户未开启内网访问。响应超过 "
-                        + (responseLimit() / 1024) + " KB 会被截断，"
-                        + "不会自动跟随重定向（3xx 会原样返回状态码与 Location）。");
+                "向指定 URL 发起 HTTP 请求。只允许访问公网地址；响应超过 "
+                        + (responseLimit() / 1024) + " KB 会被截断；不自动跟随重定向。");
 
         JSONObject params = new JSONObject();
         params.put("type", "object");
