@@ -1026,11 +1026,12 @@ final class ChatStreamRunner {
                             long now = System.currentTimeMillis();
                             if (now - lastPush[0] < interval) return;
                             lastPush[0] = now;
-                            renderer.onProgress(st.trace.toString(), display.toString());
-                            // 流式期间抓包条目同步显示已收到的字符数：列表里能看出
-                            // 「这条还在收、已经收了多少」，而不是只有一个进行中徽章
-                            if (cap != null && display != null) {
-                                cap.progress(display.length());
+                            String shown = display == null ? "" : display.toString();
+                            renderer.onProgress(st.trace.toString(), shown);
+                            // 流式期间抓包条目同步保存当前已收到的正文预览：详情页能
+                            // 边等边看已经返回了什么，而不是只有进行中徽章和字数
+                            if (cap != null && shown.length() > 0) {
+                                cap.partial(shown);
                             }
                         }
                     },
@@ -1042,6 +1043,7 @@ final class ChatStreamRunner {
                         public void onFirstByte(long now) {
                             st.firstByteSeen = true;
                             diagEvent(st, "first-byte", "at " + now);
+                            if (cap != null) cap.firstByte();
                         }
 
                         public void onFirstData(long now, int chunks) {
