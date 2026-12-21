@@ -217,23 +217,43 @@ final class MarkdownChunker {
      * 下一次只扫新增的那一截。
      *
      * <p>正文被改写（变短、或前缀变了）时缓存失效，重头扫一次。
+     *
+     * <p>并发安全：这组扫描位置不能放 static 字段——{@code StreamRenderer} 有 2 线程
+     * 渲染池，两帧可能同时进 {@link #insideBlock}，共享字段会互相把对方扫到一半的
+     * 围栏状态覆盖掉，导致「在不在围栏里」的判断随机化、切点漂移。改用
+     * {@link ThreadLocal} 让每个线程各持一份扫描缓存（API 19 可用），单线程内
+     * 行为与原 static 缓存完全一致，多线程互不干扰。
+     *
+     * <p>缓存本身<b>只是性能优化</b>：未命中（换了正文或首次进入）只是从头重扫，
+     * 得到的是同一个「该位置是否在围栏/结构化块内」结果，不改变切点选择。
      */
-    private static String fenceScanSrc = "";
-    private static int fenceScanAt = 0;
-    private static char fenceChar = 0;
-    private static int fenceLen = 0;
+    private static final class FenceScanState {
+        String src = "";
+        int at = 0;
+        char fenceChar = 0;
+        int fenceLen = 0;
+    }
+
+    private static final ThreadLocal<FenceScanState> fenceScan =
+            new ThreadLocal<FenceScanState>() {
+                @Override
+                protected FenceScanState initialValue() {
+                    return new FenceScanState();
+                }
+            };
 
     private static boolean insideBlock(String t, int at) {
         int n = t.length();
         if (at > n) return true;
+        FenceScanState st = fenceScan.get();
         int i;
-        if (!t.startsWith(fenceScanSrc) && !fenceScanSrc.startsWith(t)) {
+        if (!t.startsWith(st.src) && !st.src.startsWith(t)) {
             // 换了一段正文：重头扫
             i = 0;
-            fenceChar = 0;
-            fenceLen = 0;
+            st.fenceChar = 0;
+            st.fenceLen = 0;
         } else {
-            i = Math.min(fenceScanAt, n);
+            i = Math.min(st.at, n);
         }
         // 回退到行首：围栏只在行首识别，从半行中间起扫会漏掉
         while (i > 0 && t.charAt(i - 1) != '\n') i--;
@@ -245,11 +265,11 @@ final class MarkdownChunker {
                     int run = 0, k = j;
                     while (k < n && t.charAt(k) == cc) { run++; k++; }
                     if (run >= 3) {
-                        if (fenceChar == 0) {
-                            fenceChar = cc;
-                            fenceLen = run;
-                        } else if (cc == fenceChar && run >= fenceLen) {
-                            fenceChar = 0;
+                        if (st.fenceChar == 0) {
+                            st.fenceChar = cc;
+                            st.fenceLen = run;
+                        } else if (cc == st.fenceChar && run >= st.fenceLen) {
+                            st.fenceChar = 0;
                         }
                         int nl = t.indexOf('\n', k);
                         i = (nl < 0) ? n : nl + 1;
@@ -259,9 +279,9 @@ final class MarkdownChunker {
             }
             i++;
         }
-        fenceScanSrc = t;
-        fenceScanAt = n;
-        if (fenceChar != 0) return true;
+        st.src = t;
+        st.at = n;
+        if (st.fenceChar != 0) return true;
         return insideStructured(t, at);
     }
 
