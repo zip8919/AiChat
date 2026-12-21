@@ -169,9 +169,14 @@ final class DebugNet {
             Map<String, java.util.List<String>> fields = conn.getHeaderFields();
             if (fields == null || fields.isEmpty()) return "";
             StringBuilder sb = new StringBuilder();
+            // null 键对应 HTTP 状态行（如 HTTP/1.1 200 OK），放在最前面便于详情页直接看原因短语
+            java.util.List<String> statusLine = fields.get(null);
+            if (statusLine != null && !statusLine.isEmpty() && statusLine.get(0) != null) {
+                sb.append(statusLine.get(0)).append('\n');
+            }
             for (Map.Entry<String, java.util.List<String>> en : fields.entrySet()) {
                 String k = en.getKey();
-                if (k == null) continue; // 状态行（null key）
+                if (k == null) continue; // 状态行已加在上面
                 java.util.List<String> vs = en.getValue();
                 if (vs == null || vs.isEmpty()) continue;
                 sb.append(k).append(": ").append(vs.get(0)).append('\n');
@@ -200,6 +205,7 @@ final class DebugNet {
             entry.startedAt = System.currentTimeMillis();
             entry.durationMs = -1;
             entry.code = -1;
+            entry.phase = DebugCapture.PHASE_CONNECTING;
             entry.method = method == null ? "GET" : method;
             entry.url = DebugCapture.maskUrl(url);
             entry.id = "cap-" + entry.startedAt + "-"
@@ -241,14 +247,22 @@ final class DebugNet {
             s.error = e.error;
             s.responseChars = e.responseChars;
             s.responseTruncated = e.responseTruncated;
+            s.phase = e.phase;
+            s.firstByteMs = e.firstByteMs;
+            s.receivedBytes = e.receivedBytes;
             s.active = e.active;
             return s;
         }
 
-        /** 记请求头与请求体（发出前）。 */
+        /**
+         * 记请求头与请求体（发出前）。两项各自独立：只传一项时另一项保持原值，
+         * 避免调用点先经 {@code startTrack(cap, reqHdrs)} 设过请求头、再
+         * {@code request(null, body)} 写请求体时把请求头冲成空串。
+         */
         void request(String headers, String body) {
             try {
-                entry.requestHeaders = headers == null ? "" : headers;
+                entry.phase = DebugCapture.PHASE_WAITING;
+                if (headers != null) entry.requestHeaders = headers;
                 if (body != null) {
                     if (body.length() > DebugCapture.MAX_REQUEST) {
                         entry.requestBody = TextKit.cut(body, DebugCapture.MAX_REQUEST);
@@ -265,7 +279,21 @@ final class DebugNet {
         void status(int code, String responseHeaders) {
             try {
                 entry.code = code;
+                entry.phase = DebugCapture.PHASE_RECEIVING;
+                if (entry.firstByteMs < 0) {
+                    entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
+                }
                 entry.responseHeaders = responseHeaders == null ? "" : responseHeaders;
+                touch();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 收到首个响应正文数据时记下首包耗时（比响应头时刻更精确）。 */
+        void firstByte() {
+            try {
+                entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
+                entry.phase = DebugCapture.PHASE_RECEIVING;
                 touch();
             } catch (Throwable ignored) {
             }
@@ -279,11 +307,36 @@ final class DebugNet {
             try {
                 if (body == null) return;
                 entry.responseChars = body.length();
+                entry.phase = DebugCapture.PHASE_RECEIVING;
+                if (entry.firstByteMs < 0) {
+                    entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
+                }
                 if (body.length() > DebugCapture.MAX_RESPONSE) {
                     entry.responseBody = TextKit.cut(body, DebugCapture.MAX_RESPONSE);
                     entry.responseTruncated = true;
                 } else {
                     entry.responseBody = body;
+                    entry.responseTruncated = false;
+                }
+                touch();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /**
+         * 在途请求的实时正文预览（流式回复已到达的显示内容）。
+         * 只保留开头 {@link DebugCapture#MAX_LIVE_PREVIEW} 字符；完整正文在结束时由
+         * {@link #response} 覆盖。请求头/状态里其它字段不动。
+         */
+        void partial(String text) {
+            try {
+                if (text == null || text.length() == 0) return;
+                entry.responseChars = text.length();
+                entry.responseBody = TextKit.cut(text, DebugCapture.MAX_LIVE_PREVIEW);
+                entry.responseTruncated = text.length() > DebugCapture.MAX_LIVE_PREVIEW;
+                entry.phase = DebugCapture.PHASE_RECEIVING;
+                if (entry.firstByteMs < 0) {
+                    entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
                 }
                 touch();
             } catch (Throwable ignored) {
@@ -295,6 +348,24 @@ final class DebugNet {
             try {
                 if (chars <= entry.responseChars) return;
                 entry.responseChars = chars;
+                entry.phase = DebugCapture.PHASE_RECEIVING;
+                if (entry.firstByteMs < 0) {
+                    entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
+                }
+                touch();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 二进制下载进度：已收到的字节数。调用方负责节流（例如每 120ms 或每 64KB 一次）。 */
+        void progressBytes(long bytes) {
+            try {
+                if (bytes < 0 || bytes <= entry.receivedBytes) return;
+                entry.receivedBytes = bytes;
+                entry.phase = DebugCapture.PHASE_RECEIVING;
+                if (entry.firstByteMs < 0) {
+                    entry.firstByteMs = System.currentTimeMillis() - entry.startedAt;
+                }
                 touch();
             } catch (Throwable ignored) {
             }
