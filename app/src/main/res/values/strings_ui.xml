@@ -1095,7 +1095,7 @@
     <string name="promptmode_008">已恢复内置默认，保存后生效</string>
     <string name="promptmode_009">自定义</string>
     <string name="promptmode_010">内置默认，随应用版本更新</string>
-    <string name="settingsactivity_001">为这段对话生成一个简短标题。</string>
+    <string name="settingsactivity_001">为这段对话生成一个简短标题：3-15 字，只输出标题本身，不要引号、解释或换行。</string>
     <string name="settingsactivity_008">系统提示词已为空</string>
     <string name="settingsactivity_009">清空系统提示词</string>
     <string name="settingsactivity_010">将清空全部 %1$s 字，清空后无法撤销。点「保存」后才会生效。</string>
