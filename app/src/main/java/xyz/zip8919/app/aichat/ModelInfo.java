@@ -23,6 +23,15 @@ public class ModelInfo {
     public boolean supportsVision;
 
     /**
+     * 是否支持工具调用（OpenAI function calling）。
+     *
+     * <p>默认开启：升级前所有模型都会收到 {@code tools} 数组，不能因为新增字段
+     * 就让老配置悄悄失去工具能力。连通性测试测出「模型没有调用工具」时才关掉，
+     * 请求侧据此不再下发 {@code tools}。
+     */
+    public boolean supportsTools = true;
+
+    /**
      * 旧版探测留下的档位集合，逗号分隔（如 {@code low,high,max}）。
      *
      * <p><b>已停用</b>：档位强度实测分不出档间差异（同题同档三次 8 / 968 / 8 token），
@@ -112,6 +121,7 @@ public class ModelInfo {
         m.provider = provider;
         m.supportsThinking = supportsThinking;
         m.supportsVision = supportsVision;
+        m.supportsTools = supportsTools;
         m.thinkingLevels = thinkingLevels;
         m.probedAt = probedAt;
         m.levelsUnverifiable = levelsUnverifiable;
