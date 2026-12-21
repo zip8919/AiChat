@@ -2,17 +2,24 @@ package xyz.zip8919.app.aichat;
 
 import android.content.DialogInterface;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 调试模式的抓包记录页：列表看每一次 HTTP 请求，点开看详情，底部导出 / 清空。
@@ -40,9 +47,13 @@ public class DebugCaptureActivity extends ThemedActivity {
     private static final long POLL_MS = 1000L;
 
     private final List<DebugCapture.Entry> items = new ArrayList<DebugCapture.Entry>();
+    /** 刷新得到的全部记录；筛选只改 {@link #items}，导出与清空仍按全部记录判断。 */
+    private final List<DebugCapture.Entry> allItems = new ArrayList<DebugCapture.Entry>();
     private CaptureAdapter adapter;
     private TextView emptyView;
     private TextView countView;
+    private Spinner filterType;
+    private EditText filterKeyword;
     /** 列表刷新轮询：每秒一拍，在途条目的耗时与完成状态靠它更新。 */
     private final android.os.Handler pollHandler = new android.os.Handler();
     private int seenSeq = -1;
@@ -71,6 +82,7 @@ public class DebugCaptureActivity extends ThemedActivity {
         adapter = new CaptureAdapter();
         list.setAdapter(adapter);
         list.setEmptyView(emptyView);
+        bindFilter();
         list.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
             public void onItemClick(android.widget.AdapterView<?> parent, View view,
                                     int position, long id) {
@@ -86,6 +98,92 @@ public class DebugCaptureActivity extends ThemedActivity {
         clear.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { confirmClear(); }
         });
+    }
+
+    /** 状态筛选下拉 + 关键字输入：都只过滤当前已加载的记录，不额外读盘。 */
+    private void bindFilter() {
+        filterType = (Spinner) findViewById(R.id.debug_capture_filter_type);
+        filterKeyword = (EditText) findViewById(R.id.debug_capture_filter_keyword);
+        String[] types = new String[] {
+                Strings.get(R.string.debugcapture_045),
+                Strings.get(R.string.debugcapture_033),
+                Strings.get(R.string.debugcapture_046),
+                Strings.get(R.string.debugcapture_047),
+                Strings.get(R.string.debugcapture_048),
+                Strings.get(R.string.debugcapture_049),
+                Strings.get(R.string.debugcapture_050)
+        };
+        ArrayAdapter<String> typeAdapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, types);
+        typeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        filterType.setAdapter(typeAdapter);
+        filterType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                applyFilter();
+            }
+
+            public void onNothingSelected(AdapterView<?> parent) {
+                // 下拉关闭但未选中时保留上一次筛选条件
+            }
+        });
+        filterKeyword.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            public void afterTextChanged(Editable s) {
+                applyFilter();
+            }
+        });
+    }
+
+    /**
+     * 按状态类型与关键字过滤当前快照：类型 0 全部、1 进行中、2 2xx、3 3xx、
+     * 4 4xx、5 5xx、6 失败或中断；关键字匹配方法、URL、状态文字与错误。
+     */
+    private void applyFilter() {
+        int type = filterType == null ? 0 : filterType.getSelectedItemPosition();
+        if (type < 0) type = 0;
+        String kw = filterKeyword == null ? "" : filterKeyword.getText().toString().trim().toLowerCase(Locale.US);
+        List<DebugCapture.Entry> filtered = new ArrayList<DebugCapture.Entry>();
+        for (int i = 0; i < allItems.size(); i++) {
+            DebugCapture.Entry e = allItems.get(i);
+            if (e != null && matchesFilter(e, type, kw)) filtered.add(e);
+        }
+        items.clear();
+        items.addAll(filtered);
+        if (adapter != null) adapter.notifyDataSetChanged();
+        updateCount();
+        if (emptyView != null) {
+            emptyView.setText(Strings.get(allItems.isEmpty()
+                    ? R.string.debugcapture_013 : R.string.debugcapture_051));
+        }
+    }
+
+    private boolean matchesFilter(DebugCapture.Entry e, int type, String kw) {
+        if (type == 1) {
+            if (!e.active) return false;
+        } else if (type >= 2 && type <= 5) {
+            if (e.active) return false;
+            if (type == 2 && (e.code < 200 || e.code >= 300)) return false;
+            if (type == 3 && (e.code < 300 || e.code >= 400)) return false;
+            if (type == 4 && (e.code < 400 || e.code >= 500)) return false;
+            if (type == 5 && e.code < 500) return false;
+        } else if (type == 6) {
+            if (e.active || e.code > 0) return false;
+        }
+        if (kw.length() == 0) return true;
+        return containsLower(e.method, kw) || containsLower(e.url, kw)
+                || containsLower(e.error, kw) || containsLower(e.statusText(), kw)
+                || containsLower(e.phaseText(), kw)
+                || (e.code > 0 && String.valueOf(e.code).contains(kw));
+    }
+
+    private static boolean containsLower(String text, String lowerKeyword) {
+        if (text == null || text.length() == 0) return false;
+        return text.toLowerCase(Locale.US).indexOf(lowerKeyword) >= 0;
     }
 
     @Override
@@ -157,15 +255,11 @@ public class DebugCaptureActivity extends ThemedActivity {
                         if (isFinishing()) return;
                         // 已有更新一轮的结果落地了：这一份旧数据丢弃，避免旧数据盖掉新数据
                         if (gen != refreshGen) return;
-                        items.clear();
-                        items.addAll(now);
+                        allItems.clear();
+                        allItems.addAll(now);
                         seenSeq = seq;
-                        if (adapter != null) adapter.notifyDataSetChanged();
+                        applyFilter();
                         if (detailUpdater != null) detailUpdater.run();
-                        updateCount();
-                        if (emptyView != null) {
-                            emptyView.setText(Strings.get(R.string.debugcapture_013));
-                        }
                     }
                 });
             }
@@ -224,22 +318,31 @@ public class DebugCaptureActivity extends ThemedActivity {
      */
     private DebugCapture.Entry findById(String id) {
         if (id == null) return null;
-        for (int i = 0; i < items.size(); i++) {
-            DebugCapture.Entry e = items.get(i);
+        for (int i = 0; i < allItems.size(); i++) {
+            DebugCapture.Entry e = allItems.get(i);
             if (e != null && id.equals(e.id) && e.active) return e;
         }
-        for (int i = 0; i < items.size(); i++) {
-            DebugCapture.Entry e = items.get(i);
+        for (int i = 0; i < allItems.size(); i++) {
+            DebugCapture.Entry e = allItems.get(i);
             if (e != null && id.equals(e.id)) return e;
         }
         return null;
     }
 
-    /** 底部计数：列表条数。 */
+    /** 底部计数：无筛选时显示总条数，有筛选时显示「筛选后 / 总数」。 */
     private void updateCount() {
         if (countView == null) return;
-        countView.setText(items.isEmpty() ? ""
-                : Strings.get(R.string.debugcapture_016, items.size()));
+        if (allItems.isEmpty()) {
+            countView.setText("");
+            return;
+        }
+        boolean filtered = (filterType != null && filterType.getSelectedItemPosition() > 0)
+                || (filterKeyword != null && filterKeyword.getText().toString().trim().length() > 0);
+        if (filtered) {
+            countView.setText(Strings.get(R.string.debugcapture_052, items.size(), allItems.size()));
+        } else {
+            countView.setText(Strings.get(R.string.debugcapture_016, allItems.size()));
+        }
     }
 
     private void copyToClipboard(String text) {
@@ -255,6 +358,23 @@ public class DebugCaptureActivity extends ThemedActivity {
         sb.append(Strings.get(R.string.debugcapture_005)).append(' ').append(e.statusText()).append('\n');
         sb.append(Strings.get(R.string.debugcapture_006)).append(' ')
                 .append(e.durationTextForDisplay()).append('\n');
+        if (e.active) {
+            String phase = e.phaseText();
+            if (phase.length() > 0) {
+                sb.append(Strings.get(R.string.debugcapture_041)).append(' ').append(phase).append('\n');
+            }
+        }
+        if (e.firstByteMs >= 0) {
+            sb.append(Strings.get(R.string.debugcapture_042)).append(' ')
+                    .append(e.firstByteMs).append(" ms\n");
+        }
+        if (e.receivedBytes >= 0) {
+            sb.append(Strings.get(R.string.debugcapture_043,
+                    AttachmentText.formatBytes(e.receivedBytes))).append('\n');
+        }
+        if (e.responseChars > 0) {
+            sb.append(Strings.get(R.string.debugcapture_037, e.responseChars)).append('\n');
+        }
         sb.append(e.method).append(' ').append(e.url).append('\n');
         if (e.requestHeaders != null && e.requestHeaders.length() > 0) {
             sb.append("\n--- ").append(Strings.get(R.string.debugcapture_007)).append(" ---\n");
@@ -290,7 +410,7 @@ public class DebugCaptureActivity extends ThemedActivity {
     // ---------- 导出 / 清空 ----------
 
     private void doExport() {
-        if (items.isEmpty()) {
+        if (allItems.isEmpty()) {
             AcToast.show(this, Strings.get(R.string.debugcapture_022));
             return;
         }
@@ -328,7 +448,7 @@ public class DebugCaptureActivity extends ThemedActivity {
     }
 
     private void confirmClear() {
-        if (items.isEmpty()) {
+        if (allItems.isEmpty()) {
             AcToast.show(this, Strings.get(R.string.debugcapture_025));
             return;
         }
@@ -428,12 +548,12 @@ public class DebugCaptureActivity extends ThemedActivity {
         private String composeMeta(DebugCapture.Entry e) {
             StringBuilder sb = new StringBuilder();
             sb.append(e.durationTextForDisplay());
-            if (e.active) {
-                // 进行中：显示已收到的字符数（流式进度），看出请求确实在走
-                if (e.responseChars > 0) {
-                    sb.append(" · ").append(Strings.get(R.string.debugcapture_037, e.responseChars));
-                }
-            } else if (e.responseBody != null && e.responseBody.length() > 0) {
+            if (e.receivedBytes >= 0) {
+                sb.append(" · ").append(Strings.get(R.string.debugcapture_043,
+                        AttachmentText.formatBytes(e.receivedBytes)));
+            } else if (e.responseChars > 0) {
+                sb.append(" · ").append(Strings.get(R.string.debugcapture_037, e.responseChars));
+            } else if (!e.active && e.responseBody != null && e.responseBody.length() > 0) {
                 sb.append(" · ").append(e.responseBody.length()).append(" B");
             }
             if (e.error != null && e.error.length() > 0) {
