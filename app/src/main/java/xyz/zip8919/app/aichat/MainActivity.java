@@ -76,7 +76,10 @@ public class MainActivity extends ThemedActivity {
     private boolean noticeShown;
     /** 公告已读记录是否已按新规则重置过一次。 */
     private static final String KEY_NOTICE_RESET = "notice_read_reset_v2";
-    /** 按 provider 记住「不支持 stream_options」，值是 boolean，缺省 false。 */
+    /**
+     * 按 provider 记住「不支持 stream_options」的降级时间戳（毫秒）。
+     * 老版本存的是 boolean，读取时按已过期处理，见 {@link #isUsageUnsupported}。
+     */
     private static final String KEY_USAGE_UNSUPPORTED_PREFIX = "usage_unsupported_";
     /** 首次启动说明与免责声明确认过没有。 */
     private static final String KEY_FIRST_LAUNCH_DONE = "first_launch_done";
@@ -422,6 +425,11 @@ public class MainActivity extends ThemedActivity {
         }
 
         configManager.load();
+        String configLoadError = configManager.takeLoadError();
+        if (configLoadError != null) {
+            LogUtil.w(TAG, "config load error: %s", configLoadError);
+            AcToast.showLong(this, Strings.get(R.string.mainactivity_315));
+        }
         // 附件目录搬过一次家（内部私有 → 数据目录）。迁移放后台，绝不阻塞首屏；
         // 没搬完也能用：读取时按文件名兜底解析（AttachmentFiles.resolve）
         new Thread(new Runnable() {
@@ -3261,7 +3269,11 @@ public class MainActivity extends ThemedActivity {
             // 先落一个「消息前 15 字」的兜底标题：自动标题关闭、生成失败或返回空时都保留它
             TitleGenerator.applyFallback(conversationManager, conv, seed);
             if (autoTitle) {
-                TitleGenerator.generate(MainActivity.this, configManager, conversationManager, seed);
+                TitleGenerator.Result tr = TitleGenerator.generate(
+                        MainActivity.this, configManager, conversationManager, seed);
+                if (!tr.started) {
+                    LogUtil.w(TAG, "title generate not started: %s", tr.detail);
+                }
             } else {
                 LogUtil.d(TAG, "auto title disabled, keep fallback title");
             }
@@ -3287,10 +3299,30 @@ public class MainActivity extends ThemedActivity {
         sendStreamingRequest(provider, thinkingLevel, generation, null);
     }
 
-    /** 该 provider 是否已经明确拒绝过 stream_options。 */
+    /** 该 provider 是否仍在 stream_options 降级有效期内。 */
     private boolean isUsageUnsupported(String providerName) {
         if (providerName == null || providerName.length() == 0) return true;
-        return prefs.getBoolean(KEY_USAGE_UNSUPPORTED_PREFIX + providerName, false);
+        String key = KEY_USAGE_UNSUPPORTED_PREFIX + providerName;
+        long ts;
+        try {
+            ts = prefs.getLong(key, 0L);
+        } catch (ClassCastException e) {
+            // 老版本写的是 boolean：视为已过期，让下次请求重试一次；
+            // 仍被拒时 onUsageUnsupported 会覆盖成时间戳，无需迁移写回。
+            Object legacy = null;
+            try {
+                legacy = prefs.getAll().get(key);
+            } catch (Throwable ignored) {
+                // 仅用于日志，取不到原值不影响按过期处理
+            }
+            LogUtil.w(TAG, "usage_unsupported key '%s' legacy value '%s', treated as expired",
+                    key, String.valueOf(legacy));
+            return false;
+        }
+        if (ts <= 0L) return false;
+        long age = System.currentTimeMillis() - ts;
+        // 时钟回拨导致 age<0 时也按过期处理，避免降级状态永不过期
+        return age >= 0 && age < Limits.usageUnsupportedTtlMs;
     }
 
     private void sendStreamingRequest(ProviderInfo provider, String thinkingLevel,
@@ -3556,8 +3588,10 @@ public class MainActivity extends ThemedActivity {
         public void onUsageUnsupported() {
             String name = activeProviderName;
             if (name == null || name.length() == 0) return;
-            prefs.edit().putBoolean(KEY_USAGE_UNSUPPORTED_PREFIX + name, true).apply();
-            LogUtil.w(TAG, "provider '%s' rejected stream_options, usage off for it", name);
+            prefs.edit().putLong(KEY_USAGE_UNSUPPORTED_PREFIX + name,
+                    System.currentTimeMillis()).apply();
+            LogUtil.w(TAG, "provider '%s' rejected stream_options, usage off for %d ms",
+                    name, Limits.usageUnsupportedTtlMs);
         }
 
         public boolean isCurrent(int generation) {
@@ -4388,7 +4422,7 @@ public class MainActivity extends ThemedActivity {
      */
     private void probePageReady() {
         if (conversationWebView == null || !pageLoading) return;
-        if (android.os.Build.VERSION.SDK_INT < 19) {
+        if (!CompatKit.supportsEvaluateJavascript()) {
             // API 18 没有带回调的 evaluateJavascript，只能直接放行
             markPageReady(pageVersion.get());
             return;
@@ -4413,7 +4447,7 @@ public class MainActivity extends ThemedActivity {
             final WebView wv = conversationWebView;
             if (wv == null || !pageLoading) return;
             final int want = pageVersion.get();
-            if (android.os.Build.VERSION.SDK_INT < 19) {
+            if (!CompatKit.supportsEvaluateJavascript()) {
                 markPageReady(want);
                 return;
             }
@@ -4510,7 +4544,7 @@ public class MainActivity extends ThemedActivity {
         if (!lastAppendCheckPending) return;
         lastAppendCheckPending = false;
         final int idx = lastAppendedIdx;
-        if (idx < 0 || android.os.Build.VERSION.SDK_INT < 19) return;
+        if (idx < 0 || !CompatKit.supportsEvaluateJavascript()) return;
         final WebView wv = conversationWebView;
         if (wv == null) return;
         final int versionAtCheck = pageVersion.get();
@@ -5256,16 +5290,12 @@ public class MainActivity extends ThemedActivity {
 
     /** 真正下发一段脚本；调用方负责线程与就绪判断。 */
     private void evalJsNow(WebView wv, String js) {
-        if (android.os.Build.VERSION.SDK_INT >= 19) {
-            try {
-                wv.evaluateJavascript(js, null);
-            } catch (Throwable t) {
-                // 页面正在销毁 / WebView 已 detach：这几帧本来也写不进去了，
-                // 抛出去会让调用方（UI 回调、定时器）整条链断掉
-                LogUtil.w(TAG, "evaluateJavascript failed: %s", String.valueOf(t));
-            }
-        } else {
-            wv.loadUrl("javascript:" + TextKit.forJsUrl(js));
+        try {
+            CompatKit.evalJs(wv, js);
+        } catch (Throwable t) {
+            // 页面正在销毁 / WebView 已 detach：这几帧本来也写不进去了，
+            // 抛出去会让调用方（UI 回调、定时器）整条链断掉
+            LogUtil.w(TAG, "evaluateJavascript failed: %s", String.valueOf(t));
         }
     }
 
@@ -5316,7 +5346,7 @@ public class MainActivity extends ThemedActivity {
      */
     private void readOpenAt(final ViewerController.TapAt cb) {
         if (cb == null) return;
-        if (conversationWebView == null || Build.VERSION.SDK_INT < 19) {
+        if (conversationWebView == null || !CompatKit.supportsEvaluateJavascript()) {
             // API 18 没有 evaluateJavascript，带返回值的取值没有可靠通道：
             // 按「刚点过」处理，与页面接管时的效果一致
             cb.onAt(0L);
