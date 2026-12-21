@@ -599,6 +599,7 @@ public class FeedbackComposeActivity extends ThemedActivity {
                 File dir = new File(getCacheDir(), "feedback-undo");
                 if (!dir.isDirectory() && !dir.mkdirs()) return null;
                 File out = new File(dir, safeName(name));
+                final DebugNet.Track cap = DebugNet.track("GET", url);
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 try {
                     conn.setConnectTimeout(15000);
@@ -606,19 +607,43 @@ public class FeedbackComposeActivity extends ThemedActivity {
                     conn.setRequestProperty("Accept-Encoding", "identity");
                     conn.setRequestProperty("User-Agent", "AiChat-Android");
                     if (conn instanceof HttpsURLConnection) TlsCompat.apply((HttpsURLConnection) conn);
-                    if (conn.getResponseCode() != 200) return null;
+                    final String reqHdrs = DebugNet.snapshotHeaders(conn);
+                    final DebugNet.Recorder rec = DebugNet.startTrack(cap, reqHdrs);
+                    int code = conn.getResponseCode();
+                    if (rec != null) rec.status(code, DebugNet.readResponseHeaders(conn));
+                    if (code != 200) {
+                        if (rec != null) rec.finish();
+                        return null;
+                    }
                     InputStream in = conn.getInputStream();
                     OutputStream os = new FileOutputStream(out);
+                    long total = 0;
+                    long lastTick = 0;
                     try {
                         byte[] buf = new byte[8192];
                         int n;
-                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                        while ((n = in.read(buf)) > 0) {
+                            os.write(buf, 0, n);
+                            total += n;
+                            if (rec != null && total - lastTick >= 65536) {
+                                lastTick = total;
+                                rec.progressBytes(total);
+                            }
+                        }
                     } finally {
                         try { in.close(); } catch (Exception ignored) { }
                         try { os.close(); } catch (Exception ignored) { }
                     }
+                    if (rec != null) {
+                        rec.progressBytes(total);
+                        rec.finish();
+                    }
                     return out.length() > 0 ? out : null;
+                } catch (Exception e) {
+                    DebugNet.endTrack(cap, e.getClass().getSimpleName() + ": " + e.getMessage());
+                    throw e;
                 } finally {
+                    DebugNet.endTrack(cap, Strings.get(R.string.debugcapture_036));
                     conn.disconnect();
                 }
             }
