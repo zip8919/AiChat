@@ -3009,12 +3009,13 @@ final class RendererAssets {
     /**
      * 只读页的点击放大：公式、图片、表格点一下全屏看，代码块补上「复制」。
      *
-     * <p>聊天页这三件事是写在主脚本的 {@code document click} 里、经 {@code window.Android}
-     * 交回原生处理的。只读页故意不挂桥（挂了就又回到「点开就闪退」那条路），
-     * 所以这里单独装一套监听，把要展示的内容交给宿主页面：本页自己的
-     * {@code WebViewClient.shouldOverrideUrlLoading} 收 {@code aichat-view:} 开头的
-     * 自定义地址，再转 {@link ViewerController}。不注册 JavascriptInterface，
-     * 页面里也没有任何一条路径能改写数据。
+     * <p>聊天页这几件事（图片 / 表格放大、链接、代码块复制保存、HTML / SVG 代码预览、
+     * JS 运行、图片搜索卡片放大）是写在主脚本的 {@code document click} 里、经
+     * {@code window.Android} 交回原生处理的。只读页没有这个通用桥，所以这里单独装
+     * 一套监听，把要展示的内容交给宿主页面：代码块上的按钮由 {@code addCopy} 接管，
+     * 其余走 {@code toView()} 的白名单桥（{@code AcReadonly}）或 {@code aichat-view:}
+     * 自定义地址，再转 {@link ViewerController}。只读页的桥只认白名单动作，
+     * 页面里没有任何一条路径能改写会话数据。
      *
      * <p>公式块单独拦一下：生成公式的位图时就带上了原始 LaTeX（{@code alt}），
      * 放大后显示 LaTeX 源码比显示一张模糊的位图更清楚，也方便抄走。
@@ -3022,9 +3023,10 @@ final class RendererAssets {
     static final String READONLY_JS =
             "(function(){" +
             "function toView(qs){" +
-            // 首选白名单桥：只读页把它注册成 AcReadonly 对象，只有 view(kind, data) 一个方法。
-            // 早先只走下面的自定义地址，靠 shouldOverrideUrlLoading 回调——那台词典笔的
-            // WebView 不触发，点了图片、表格、代码都没有反应。地址作为兜底保留。
+            // 首选白名单桥：只读页把它注册成 AcReadonly 对象，只有 view(kind, data) 一个方法，
+            // 只转发白名单里的动作。早先只走下面的自定义地址，靠 shouldOverrideUrlLoading
+            // 回调——那台词典笔的 WebView 不触发，点了图片、表格、代码都没有反应。
+            // 地址作为兜底保留。
             "if(window.AcReadonly&&AcReadonly.view){" +
             "var i=qs.indexOf(':');" +
             // 载荷先按地址解码：桥拿到的是原文，与走地址时 handleViewerUrl 解出来的完全一致
@@ -3100,6 +3102,21 @@ final class RendererAssets {
             "if(ibtn&&ibtn.parentNode)ibtn.parentNode.removeChild(ibtn);" +
             "if(sbtn&&preLang(pre)==='actheme'){sbtn.style.right='56px';sbtn.style.display='';}" +
             "}" +
+            // HTML / SVG 代码块的「预览」与 JS 的「运行」：聊天页这两颗按钮的 onclick 调
+            // window.Android.previewCode / runJs，只读页没有桥，原样留着点了没反应。
+            // 这里只在原按钮上接管 onclick，用 data-ac-ro 记「已接管」，防止重复绑定。
+            "var pbtn=pre.querySelector('.preview-btn');" +
+            "if(pbtn&&pbtn.getAttribute('data-ac-ro')!=='1'){" +
+            "pbtn.setAttribute('data-ac-ro','1');" +
+            "pbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "var code=pre.querySelector('code'),text=code?code.textContent:pre.textContent;" +
+            "toView('code:'+preLang(pre)+'|'+text);};}" +
+            "var rbtn=pre.querySelector('.run-btn');" +
+            "if(rbtn&&rbtn.getAttribute('data-ac-ro')!=='1'){" +
+            "rbtn.setAttribute('data-ac-ro','1');" +
+            "rbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "var code=pre.querySelector('code'),text=code?code.textContent:pre.textContent;" +
+            "toView('run:js|'+text);};}" +
             "})(pres[i]);}" +
             "}" +
             // 页面会陆续补节点（主题折叠、块级公式重排），新插入的 pre 也得接管。
@@ -3114,7 +3131,7 @@ final class RendererAssets {
             "if(pending)return;pending=true;" +
             "setTimeout(function(){pending=false;try{addCopy();}catch(e){}},120);}" +
             "document.addEventListener('click',function(e){" +
-            "var t=e.target,imgEl=null,tableEl=null,linkEl=null,attachEl=null,isBtn=false;" +
+            "var t=e.target,imgEl=null,tableEl=null,linkEl=null,attachEl=null,remoteEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
             // SVG 元素（公式矢量图、图标）没有 tagName，只有 nodeName；直接读
             // t.tagName.toUpperCase() 会在点中 <path> 这类子节点时抛异常，
@@ -3127,6 +3144,10 @@ final class RendererAssets {
             // 附件卡片：卡片上的 onclick 走 window.Android，只读页没有这个桥，
             // 不在这里接住就是「点了没有任何反应」。序号按同类卡片的先后取。
             "if(!attachEl&&(''+t.className).indexOf('attach-item')>=0)attachEl=t;" +
+            // 图片搜索卡片：缩略图是 background-image 的 div，不是 <img>。
+            // 聊天页的 onclick 调 Android.openRemoteImage，只读页没有桥，点下去没反应；
+            // 这里认出它并把原图地址交给宿主去下载、放大。
+            "if(!remoteEl&&(''+t.className).indexOf('tool-img-thumb')>=0)remoteEl=t;" +
             // 块级公式整行居中，图只占中间一小块，两侧留白也算这一块的一部分。
             // 点在留白上找不到 img，会让人以为「这块点不动」，所以往上找时
             // 碰到 .math-block 就把里面的位图当目标。
@@ -3163,6 +3184,19 @@ final class RendererAssets {
             "try{html=new XMLSerializer().serializeToString(tableEl);}" +
             "catch(e3){html=tableEl.outerHTML||'';}" +
             "if(html){busy(tableEl);toView('table:'+html);}return false;}" +
+            "if(remoteEl){" +
+            "e.preventDefault();e.stopPropagation();" +
+            // 原图地址先在行内 style 的 background-image:url('...') 里找；
+            // 找不到再退回卡片 onclick 参数里的 Android.openRemoteImage('url','title')。
+            "var bg=remoteEl.style&&remoteEl.style.backgroundImage?remoteEl.style.backgroundImage:'';" +
+            "var m=/url\\(['\"]?([^'\")]+)['\"]?\\)/.exec(bg);" +
+            "var u=m?m[1]:'';" +
+            "var title='';" +
+            "if(!u&&remoteEl.getAttribute('onclick')){" +
+            "var om=/openRemoteImage\\('([^']*)'\\s*,\\s*'([^']*)'\\)/.exec(remoteEl.getAttribute('onclick'));" +
+            "if(om){u=om[1];title=om[2];}}" +
+            "if(u){busy(remoteEl);toView('remote:'+title+'|'+u);}" +
+            "return false;}" +
             "if(imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
             "var all=[],items=document.querySelectorAll('.msg img, .msg svg'),ci=-1;" +
