@@ -100,7 +100,7 @@ final class ThemePromptStore {
         b.append("Android {android}（API {api}），WebView {webview}，屏幕 {screen} 像素，语言 {locale}。").append('\n');
         b.append("").append('\n');
         b.append("【输出格式（必须遵守）】").append('\n');
-        b.append("只输出一个 ```actheme 代码块，代码块内是完整 JSON。结构：").append('\n');
+        b.append("只输出一个 ```actheme 代码块，代码块内是完整 JSON，不要额外解释。结构：").append('\n');
         b.append("{").append('\n');
         b.append("  \"format\": \"actheme\",").append('\n');
         b.append("  \"version\": 1,").append('\n');
