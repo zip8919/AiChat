@@ -2255,6 +2255,8 @@
     <string name="settingsactivity_081">这个平台还没配置余额接口路径，请在提供商设置里选择平台或填写路径</string>
     <string name="settingsactivity_082">清空标题提示词</string>
     <string name="settingsactivity_083">清空 JS 环境提示词</string>
+    <string name="settingsactivity_084">提示词已修改</string>
+    <string name="settingsactivity_085">改动提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改提示词。</string>
     <string name="providereditactivity_065">用腾讯云访问管理中创建的子账号密钥。查询余额需要费用中心的只读权限（如 QcloudBillingReadOnlyAccess），查看 TokenHub 用量与套餐另需 QcloudTokenHubReadOnlyAccess。只读取余额和用量，不改动账户</string>
     <string name="updatemanager_019">检查更新失败（HTTP %1$d），请稍后再试</string>
     <string name="mainactivity_171">查看详情</string>
@@ -2512,4 +2514,6 @@
     <string name="debugcapture_035">请求还没结束，状态和响应稍后更新。</string>
     <string name="debugcapture_036">请求已中断</string>
     <string name="debugcapture_037">已收到 %1$d 字</string>
+    <string name="mainactivity_315">配置文件读取失败，当前显示的是默认配置。原配置文件还在，没有丢失；可以到设置页重新填写。</string>
+    <string name="presetstore_003">提示词预设读取失败，当前列表为空。原有预设还在，没有丢失。</string>
 </resources>
