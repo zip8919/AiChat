@@ -26,6 +26,15 @@ final class PresetStore {
     static final String KEY_PRESETS = "system_presets";
     static final int MAX_PRESETS = 20;
 
+    /**
+     * 本次进程内最近一次加载失败的待提示标记，由界面一次性取走。
+     *
+     * <p>失败只做内存回退，不写回原文件；{@link #loadFailureNotified} 是进程内闸门：
+     * 提示过一次后，即使随后每次刷新仍读到同一份坏数据，也不会再置位重复弹 toast。
+     */
+    private static volatile boolean loadFailed;
+    private static volatile boolean loadFailureNotified;
+
     /** [0]=名称 [1]=提示词内容。用两条数组而不用 Map，是因为要保留用户排序。 */
     static final class Preset {
         String name;
@@ -55,9 +64,25 @@ final class PresetStore {
             }
         } catch (Exception e) {
             LogUtil.e("PresetStore", "load failed: " + e.getMessage(), e);
+            // 保留原数据不写回，只给界面留一次可见提示
+            if (!loadFailureNotified) loadFailed = true;
             return new ArrayList<Preset>();
         }
         return out;
+    }
+
+    /**
+     * 取走「加载失败」标记；返回 true 表示需要提示用户一次，随后清除。
+     *
+     * <p>成功加载不清除本标记：加载失败可能在界面消费前又被别处成功读一次，不能把
+     * 待提示的失败悄悄抹掉。提示过后由 {@link #loadFailureNotified} 挡住同一进程内
+     * 的后续失败重复提示，坏数据不会在每次刷新时刷屏。
+     */
+    static boolean takeLoadFailed() {
+        if (!loadFailed) return false;
+        loadFailed = false;
+        loadFailureNotified = true;
+        return true;
     }
 
     static boolean save(Context ctx, List<Preset> list) {
