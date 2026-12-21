@@ -67,6 +67,9 @@ final class SseRound {
         /** 被拆进思考块的正文片段（不含标记），用来告诉用户这次拆了什么。 */
         final StringBuilder parked = new StringBuilder();
 
+        /** 解析失败被跳过的坏 JSON data 行数（仅统计，不改变正常解析行为）。 */
+        int badLines;
+
         /** 本次读取采用的草稿剥离方式，见 {@link Park}。 */
         Park park = Park.NONE;
 
@@ -414,6 +417,8 @@ final class SseRound {
                 + " tools=" + r.toolCalls.length()
                 + " empty=" + r.emptyReply
                 + " err=" + (r.error == null ? "-" : "y"));
+        // 坏行只在确实出现时上报，避免正常流多出一条无意义的 0
+        if (r.badLines > 0) shape.mark("bad", r.badLines);
     }
 
     /**
@@ -638,6 +643,7 @@ final class SseRound {
                 try {
                     json = new JSONObject(data);
                 } catch (Exception e) {
+                    r.badLines++;
                     LogUtil.w(TAG, "failed to parse SSE chunk#%d: %s | raw=%s",
                             r.chunks, e.getMessage(), LogUtil.preview(data, 300));
                     continue;
