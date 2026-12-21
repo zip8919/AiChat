@@ -4,12 +4,14 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -17,7 +19,18 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 模型编辑页：可直接选提供商、可当场测连通性（用户需求 Ⅱ-6）。
+ * 模型编辑页：选提供商、填模型 ID，四项连通性测试实时展示 AI 回复。
+ *
+ * <p><b>为什么把「测试连通性」和「能力探测」合成一个按钮</b>：旧版分成
+ * 「测试连通性」（只发一次最小对话）和「探测思考档位与图片输入」两个入口，
+ * 用户得点两次、看两段不同格式的结果，而档位强度其实测不出可信差异。
+ * 现在一次跑完基础连通、工具调用、视觉能力、关闭思考四项，每项下面显示
+ * 模型这次实际回复的内容，测试完的结论直接写回能力开关。
+ *
+ * <p><b>新建模型的保存门禁</b>：新建模型点保存时若本次还没跑过测试，
+ * 弹出选择「开始测试 / 跳过并保存 / 取消」——默认所有能力开关都打开，
+ * 用户可以测试后保存，也可以明确跳过直接保存。已保存过的模型编辑时直接保存，
+ * 不再打扰。
  *
  * <p>模型名（API ID）与显示名分开：请求里永远发 {@code name}，界面上优先显示 displayName。
  * 这个区分很关键——把显示名发出去，端点会直接 404。
@@ -27,27 +40,41 @@ public class ModelEditActivity extends ThemedActivity {
     public static final String EXTRA_MODEL = "model";
     /** 新建时预选的提供商（从提供商编辑页进来）。 */
     public static final String EXTRA_PROVIDER = "provider";
+    /** 从模型详情弹窗点「测试连通性」进来时自动开始测试。 */
+    public static final String EXTRA_AUTO_TEST = "auto_test";
 
     private static final String TAG = "ModelEdit";
 
     private ConfigManager cfg;
     private ModelInfo editing;
 
-    private TextView title, providerInfo, testResult, probeResult;
+    private TextView title, providerInfo;
     private Spinner providerSpinner;
     private EditText nameEt, displayEt;
-    private CheckBox visionCb, thinkingCb;
-    private Button testBtn, saveBtn, deleteBtn, defaultBtn, probeBtn;
+    private CheckBox visionCb, thinkingCb, toolCb;
+    private Button testBtn, saveBtn, deleteBtn, defaultBtn;
+    private LinearLayout testItems;
+
+    /** 一项测试对应的界面控件。 */
+    private static final class TestRow {
+        TextView title;
+        TextView status;
+        TextView reply;
+        TextView note;
+    }
+
+    private final TestRow[] rows = new TestRow[CapabilityProbe.ITEM_COUNT];
 
     /**
-     * 探测得到的「能否关闭思考」结论；null 表示没得出。
+     * 测试得到的「能否关闭思考」结论；null 表示没测出来。
      *
-     * <p>新建模型时 {@link #persistProbe} 还写不了库（记录尚不存在），结论只能
-     * 随保存一起落盘。少了这一步，新建后探测的模型还会保留「关闭」选项。
+     * <p>新建模型时还没法写回配置（记录尚不存在），只能随保存一起落盘。
      */
     private Boolean probedOffBlocked;
-    /** 探测得出的「打开思考用哪种写法」：boolean / object，空串表示没探出来。 */
-    private String probedThinkingFormat = "";
+    /** 本次进入页面后是否已经跑过连通性测试（新建模型保存门禁用）。 */
+    private boolean testedThisSession;
+    /** 本次测试取得结论的时间；新建模型保存时写进 probedAt，列表徽标与「只测未测试」要靠它。 */
+    private long testedAt;
 
     /** 下拉里每一项对应的提供商唯一标识；空串表示「（未指定）」。 */
     private final List<String> providerKeys = new ArrayList<String>();
@@ -63,18 +90,19 @@ public class ModelEditActivity extends ThemedActivity {
 
         title = (TextView) findViewById(R.id.me_title);
         providerInfo = (TextView) findViewById(R.id.me_provider_info);
-        testResult = (TextView) findViewById(R.id.me_test_result);
         providerSpinner = (Spinner) findViewById(R.id.me_provider);
         nameEt = (EditText) findViewById(R.id.me_name);
         displayEt = (EditText) findViewById(R.id.me_display_name);
         visionCb = (CheckBox) findViewById(R.id.me_vision);
         thinkingCb = (CheckBox) findViewById(R.id.me_thinking);
+        toolCb = (CheckBox) findViewById(R.id.me_tool);
         testBtn = (Button) findViewById(R.id.me_test);
         saveBtn = (Button) findViewById(R.id.me_save);
         deleteBtn = (Button) findViewById(R.id.me_delete);
         defaultBtn = (Button) findViewById(R.id.me_set_default);
-        probeBtn = (Button) findViewById(R.id.me_probe);
-        probeResult = (TextView) findViewById(R.id.me_probe_result);
+        testItems = (LinearLayout) findViewById(R.id.me_test_items);
+
+        buildTestRows();
 
         String modelName = getIntent().getStringExtra(EXTRA_MODEL);
         presetProvider = getIntent().getStringExtra(EXTRA_PROVIDER);
@@ -97,9 +125,6 @@ public class ModelEditActivity extends ThemedActivity {
         testBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { runTest(); }
         });
-        probeBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { runProbe(); }
-        });
 
         buildProviderSpinner();
         fillFields();
@@ -112,6 +137,35 @@ public class ModelEditActivity extends ThemedActivity {
         updateProviderInfo();
         LogUtil.i(TAG, "onCreate: %s model=%s provider=%s",
                 editing == null ? "new" : "edit", modelName, presetProvider);
+
+        if (getIntent().getBooleanExtra(EXTRA_AUTO_TEST, false)) {
+            ui.post(new Runnable() {
+                public void run() {
+                    if (!isFinishing()) runTest();
+                }
+            });
+        }
+    }
+
+    /** 把四项测试的结果行放进页面，初始状态都是「等待测试」。 */
+    private void buildTestRows() {
+        int[] titleIds = {
+                R.string.capabilityprobe_027, R.string.capabilityprobe_028,
+                R.string.capabilityprobe_029, R.string.capabilityprobe_030
+        };
+        LayoutInflater inf = LayoutInflater.from(this);
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            View row = inf.inflate(R.layout.item_model_test, testItems, false);
+            TestRow h = new TestRow();
+            h.title = (TextView) row.findViewById(R.id.mt_title);
+            h.status = (TextView) row.findViewById(R.id.mt_status);
+            h.reply = (TextView) row.findViewById(R.id.mt_reply);
+            h.note = (TextView) row.findViewById(R.id.mt_note);
+            h.title.setText(Strings.get(titleIds[i]));
+            h.status.setText(Strings.get(R.string.capabilityprobe_031));
+            rows[i] = h;
+            testItems.addView(row);
+        }
     }
 
     private void buildProviderSpinner() {
@@ -133,7 +187,10 @@ public class ModelEditActivity extends ThemedActivity {
         if (editing == null) {
             title.setText(Strings.get(R.string.modeleditactivity_002));
             deleteBtn.setVisibility(View.GONE);
+            // 新建模型默认打开所有能力开关，测试或跳过都由用户决定
+            visionCb.setChecked(true);
             thinkingCb.setChecked(true);
+            toolCb.setChecked(true);
             selectProvider(presetProvider);
         } else {
             title.setText(editing.label());
@@ -142,12 +199,8 @@ public class ModelEditActivity extends ThemedActivity {
             displayEt.setText(editing.displayName == null ? "" : editing.displayName);
             visionCb.setChecked(editing.supportsVision);
             thinkingCb.setChecked(editing.supportsThinking);
+            toolCb.setChecked(editing.supportsTools);
             selectProvider(editing.provider);
-            // 档位强度不再有实测结论：探过就只说「能关/关不掉 + 能不能看图」，
-            // 不再把旧版的档位集合当成现状展示（那批结论已被一次性清空）
-            if (editing.probedAt > 0) {
-                probeResult.setText(Strings.get(R.string.modeleditactivity_045));
-            }
         }
         updateDefaultButton();
     }
@@ -155,6 +208,10 @@ public class ModelEditActivity extends ThemedActivity {
     /** 已是默认模型时禁用按钮并把文案换掉，避免重复点击产生「设了没反应」的错觉。 */
     private void updateDefaultButton() {
         if (defaultBtn == null) return;
+        if (busy) {
+            defaultBtn.setEnabled(false);
+            return;
+        }
         boolean isDefault = editing != null && cfg.isDefaultModel(editing);
         defaultBtn.setEnabled(!isDefault);
         defaultBtn.setText(isDefault ? Strings.get(R.string.modeleditactivity_005) : Strings.get(R.string.modeleditactivity_006));
@@ -189,55 +246,23 @@ public class ModelEditActivity extends ThemedActivity {
         providerInfo.setText(url + keyState);
     }
 
-    // ---- 测试 ----
+    // ---- 连通性测试（四项） ----
+
+    private void resetRows() {
+        for (int i = 0; i < rows.length; i++) {
+            TestRow r = rows[i];
+            if (r == null) continue;
+            r.status.setText(Strings.get(R.string.capabilityprobe_031));
+            r.status.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            r.reply.setText("");
+            r.reply.setVisibility(View.GONE);
+            r.note.setText("");
+            r.note.setVisibility(View.GONE);
+        }
+    }
 
     /** 用当前输入框的值测试：不用先保存，「填好就能验」是这个按钮存在的意义。 */
     private void runTest() {
-        if (busy) return;
-        String model = nameEt.getText().toString().trim();
-        if (model.length() == 0) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_009));
-            return;
-        }
-        String key = selectedProvider();
-        ProviderInfo p = key.length() == 0 ? null : cfg.getProvider(key);
-        if (p == null) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_010));
-            return;
-        }
-        if (p.apiKey == null || p.apiKey.trim().length() == 0) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_011));
-            return;
-        }
-        busy = true;
-        testBtn.setEnabled(false);
-        testBtn.setText(Strings.get(R.string.modeleditactivity_012));
-        testResult.setText(Strings.get(R.string.modeleditactivity_013, Endpoint.chatUrl(p)));
-        final ProviderInfo snap = p.copy();
-        final String modelId = model;
-        new Thread(new Runnable() {
-            public void run() {
-                final ProviderTester.Result r = ProviderTester.testChat(snap, modelId);
-                ui.post(new Runnable() {
-                    public void run() {
-                        busy = false;
-                        if (isFinishing()) return;
-                        testBtn.setEnabled(true);
-                        testBtn.setText(Strings.get(R.string.modeleditactivity_014));
-                        testResult.setText((r.ok() ? "✓ " : "✗ ") + r.message);
-                        testResult.setTextColor(r.ok() ? 0xFF2E7D32 : 0xFFC62828);
-                        LogUtil.i(TAG, "test model %s@%s -> %s %s", modelId,
-                                snap.name, r.ok() ? "OK" : "FAIL", r.message);
-                    }
-                });
-            }
-        }, "aichat-test-model").start();
-    }
-
-    // ---- 能力探测 ----
-
-    /** 单个模型探测：用当前输入值，结果直接写回两个勾选框，保存时一起落库。 */
-    private void runProbe() {
         if (busy) return;
         String model = nameEt.getText().toString().trim();
         if (model.length() == 0) {
@@ -255,146 +280,189 @@ public class ModelEditActivity extends ThemedActivity {
             return;
         }
         busy = true;
-        probeBtn.setEnabled(false);
-        probeBtn.setText(Strings.get(R.string.modeleditactivity_018));
-        probeResult.setText(Strings.get(R.string.modeleditactivity_019));
+        testBtn.setEnabled(false);
+        testBtn.setText(Strings.get(R.string.capabilityprobe_032));
+        saveBtn.setEnabled(false);
+        updateDefaultButton();
+        resetRows();
         final ProviderInfo snap = p.copy();
         final String modelId = model;
         new Thread(new Runnable() {
             public void run() {
-                final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, modelId, null);
+                final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, modelId,
+                        new CapabilityProbe.Listener() {
+                            public void onItemStart(final int index) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow r = rows[index];
+                                        if (r == null) return;
+                                        r.status.setText(Strings.get(R.string.capabilityprobe_032));
+                                        r.status.setTextColor(ThemeTokens.get(ModelEditActivity.this,
+                                                ThemeTokens.AC_TEXT_SECONDARY));
+                                        r.reply.setText("");
+                                        r.reply.setVisibility(View.GONE);
+                                        r.note.setText("");
+                                        r.note.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+
+                            public void onItemReply(final int index, final String reply) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow r = rows[index];
+                                        if (r == null) return;
+                                        r.reply.setText(reply == null ? "" : reply);
+                                        r.reply.setVisibility(reply == null || reply.length() == 0
+                                                ? View.GONE : View.VISIBLE);
+                                    }
+                                });
+                            }
+
+                            public void onItemDone(final int index, final CapabilityProbe.Item item) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        bindItemResult(index, item);
+                                    }
+                                });
+                            }
+                        }, null);
                 ui.post(new Runnable() {
                     public void run() {
                         busy = false;
                         if (isFinishing()) return;
-                        probeBtn.setEnabled(true);
-                        probeBtn.setText(Strings.get(R.string.modeleditactivity_020));
-                        applyProbe(rep, modelId);
+                        testBtn.setEnabled(true);
+                        testBtn.setText(Strings.get(R.string.activity_model_edit_011));
+                        saveBtn.setEnabled(true);
+                        if (!rep.ok()) {
+                            AcToast.show(ModelEditActivity.this, rep.error);
+                            TestRow r = rows[CapabilityProbe.ITEM_BASIC];
+                            r.status.setText(Strings.get(R.string.capabilityprobe_035));
+                            r.note.setText(rep.error);
+                            r.note.setVisibility(View.VISIBLE);
+                            updateDefaultButton();
+                            return;
+                        }
+                        testedThisSession = true;
+                        applyTestResults(rep, modelId);
+                        updateDefaultButton();
                     }
                 });
             }
-        }, "aichat-probe-model").start();
+        }, "aichat-test-model").start();
+        LogUtil.i(TAG, "connectivity test start: %s@%s", modelId, snap.name);
     }
 
-    private void applyProbe(CapabilityProbe.Report rep, String modelId) {
-        // 视觉与思考开关是两项独立结论：开关没探明白，图片输入的结果也照样落地
-        if (rep.vision != null) visionCb.setChecked(rep.vision.booleanValue());
-
-        // 只测开关时档位列表为空，但「思考可用」这个结论是有的
-        boolean switchOk = rep.levelsSkipped && rep.thinkingFormat.length() > 0;
-        boolean levelsOk = rep.ok() && (!rep.levels.isEmpty() || switchOk);
-        if (!levelsOk && !rep.levelsRejected && rep.vision == null
-                && rep.offSupported == null) {
-            // 一档都没得出，也没探到图片：认证、网络或端点不可用，配置不动
-            probeResult.setTextColor(0xFFC62828);
-            probeResult.setText(Strings.get(R.string.modeleditactivity_021, rep.error));
-            LogUtil.w(TAG, "probe %s failed: %s", modelId, rep.error);
-            return;
-        }
-
-        StringBuilder sb = new StringBuilder();
-        // 关闭能力与视觉是两项独立结论：确认关不掉时随保存一起落盘
-        if (rep.offBlocked) probedOffBlocked = Boolean.TRUE;
-        else if (Boolean.TRUE.equals(rep.offSupported) || rep.offUnverifiable) {
-            // 实测能关、或这次没能判定：清掉旧结论，让「关闭」重新可用
-            probedOffBlocked = Boolean.FALSE;
-        }
-        if (levelsOk) {
-            // 只测了开关：档位强度没有实测结论，六档照常全部可选，配置里也不写档位集合。
-            // 不写「六档支持」这种没测过的结论，也不把没测过当成「被拒绝」。
-            thinkingCb.setChecked(true);
-            probedThinkingFormat = rep.thinkingFormat;
-            sb.append(Strings.get(R.string.modeleditactivity_045));
-        } else if (rep.levelsRejected) {
-            thinkingCb.setChecked(false);
-            // 探到「不吃思考参数」：清掉旧档位记录并取消勾选
-            sb.append(Strings.get(R.string.modeleditactivity_027));
+    private void bindItemResult(int index, CapabilityProbe.Item item) {
+        TestRow r = rows[index];
+        if (r == null) return;
+        String status;
+        int color;
+        if (item.skipped) {
+            status = Strings.get(R.string.capabilityprobe_036);
+            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
+        } else if (item.pass == null) {
+            status = Strings.get(R.string.capabilityprobe_035);
+            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
+        } else if (item.pass.booleanValue()) {
+            status = Strings.get(R.string.capabilityprobe_033);
+            color = 0xFF2E7D32;
         } else {
-            // 探到一半断了：开关保持原样，不拿半截结论改配置。
-            sb.append(Strings.get(R.string.modeleditactivity_028)).append(rep.error);
+            status = Strings.get(R.string.capabilityprobe_034);
+            color = 0xFFC62828;
         }
+        r.status.setText(status);
+        r.status.setTextColor(color);
+        if (item.reply != null && item.reply.length() > 0) {
+            r.reply.setText(item.reply);
+            r.reply.setVisibility(View.VISIBLE);
+        } else {
+            r.reply.setVisibility(View.GONE);
+        }
+        StringBuilder note = new StringBuilder();
+        if (item.note != null && item.note.length() > 0) note.append(item.note);
+        if (item.ms > 0) {
+            if (note.length() > 0) note.append(" · ");
+            note.append(item.ms).append(" ms");
+        }
+        if (note.length() > 0) {
+            r.note.setText(note.toString());
+            r.note.setVisibility(View.VISIBLE);
+        } else {
+            r.note.setVisibility(View.GONE);
+        }
+        LogUtil.i(TAG, "test item %d pass=%s skipped=%s ms=%d note=%s",
+                index, item.pass, item.skipped, item.ms, item.note);
+    }
 
-        if (rep.offBlocked) {
-            // 模型没按关闭字段停下来：说明清楚，但档位里仍保留「关闭」
-            sb.append("\n").append(Strings.get(R.string.capabilityprobe_024));
+    /** 测试完成后把结论写回能力开关，已保存的模型立即落盘。 */
+    private void applyTestResults(CapabilityProbe.Report rep, String modelId) {
+        CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
+        CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
+        CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
+        if (tool.pass != null) toolCb.setChecked(tool.pass.booleanValue());
+        if (vision.pass != null) visionCb.setChecked(vision.pass.booleanValue());
+        if (off.pass != null) {
+            thinkingCb.setChecked(true);
+            // 关不掉 → thinkingOffBlocked=true；能关 → false
+            probedOffBlocked = Boolean.valueOf(!off.pass.booleanValue());
         }
-
-        if (rep.vision != null) {
-            boolean ok = rep.vision.booleanValue();
-            sb.append("\n").append(ok
-                    ? Strings.get(R.string.modeleditactivity_029)
-                    : Strings.get(R.string.modeleditactivity_030));
-            if (!ok && rep.visionNote.length() > 0) {
-                sb.append(Strings.get(R.string.modeleditactivity_031)).append(rep.visionNote).append("。");
-            }
-        } else if (rep.visionNote.length() > 0) {
-            // 图片这一项没得出明确结论：勾选状态保持原样，并把出路写清楚
-            sb.append("\n").append(rep.visionNote)
-                    .append(Strings.get(R.string.modeleditactivity_032));
+        if (tool.pass != null || vision.pass != null || off.pass != null) {
+            testedAt = System.currentTimeMillis();
         }
-        // 有可用项就按常态色显示，两项都没得出可用结论才标红
-        boolean usable = levelsOk || Boolean.TRUE.equals(rep.vision);
-        probeResult.setTextColor(usable
-                ? ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY) : 0xFFC62828);
-        probeResult.setText(sb.toString());
-        LogUtil.i(TAG, "probe %s done: switch=%s vision=%s offBlocked=%s rejected=%s",
-                modelId, rep.thinkingFormat, rep.vision, rep.offBlocked, rep.levelsRejected);
-        // 探测结果当场落库：这个「探明了却看不到」的反馈，根因是结论只存在本页字段里，
-        // 要用户再点一次「保存」才生效，中途返回就全丢了。模型已存在时立即写回配置，
-        // 后面的保存只负责改名字、换提供商这类表单字段。
-        persistProbe(rep);
+        LogUtil.i(TAG, "test done %s: basic=%s tool=%s vision=%s off=%s",
+                modelId, rep.items[CapabilityProbe.ITEM_BASIC].pass, tool.pass,
+                vision.pass, off.pass);
+        if (editing != null) persistTest(rep);
     }
 
     /**
-     * 把探测结论写进已保存的那条模型，并落盘。
+     * 把测试结论写进已保存的那条模型并落盘。
      *
-     * <p>只处理「这条模型已经存在」的情况：新建页面上还没保存的模型不能凭空出现，
-     * 否则用户取消新建后列表里会多一条半成品。
-     *
-     * <p>改名或换提供商之后按唯一键就找不到原记录了，这种情况留给保存流程处理。
+     * <p>只处理「这条模型已经存在且没改名字/提供商」的情况：新建页面上还没保存的模型
+     * 不能凭空出现，改名后按唯一键也找不到原记录，留给保存流程处理。
      */
-    private void persistProbe(CapabilityProbe.Report rep) {
+    private void persistTest(CapabilityProbe.Report rep) {
         if (editing == null) return;
         String name = nameEt.getText().toString().trim();
         String provider = selectedProvider();
         if (!editing.name.equals(name) || !editing.provider.equals(provider)) {
-            LogUtil.d(TAG, "probe persisted on save only: name/provider changed");
+            LogUtil.d(TAG, "test persisted on save only: name/provider changed");
             return;
         }
-        if (rep == null || (!rep.ok() && !rep.levelsRejected && rep.vision == null
-                && rep.offSupported == null)) return;
         ModelInfo target = cfg.findModel(editing.provider, editing.name);
         if (target == null) return;
-        // 视觉与思考开关是两项独立结论，各写各的；档位强度不写（没有实测结论）
-        if (rep.vision != null) {
-            target.supportsVision = rep.vision.booleanValue();
-        }
-        if (probedThinkingFormat.length() > 0) {
-            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
-            // 之后所有走这一家的模型都按实测的形态下发
-            target.supportsThinking = true;
-            target.clearLevels();
-            target.probedAt = System.currentTimeMillis();
-            ProviderInfo pi = cfg.getProvider(provider);
-            if (pi != null) pi.thinkingType = probedThinkingFormat;
-        } else if (rep.levelsRejected) {
-            // 端点明确不吃思考参数：清掉旧档位记录并取消勾选
-            target.clearLevels();
-            target.supportsThinking = false;
-            target.probedAt = System.currentTimeMillis();
-        }
-        // 关闭能力：只有确认「关不掉」才改写；能关或测不出来时保持原值
-        if (rep.offBlocked) {
-            target.thinkingOffBlocked = true;
-        } else if (Boolean.TRUE.equals(rep.offSupported) || rep.offUnverifiable) {
-            // 实测能关、或这次没能判定（换了写法、端点行为变了）：清掉旧结论，
-            // 让「关闭」重新可用。测不出来绝不能保存成「关不掉」。
-            target.thinkingOffBlocked = false;
-        }
+        applyReportToModel(target, rep);
         cfg.bumpProbeRevision();
         cfg.save();
-        LogUtil.i(TAG, "probe persisted: %s@%s thinking=%s vision=%s",
-                target.name, target.provider, target.supportsThinking, target.supportsVision);
+        LogUtil.i(TAG, "test persisted: %s@%s tools=%s vision=%s thinking=%s offBlocked=%s",
+                target.name, target.provider, target.supportsTools,
+                target.supportsVision, target.supportsThinking, target.thinkingOffBlocked);
+    }
+
+    /** 把一项报告里的可用结论写进模型配置；未判定的项保持原值。 */
+    private static void applyReportToModel(ModelInfo target, CapabilityProbe.Report rep) {
+        boolean any = false;
+        CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
+        CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
+        CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
+        if (tool.pass != null) {
+            target.supportsTools = tool.pass.booleanValue();
+            any = true;
+        }
+        if (vision.pass != null) {
+            target.supportsVision = vision.pass.booleanValue();
+            any = true;
+        }
+        if (off.pass != null) {
+            target.supportsThinking = true;
+            target.thinkingOffBlocked = !off.pass.booleanValue();
+            any = true;
+        }
+        if (any) target.probedAt = System.currentTimeMillis();
     }
 
     // ---- 保存 / 删除 ----
@@ -410,7 +478,8 @@ public class ModelEditActivity extends ThemedActivity {
      *                    setDefaultModel 只改内存，早先的代码把 save 写在它前面，
      *                    改名后同步默认模型的那次修改其实一次都没落盘。
      */
-    private void saveInternal(boolean makeDefault) {
+    private void saveInternal(final boolean makeDefault) {
+        if (busy) return;
         String name = nameEt.getText().toString().trim();
         String display = displayEt.getText().toString().trim();
         String provider = selectedProvider();
@@ -432,6 +501,34 @@ public class ModelEditActivity extends ThemedActivity {
             nameEt.requestFocus();
             return;
         }
+        if (editing == null && !testedThisSession) {
+            // 新建模型还没测过连通性：给一次「先测或跳过保存」的选择
+            AcDialog.builder(this)
+                    .setTitle(Strings.get(R.string.modeleditactivity_048))
+                    .setMessage(Strings.get(R.string.modeleditactivity_049))
+                    .setPositiveButton(Strings.get(R.string.modeleditactivity_051),
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    runTest();
+                                }
+                            })
+                    .setNeutralButton(Strings.get(R.string.modeleditactivity_050),
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    doSave(makeDefault, true);
+                                }
+                            })
+                    .setNegativeButton(Strings.get(R.string.modeleditactivity_052), null)
+                    .show();
+            return;
+        }
+        doSave(makeDefault, false);
+    }
+
+    private void doSave(boolean makeDefault, boolean skippedTest) {
+        String name = nameEt.getText().toString().trim();
+        String display = displayEt.getText().toString().trim();
+        String provider = selectedProvider();
         boolean creating = editing == null;
         ModelInfo target = creating ? new ModelInfo() : editing;
         // 唯一键在改字段之前取：改完 name/provider 后旧键就还原不出来了。
@@ -443,16 +540,11 @@ public class ModelEditActivity extends ThemedActivity {
         target.provider = provider;
         target.supportsVision = visionCb.isChecked();
         target.supportsThinking = thinkingCb.isChecked();
-        // 档位集合不再写入：档位强度没有实测结论，探测结论在 applyProbe 里当场落库。
-        if (probedThinkingFormat.length() > 0) {
-            // 端点实际认哪种开关写法，比按模型名猜的准：写入提供商配置，
-            // 之后所有走这一家的模型都按实测的形态下发
-            ProviderInfo pi = cfg.getProvider(provider);
-            if (pi != null) pi.thinkingType = probedThinkingFormat;
-        }
+        target.supportsTools = toolCb.isChecked();
         if (probedOffBlocked != null) {
             target.thinkingOffBlocked = probedOffBlocked.booleanValue();
         }
+        if (testedAt > 0) target.probedAt = testedAt;
         if (creating) {
             cfg.getModels().add(target);
         }
@@ -466,10 +558,13 @@ public class ModelEditActivity extends ThemedActivity {
         }
         // 默认模型的变更必须在这里落盘：上面的 setDefaultModel 只动内存
         cfg.save();
-        AcToast.show(this, makeDefault ? Strings.get(R.string.modeleditactivity_037) : Strings.get(R.string.modeleditactivity_038));
-        LogUtil.i(TAG, "save: %s@%s vision=%s thinking=%s new=%s",
+        AcToast.show(this, skippedTest
+                ? Strings.get(R.string.modeleditactivity_053)
+                : (makeDefault ? Strings.get(R.string.modeleditactivity_037)
+                        : Strings.get(R.string.modeleditactivity_038)));
+        LogUtil.i(TAG, "save: %s@%s vision=%s thinking=%s tools=%s new=%s tested=%s",
                 target.name, target.provider, target.supportsVision,
-                target.supportsThinking, creating);
+                target.supportsThinking, target.supportsTools, creating, testedThisSession);
         finish();
     }
 
