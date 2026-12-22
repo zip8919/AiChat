@@ -2258,6 +2258,13 @@
     <string name="settingsactivity_084">提示词已修改</string>
     <string name="settingsactivity_085">改动提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改提示词。</string>
     <string name="providereditactivity_065">用腾讯云访问管理中创建的子账号密钥。查询余额需要费用中心的只读权限（如 QcloudBillingReadOnlyAccess），查看 TokenHub 用量与套餐另需 QcloudTokenHubReadOnlyAccess。只读取余额和用量，不改动账户</string>
+    <string name="providereditactivity_066">测试新添加的模型？</string>
+    <string name="providereditactivity_067">可以对刚添加的 %1$d 个模型依次测试基础连通性、工具调用、视觉能力与关闭思考，每个模型最多 8 次请求，会消耗少量额度。也可以跳过，稍后在模型列表里单独测试。</string>
+    <string name="providereditactivity_068">开始测试</string>
+    <string name="providereditactivity_069">跳过</string>
+    <string name="providereditactivity_070">测试中 %1$d / %2$d…</string>
+    <string name="providereditactivity_071">能力测试结果</string>
+    <string name="providereditactivity_072">已测 %1$d 个，%2$d 个未得出结论</string>
     <string name="updatemanager_019">检查更新失败（HTTP %1$d），请稍后再试</string>
     <string name="mainactivity_171">查看详情</string>
     <string name="mainactivity_172">公告</string>
