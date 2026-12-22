@@ -1,5 +1,6 @@
 package xyz.zip8919.app.aichat;
 
+import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
@@ -68,6 +69,8 @@ public class ProviderEditActivity extends ThemedActivity {
     private TextView finalUrl, testResult, modelsTitle, modelsHint, nameTip;
     private LinearLayout modelsBox, probeDetail;
     private ScrollView rootScroll;
+    private TextView probeTotalTv;
+    private ProbeDetailView probeView;
     private Button testBtn, fetchBtn, addModelBtn, saveBtn, deleteBtn;
     /** 用户在名称框里手动改过之后，不再用域名覆盖（尊重手输，只在空值时自动填）。 */
     private boolean nameTouched;
@@ -128,7 +131,11 @@ public class ProviderEditActivity extends ThemedActivity {
         nameTip = (TextView) findViewById(R.id.pe_name_tip);
         modelsBox = (LinearLayout) findViewById(R.id.pe_models_box);
         probeDetail = (LinearLayout) findViewById(R.id.pe_probe_detail);
+        probeTotalTv = (TextView) findViewById(R.id.pe_probe_total);
         rootScroll = (ScrollView) findViewById(R.id.pe_scroll);
+        probeView = new ProbeDetailView(this, probeDetail, new ProbeDetailView.RetryListener() {
+            public void onRetry(String key, int index) { retryAddedItem(key, index); }
+        });
         testBtn = (Button) findViewById(R.id.pe_test);
         fetchBtn = (Button) findViewById(R.id.pe_fetch_models);
         addModelBtn = (Button) findViewById(R.id.pe_add_model);
@@ -680,20 +687,15 @@ public class ProviderEditActivity extends ThemedActivity {
         final ProviderInfo snap = cur.copy();
         busy = true;
         probingAdded = true;
-        testBtn.setEnabled(false);
-        fetchBtn.setEnabled(false);
-        addModelBtn.setEnabled(false);
-        saveBtn.setEnabled(false);
-        testResult.setText(Strings.get(R.string.providereditactivity_070, 0, keys.size()));
-        testResult.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
-        // 详情区重画：每个模型一块，四项各一行（状态 + AI 回复 + 原因），测试过程中实时刷新
-        probeDetail.removeAllViews();
-        final List<ProbeBlock> blocks = new ArrayList<ProbeBlock>();
+        setProbeBusy(true);
+        showAddedProgress(0, keys.size());
+        probeView.clear();
+        final List<ProbeDetailView.Block> blocks = new ArrayList<ProbeDetailView.Block>();
         for (int i = 0; i < keys.size(); i++) {
             ModelInfo fm = cfg.findModel(keys.get(i));
-            blocks.add(addProbeBlock(fm == null ? keys.get(i) : fm.label()));
+            blocks.add(probeView.addBlock(keys.get(i), fm == null ? keys.get(i) : fm.label()));
         }
-        // 详情在页面下方，先把滚动位置带过去，免得用户以为没有测试结果
+        probeTotalTv.setVisibility(View.GONE);
         if (rootScroll != null) {
             rootScroll.post(new Runnable() {
                 public void run() {
@@ -704,19 +706,22 @@ public class ProviderEditActivity extends ThemedActivity {
         new Thread(new Runnable() {
             public void run() {
                 final List<String> lines = new ArrayList<String>();
+                final List<String> failedKeys = new ArrayList<String>();
                 int fail = 0;
                 for (int i = 0; i < keys.size(); i++) {
                     if (!probingAdded || isFinishing()) break;
-                    final ModelInfo m = cfg.findModel(keys.get(i));
+                    final String key = keys.get(i);
+                    final ModelInfo m = cfg.findModel(key);
                     if (m == null) continue;
-                    final ProbeBlock blk = blocks.get(i);
+                    final ProbeDetailView.Block blk = blocks.get(i);
                     final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, m.name,
                             new CapabilityProbe.Listener() {
                                 public void onItemStart(final int index) {
                                     ui.post(new Runnable() {
                                         public void run() {
                                             if (isFinishing()) return;
-                                            resetProbeRow(blk, index);
+                                            probeView.reset(blk, index);
+                                            updateAddedTotals();
                                         }
                                     });
                                 }
@@ -725,10 +730,7 @@ public class ProviderEditActivity extends ThemedActivity {
                                     ui.post(new Runnable() {
                                         public void run() {
                                             if (isFinishing()) return;
-                                            TextView tv = blk.reply[index];
-                                            tv.setText(reply == null ? "" : reply);
-                                            tv.setVisibility(reply == null || reply.length() == 0
-                                                    ? View.GONE : View.VISIBLE);
+                                            probeView.reply(blk, index, reply);
                                         }
                                     });
                                 }
@@ -737,7 +739,8 @@ public class ProviderEditActivity extends ThemedActivity {
                                     ui.post(new Runnable() {
                                         public void run() {
                                             if (isFinishing()) return;
-                                            bindProbeItem(blk, index, item);
+                                            probeView.done(blk, index, item);
+                                            updateAddedTotals();
                                         }
                                     });
                                 }
@@ -748,15 +751,17 @@ public class ProviderEditActivity extends ThemedActivity {
                     CapabilityProbe.applyTo(m, rep);
                     cfg.bumpProbeRevision();
                     cfg.save();
-                    boolean probed = rep.ok() && rep.anyConclusion();
-                    if (!probed) fail++;
+                    if (CapabilityProbe.failed(rep)) {
+                        fail++;
+                        failedKeys.add(key);
+                    }
                     lines.add(m.label() + "：" + CapabilityProbe.detailText(rep));
                     final int done = i + 1;
                     final int total = keys.size();
                     ui.post(new Runnable() {
                         public void run() {
                             if (isFinishing()) return;
-                            testResult.setText(Strings.get(R.string.providereditactivity_070, done, total));
+                            showAddedProgress(done, total);
                         }
                     });
                 }
@@ -767,26 +772,124 @@ public class ProviderEditActivity extends ThemedActivity {
                     public void run() {
                         busy = false;
                         if (isFinishing()) return;
-                        testBtn.setEnabled(true);
-                        fetchBtn.setEnabled(true);
-                        addModelBtn.setEnabled(true);
-                        saveBtn.setEnabled(true);
+                        setProbeBusy(false);
                         testResult.setText(Strings.get(R.string.providereditactivity_072, keys.size(), failFinal));
                         testResult.setTextColor(failFinal > 0 ? 0xFFC62828 : 0xFF2E7D32);
+                        updateAddedTotals();
                         refreshModels();
-                        showAddedProbeSummary(lines, keys.size(), failFinal, stopped);
+                        showAddedProbeSummary(lines, keys.size(), failFinal, stopped, failedKeys);
                     }
                 });
             }
         }, "aichat-probe-added").start();
     }
 
-    private void showAddedProbeSummary(List<String> lines, int total, int fail, boolean stopped) {
+    private void setProbeBusy(boolean on) {
+        testBtn.setEnabled(!on);
+        fetchBtn.setEnabled(!on);
+        addModelBtn.setEnabled(!on);
+        saveBtn.setEnabled(!on);
+    }
+
+    private void showAddedProgress(int done, int total) {
+        testResult.setText(Strings.get(R.string.providereditactivity_070, done, total));
+        testResult.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+    }
+
+    /** 页面详情区的 Token 合计实时更新（没有用量时隐藏）。 */
+    private void updateAddedTotals() {
+        if (probeTotalTv == null) return;
+        String text = CapabilityProbe.totalTokenText(probeView.totalTokens(),
+                probeView.promptTokens(), probeView.completionTokens());
+        probeTotalTv.setText(text);
+        probeTotalTv.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** 单项重试：只重发该模型该项请求；结束后写回模型并刷新列表徽标。 */
+    private void retryAddedItem(final String key, final int index) {
+        if (busy) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
+        final ModelInfo m = cfg.findModel(key);
+        if (m == null) return;
+        ProviderInfo cur = cfg.getProvider(m.provider);
+        if (cur == null) return;
+        final ProbeDetailView.Block blk = probeView.find(key);
+        if (blk == null) return;
+        final ProviderInfo snap = cur.copy();
+        busy = true;
+        probingAdded = true;
+        setProbeBusy(true);
+        probeView.reset(blk, index);
+        updateAddedTotals();
+        new Thread(new Runnable() {
+            public void run() {
+                final CapabilityProbe.Item item = CapabilityProbe.probeItem(snap, m.name, index,
+                        new CapabilityProbe.Listener() {
+                            public void onItemStart(final int i) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        probeView.reset(blk, i);
+                                        updateAddedTotals();
+                                    }
+                                });
+                            }
+
+                            public void onItemReply(final int i, final String reply) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        probeView.reply(blk, i, reply);
+                                    }
+                                });
+                            }
+
+                            public void onItemDone(final int i, final CapabilityProbe.Item it) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        probeView.done(blk, i, it);
+                                        updateAddedTotals();
+                                    }
+                                });
+                            }
+                        }, new CapabilityProbe.Stop() {
+                            public boolean stopped() { return !probingAdded; }
+                        });
+                if (item.pass != null) {
+                    CapabilityProbe.applyItem(m, item);
+                    cfg.bumpProbeRevision();
+                    cfg.save();
+                }
+                probingAdded = false;
+                ui.post(new Runnable() {
+                    public void run() {
+                        busy = false;
+                        if (isFinishing()) return;
+                        setProbeBusy(false);
+                        updateAddedTotals();
+                        refreshModels();
+                        if (item.pass == null && item.note != null && item.note.length() > 0) {
+                            AcToast.show(ProviderEditActivity.this, item.note);
+                        }
+                    }
+                });
+            }
+        }, "aichat-probe-retry-added").start();
+    }
+
+    private void showAddedProbeSummary(List<String> lines, int total, int fail, boolean stopped,
+            final List<String> failedKeys) {
         StringBuilder sb = new StringBuilder();
         sb.append(stopped ? Strings.get(R.string.modelconfigactivity_120) : Strings.get(R.string.modelconfigactivity_121));
         sb.append(Strings.get(R.string.modelconfigactivity_122)).append(total)
                 .append(Strings.get(R.string.modelconfigactivity_123)).append(fail)
                 .append(Strings.get(R.string.modelconfigactivity_124));
+        String tokenLine = CapabilityProbe.totalTokenText(probeView.totalTokens(),
+                probeView.promptTokens(), probeView.completionTokens());
+        if (tokenLine.length() > 0) sb.append("\n").append(tokenLine);
         if (!lines.isEmpty()) {
             sb.append(Strings.get(R.string.modelconfigactivity_164));
             int limit = Math.min(lines.size(), 12);
@@ -799,101 +902,19 @@ public class ProviderEditActivity extends ThemedActivity {
                         .append(Strings.get(R.string.modelconfigactivity_128));
             }
         }
-        AcDialog.builder(this)
+        AlertDialog.Builder b = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.providereditactivity_071))
                 .setMessage(sb.toString())
-                .setPositiveButton(Strings.get(R.string.providereditactivity_034), null)
-                .show();
-    }
-
-    // ---- 一键探测详情（页面上实时显示四项结果） ----
-
-    /** 一个模型的四项测试行：状态、AI 回复、原因/耗时各一个 TextView。 */
-    private static final class ProbeBlock {
-        final TextView[] status = new TextView[CapabilityProbe.ITEM_COUNT];
-        final TextView[] reply = new TextView[CapabilityProbe.ITEM_COUNT];
-        final TextView[] note = new TextView[CapabilityProbe.ITEM_COUNT];
-    }
-
-    /**
-     * 为什么运行时 inflate 行后要手动设颜色：这行是在 onResume 的整树主题遍历之后
-     * 才 addView 的，ThemeApplier 刷不到；不设的话深色模式下还是资源里的默认浅色字。
-     */
-    private ProbeBlock addProbeBlock(String label) {
-        ProbeBlock b = new ProbeBlock();
-        TextView header = new TextView(this);
-        header.setText(label);
-        header.setTextSize(13);
-        header.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
-        header.setSingleLine(true);
-        header.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        header.setPadding(0, dp(10), 0, 0);
-        probeDetail.addView(header);
-        int[] names = {
-                R.string.capabilityprobe_027, R.string.capabilityprobe_028,
-                R.string.capabilityprobe_029, R.string.capabilityprobe_030
-        };
-        int primary = ThemeTokens.get(this, ThemeTokens.AC_TEXT);
-        int secondary = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
-        LayoutInflater inf = LayoutInflater.from(this);
-        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
-            View row = inf.inflate(R.layout.item_model_test, probeDetail, false);
-            TextView titleTv = (TextView) row.findViewById(R.id.mt_title);
-            titleTv.setText(Strings.get(names[i]));
-            titleTv.setTextColor(primary);
-            TextView st = (TextView) row.findViewById(R.id.mt_status);
-            st.setText(Strings.get(R.string.capabilityprobe_031));
-            st.setTextColor(secondary);
-            TextView rp = (TextView) row.findViewById(R.id.mt_reply);
-            rp.setTextColor(secondary);
-            TextView nt = (TextView) row.findViewById(R.id.mt_note);
-            nt.setTextColor(secondary);
-            b.status[i] = st;
-            b.reply[i] = rp;
-            b.note[i] = nt;
-            probeDetail.addView(row);
+                .setPositiveButton(Strings.get(R.string.providereditactivity_034), null);
+        if (!stopped && failedKeys != null && !failedKeys.isEmpty()) {
+            b.setNeutralButton(Strings.get(R.string.capabilityprobe_050),
+                    new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            runProbeAdded(new ArrayList<String>(failedKeys));
+                        }
+                    });
         }
-        return b;
-    }
-
-    private void resetProbeRow(ProbeBlock b, int index) {
-        if (b == null) return;
-        b.status[index].setText(Strings.get(R.string.capabilityprobe_032));
-        b.status[index].setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
-        b.reply[index].setText("");
-        b.reply[index].setVisibility(View.GONE);
-        b.note[index].setText("");
-        b.note[index].setVisibility(View.GONE);
-    }
-
-    private void bindProbeItem(ProbeBlock b, int index, CapabilityProbe.Item item) {
-        if (b == null || item == null) return;
-        int color;
-        if (item.skipped || item.pass == null) {
-            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
-        } else {
-            color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
-        }
-        b.status[index].setText(CapabilityProbe.stateText(item));
-        b.status[index].setTextColor(color);
-        if (item.reply != null && item.reply.length() > 0) {
-            b.reply[index].setText(item.reply);
-            b.reply[index].setVisibility(View.VISIBLE);
-        } else {
-            b.reply[index].setVisibility(View.GONE);
-        }
-        StringBuilder note = new StringBuilder();
-        if (item.note != null && item.note.length() > 0) note.append(item.note);
-        if (item.ms > 0) {
-            if (note.length() > 0) note.append(" · ");
-            note.append(item.ms).append(" ms");
-        }
-        if (note.length() > 0) {
-            b.note[index].setText(note.toString());
-            b.note[index].setVisibility(View.VISIBLE);
-        } else {
-            b.note[index].setVisibility(View.GONE);
-        }
+        b.show();
     }
 
     // ---- 页内模型列表 ----
@@ -928,12 +949,23 @@ public class ProviderEditActivity extends ThemedActivity {
             StringBuilder sb = new StringBuilder();
             sb.append(m.label());
             if (!m.label().equals(m.name)) sb.append("  ·  ").append(m.name);
-            if (m.supportsVision) sb.append(Strings.get(R.string.providereditactivity_054));
+            String support = Strings.get(R.string.modelconfigactivity_189);
+            String unsupported = Strings.get(R.string.modelconfigactivity_190);
+            sb.append("\n");
+            sb.append(Strings.get(R.string.modelconfigactivity_186,
+                    m.supportsVision ? support : unsupported));
+            sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_187,
+                    m.supportsTools ? support : unsupported));
+            String think = !m.supportsThinking ? unsupported
+                    : (m.probedAt > 0 && m.thinkingOffBlocked
+                            ? Strings.get(R.string.modelconfigactivity_191) : support);
+            sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_188, think));
+            if (!m.basicOk) {
+                sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_193));
+            }
             row.setText(sb.toString());
             row.setTextSize(13);
             row.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
-            row.setSingleLine(true);
-            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
             // 不用 @drawable/bg_card 直接设：这行是 new 出来的，且往往在 onResume 的
             // 整树遍历之后才 addView，ThemeApplier 刷不到它 —— 深色模式下就是白底配
             // 浅灰字。cardBg() 按当前生效色现造（默认态仍返回原资源，零回归）。
