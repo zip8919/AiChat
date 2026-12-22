@@ -32,6 +32,15 @@ public class ModelInfo {
     public boolean supportsTools = true;
 
     /**
+     * 最近一次能力测试里基础连通性是否通过。
+     *
+     * <p>默认 true（没测过不标成不可用）。基础连通未通过是「模型/Key 不可用」的
+     * 明确结论，列表上给「不可用」徽标；它不算测试失败，仍按「未得出结论」之外的
+     * 正常结论展示。老配置没有这个字段，读取时按 true 处理。
+     */
+    public boolean basicOk = true;
+
+    /**
      * 旧版探测留下的档位集合，逗号分隔（如 {@code low,high,max}）。
      *
      * <p><b>已停用</b>：档位强度实测分不出档间差异（同题同档三次 8 / 968 / 8 token），
@@ -122,6 +131,7 @@ public class ModelInfo {
         m.supportsThinking = supportsThinking;
         m.supportsVision = supportsVision;
         m.supportsTools = supportsTools;
+        m.basicOk = basicOk;
         m.thinkingLevels = thinkingLevels;
         m.probedAt = probedAt;
         m.levelsUnverifiable = levelsUnverifiable;
