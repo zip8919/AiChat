@@ -126,6 +126,10 @@ final class CapabilityProbe {
         String reasoning = "";
         long ms;
         boolean skipped;
+        /** 本次项累计消耗：视觉两张图、关闭思考多次请求都会累加进来。 */
+        int promptTokens;
+        int completionTokens;
+        int totalTokens;
 
         Item(int index) {
             this.index = index;
@@ -150,6 +154,24 @@ final class CapabilityProbe {
                 if (items[i].pass != null) return true;
             }
             return false;
+        }
+
+        int promptTokens() {
+            int n = 0;
+            for (int i = 0; i < ITEM_COUNT; i++) n += items[i].promptTokens;
+            return n;
+        }
+
+        int completionTokens() {
+            int n = 0;
+            for (int i = 0; i < ITEM_COUNT; i++) n += items[i].completionTokens;
+            return n;
+        }
+
+        int totalTokens() {
+            int n = 0;
+            for (int i = 0; i < ITEM_COUNT; i++) n += items[i].totalTokens;
+            return n;
         }
     }
 
@@ -230,6 +252,71 @@ final class CapabilityProbe {
         return rep;
     }
 
+    /**
+     * 只重测某一项（测试结果行上的「重试」）：不跑其它项，也不在基础失败后连带跳过。
+     * 前置校验失败时把原因放进 {@code note}，由界面像普通项一样展示。
+     */
+    static Item probeItem(ProviderInfo p, String modelName, int index, Listener listener, Stop stop) {
+        Item item = new Item(index);
+        if (index < 0 || index >= ITEM_COUNT) return item;
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            if (listener != null) listener.onItemStart(index);
+            done(listener, item);
+            return item;
+        }
+        if (p == null) {
+            item.note = Strings.get(R.string.capabilityprobe_002);
+        } else if (!Endpoint.isHttpUrl(p.apiUrl)) {
+            item.note = Strings.get(R.string.capabilityprobe_003);
+        } else if (p.apiKey == null || p.apiKey.trim().length() == 0) {
+            item.note = Strings.get(R.string.capabilityprobe_004);
+        } else if (modelName == null || modelName.trim().length() == 0) {
+            item.note = Strings.get(R.string.capabilityprobe_005);
+        }
+        if (item.note.length() > 0) {
+            if (listener != null) listener.onItemStart(index);
+            done(listener, item);
+            return item;
+        }
+        ProviderInfo snap = p.copy();
+        String model = modelName.trim();
+        ThinkingOff.forget(model);
+        String url = Endpoint.chatUrl(snap);
+        try {
+            if (index == ITEM_BASIC) {
+                runBasic(item, url, snap, model, listener, stop);
+            } else if (index == ITEM_TOOL) {
+                runTool(item, url, snap, model, listener);
+            } else if (index == ITEM_VISION) {
+                runVision(item, url, snap, model, listener, stop);
+            } else {
+                runOff(item, url, snap, model, listener, stop);
+            }
+        } catch (Throwable t) {
+            item.pass = null;
+            item.note = t.getClass().getSimpleName() + ": " + t.getMessage();
+            LogUtil.w(TAG, "probeItem %d failed: %s", index, item.note);
+            done(listener, item);
+        }
+        return item;
+    }
+
+    /**
+     * 测试是否算「失败」：只有前置校验没过、或四项都没得出明确结论时才算。
+     * 基础连通未通过、视觉不支持、关闭思考关不掉都是明确结论，不算失败。
+     */
+    static boolean failed(Report rep) {
+        return rep == null || !rep.ok() || !rep.anyConclusion();
+    }
+
+    /** 结论为未通过或未判定的项可以单独重试；已跳过（因基础未通过）的不显示重试。 */
+    static boolean retryable(Item item) {
+        return item != null && !item.skipped
+                && (item.pass == null || Boolean.FALSE.equals(item.pass));
+    }
+
     private static boolean stopped(Stop stop) {
         return stop != null && stop.stopped();
     }
@@ -263,6 +350,7 @@ final class CapabilityProbe {
                     }
                 });
         item.ms = System.currentTimeMillis() - t0;
+        addUsage(item, r);
         if (r.error != null) {
             item.pass = Boolean.FALSE;
             item.note = ProviderTester.explainNetwork(snap, r.error);
@@ -314,6 +402,7 @@ final class CapabilityProbe {
                     }
                 });
         item.ms = System.currentTimeMillis() - t0;
+        addUsage(item, r);
         if (r.error != null) {
             item.pass = Boolean.FALSE;
             item.note = ProviderTester.explainNetwork(snap, r.error);
@@ -389,7 +478,7 @@ final class CapabilityProbe {
         if (listener != null) listener.onItemStart(item.index);
         final String[] replyA = new String[]{""};
         VisionJudge.Round a = askVision(url, snap, model, IMAGE_A_BASE64,
-                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA);
+                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item);
         if (Boolean.FALSE.equals(a.correct)) {
             item.pass = Boolean.FALSE;
             item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
@@ -408,7 +497,7 @@ final class CapabilityProbe {
             }
             // 第一张没读出结论：再发一次同一张图，多给一次机会（思考型模型首次容易空正文）
             VisionJudge.Round again = askVision(url, snap, model, IMAGE_A_BASE64,
-                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA);
+                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item);
             if (again.correct == null) {
                 item.pass = null;
                 item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
@@ -438,7 +527,7 @@ final class CapabilityProbe {
         }
         final String[] replyB = new String[]{""};
         VisionJudge.Round b = askVision(url, snap, model, IMAGE_B_BASE64,
-                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN, item.index, listener, replyB);
+                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN, item.index, listener, replyB, item);
         VisionJudge.Result j = VisionJudge.combine(a, b);
         item.pass = j.supported;
         StringBuilder sb = new StringBuilder();
@@ -456,7 +545,7 @@ final class CapabilityProbe {
 
     private static VisionJudge.Round askVision(String url, ProviderInfo snap, String model,
             String imageBase64, String answer, String answerCn, final int index,
-            final Listener listener, final String[] replyOut) {
+            final Listener listener, final String[] replyOut, final Item tokenSink) {
         VisionJudge.Round out = new VisionJudge.Round();
         final String[] live = new String[]{""};
         Reply v = streamPost(url, snap.apiKey, visionBody(snap, model, imageBase64),
@@ -469,6 +558,7 @@ final class CapabilityProbe {
                         }
                     }
                 });
+        addUsage(tokenSink, v);
         if (v.error != null) {
             out.note = ProviderTester.explainNetwork(snap, v.error);
             replyOut[0] = live[0];
@@ -510,6 +600,7 @@ final class CapabilityProbe {
                         // 对照请求只用于判断有没有思考，不覆盖「关闭后的回复」
                     }
                 });
+        addUsage(item, base);
         if (base.error != null || !ok2xx(base)) {
             String why = base.error != null
                     ? ProviderTester.explainNetwork(snap, base.error)
@@ -528,6 +619,7 @@ final class CapabilityProbe {
             return;
         }
         Reply off = sendOff(url, snap, model, item.index, listener);
+        addUsage(item, off);
         if (off.error != null) {
             item.pass = null;
             item.note = ProviderTester.explainNetwork(snap, off.error);
@@ -573,6 +665,7 @@ final class CapabilityProbe {
         // 关闭后仍有推理正文：再发一次确认，避免端点抖动一次就把模型判成关不掉
         if (!stopped(stop)) {
             Reply again = sendOff(url, snap, model, item.index, listener);
+            addUsage(item, again);
             if (again.error == null && ok2xx(again)) {
                 String c2 = TextKit.cut(again.content.toString().trim(), MAX_REPLY_CHARS);
                 String r2 = TextKit.cut(again.reasoning.toString().trim(), MAX_REPLY_CHARS);
@@ -670,6 +763,11 @@ final class CapabilityProbe {
         body.put("model", model);
         body.put("max_tokens", maxTokens);
         body.put("stream", true);
+        // 让 OpenAI 兼容端点在流式最后一片带上 usage，测试界面要显示每项 Token 消耗；
+        // 不认这个字段的端点会在 streamPost 里自动去掉再重试一次。
+        JSONObject opts = new JSONObject();
+        opts.put("include_usage", true);
+        body.put("stream_options", opts);
         return body;
     }
 
@@ -695,6 +793,10 @@ final class CapabilityProbe {
         final StringBuilder reasoning = new StringBuilder();
         final StringBuilder toolName = new StringBuilder();
         final StringBuilder toolArgs = new StringBuilder();
+        /** 响应 usage：流式取最后一片的累计值，非流式取整段 JSON 的 usage。 */
+        int promptTokens;
+        int completionTokens;
+        int totalTokens;
 
         boolean hasAny() {
             return content.length() > 0 || reasoning.length() > 0 || toolName.length() > 0;
@@ -740,6 +842,23 @@ final class CapabilityProbe {
      * 但卡死的连接必须有上限，否则界面会永远停在「测试中」。
      */
     private static Reply streamPost(String url, String apiKey, JSONObject body, int timeoutMs,
+            final PartialListener listener) {
+        Reply out = postOnce(url, apiKey, body, timeoutMs, listener);
+        // 个别兼容端点不认 stream_options 会直接回 400/422：去掉该字段再发一次，
+        // 否则本来能用的模型会被测成失败（只是拿不到 Token 消耗）。
+        if ((out.httpCode == 400 || out.httpCode == 422) && out.raw != null
+                && out.raw.contains("stream_options")
+                && body != null && body.has("stream_options")) {
+            LogUtil.w(TAG, "retry without stream_options after HTTP %d", out.httpCode);
+            body.remove("stream_options");
+            Reply retry = postOnce(url, apiKey, body, timeoutMs, listener);
+            if (retry.error == null) return retry;
+        }
+        return out;
+    }
+
+    /** 真正发一次 POST 并读响应；streamPost 负责 stream_options 的降级重试。 */
+    private static Reply postOnce(String url, String apiKey, JSONObject body, int timeoutMs,
             final PartialListener listener) {
         Reply out = new Reply();
         if (body == null) {
@@ -875,6 +994,8 @@ final class CapabilityProbe {
             out.error = msg;
             return false;
         }
+        JSONObject usage = chunk.optJSONObject("usage");
+        if (usage != null) applyUsage(usage, out);
         JSONArray choices = chunk.optJSONArray("choices");
         if (choices == null || choices.length() == 0) return false;
         JSONObject c0 = choices.optJSONObject(0);
@@ -903,6 +1024,8 @@ final class CapabilityProbe {
         if (raw.length() == 0) return;
         try {
             JSONObject o = new JSONObject(raw);
+            JSONObject usage = o.optJSONObject("usage");
+            if (usage != null) applyUsage(usage, out);
             JSONObject err = o.optJSONObject("error");
             if (err != null) {
                 String msg = text(err, "message");
@@ -933,6 +1056,44 @@ final class CapabilityProbe {
         } catch (Exception e) {
             // 非 JSON 响应（HTML 网关错误页等）没有可提取的正文，保留 raw 供错误展示
         }
+    }
+
+    /**
+     * 记录响应里的 usage。
+     *
+     * <p>流式时有的端点只在最后一个 chunk 带 usage，也有的每片都带累计值：
+     * 这里用最新一次的非零值覆盖（而不是相加），两种端点都得到正确总数。
+     */
+    private static void applyUsage(JSONObject u, Reply out) {
+        if (u == null || out == null) return;
+        int p = intField(u, "prompt_tokens", "input_tokens");
+        int c = intField(u, "completion_tokens", "output_tokens");
+        int t = intField(u, "total_tokens", null);
+        if (t <= 0) t = p + c;
+        if (p <= 0 && c <= 0 && t <= 0) return;
+        out.promptTokens = p;
+        out.completionTokens = c;
+        out.totalTokens = t;
+    }
+
+    private static int intField(JSONObject o, String key, String alt) {
+        if (o == null) return 0;
+        if (o.has(key) && !o.isNull(key)) {
+            int v = o.optInt(key, 0);
+            if (v > 0) return v;
+        }
+        if (alt != null && o.has(alt) && !o.isNull(alt)) {
+            return o.optInt(alt, 0);
+        }
+        return 0;
+    }
+
+    /** 把一次响应的 usage 累加到测试项（视觉、关闭思考可能发多次请求，都要算）。 */
+    private static void addUsage(Item item, Reply r) {
+        if (item == null || r == null) return;
+        item.promptTokens += r.promptTokens;
+        item.completionTokens += r.completionTokens;
+        item.totalTokens += r.totalTokens;
     }
 
     private static boolean parseToolCalls(JSONArray tc, Reply out) {
@@ -1041,24 +1202,47 @@ final class CapabilityProbe {
      */
     static void applyTo(ModelInfo target, Report rep) {
         if (target == null || rep == null || !rep.ok()) return;
-        boolean any = false;
-        Item tool = rep.items[ITEM_TOOL];
-        Item vision = rep.items[ITEM_VISION];
-        Item off = rep.items[ITEM_OFF];
-        if (tool.pass != null) {
-            target.supportsTools = tool.pass.booleanValue();
-            any = true;
+        Item basic = rep.items[ITEM_BASIC];
+        if (basic.pass != null) target.basicOk = basic.pass.booleanValue();
+        applyItem(target, rep.items[ITEM_TOOL]);
+        applyItem(target, rep.items[ITEM_VISION]);
+        applyItem(target, rep.items[ITEM_OFF]);
+    }
+
+    /** 单项重试后写回配置：只改这一项对应的能力字段；未通过也是结论。 */
+    static void applyItem(ModelInfo target, Item item) {
+        if (target == null || item == null || item.skipped || item.pass == null) return;
+        if (item.index == ITEM_BASIC) {
+            // 基础连通未通过也是结论，但不更新 probedAt（能力尚未得出结论）
+            target.basicOk = item.pass.booleanValue();
+            return;
         }
-        if (vision.pass != null) {
-            target.supportsVision = vision.pass.booleanValue();
-            any = true;
-        }
-        if (off.pass != null) {
+        boolean changed = false;
+        if (item.index == ITEM_TOOL) {
+            target.supportsTools = item.pass.booleanValue();
+            changed = true;
+        } else if (item.index == ITEM_VISION) {
+            target.supportsVision = item.pass.booleanValue();
+            changed = true;
+        } else if (item.index == ITEM_OFF) {
             target.supportsThinking = true;
-            target.thinkingOffBlocked = !off.pass.booleanValue();
-            any = true;
+            target.thinkingOffBlocked = !item.pass.booleanValue();
+            changed = true;
         }
-        if (any) target.probedAt = System.currentTimeMillis();
+        if (changed) target.probedAt = System.currentTimeMillis();
+    }
+
+    /** 单项的 Token 消耗文案；端点没返回 usage 时为空串（界面就不显示这段）。 */
+    static String tokenText(Item item) {
+        if (item == null || item.totalTokens <= 0) return "";
+        return Strings.get(R.string.capabilityprobe_051,
+                item.promptTokens, item.completionTokens, item.totalTokens);
+    }
+
+    /** 合计消耗文案；没有用量时为空串。 */
+    static String totalTokenText(int total, int prompt, int completion) {
+        if (total <= 0) return "";
+        return Strings.get(R.string.capabilityprobe_052, total, prompt, completion);
     }
 
     /** 单项结论短文：通过 / 未通过 / 未判定 / 已跳过。 */
