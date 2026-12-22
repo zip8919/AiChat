@@ -27,6 +27,45 @@ jobs:
       - name: 界面文案回归检查
         run: python3 tools/regression_check.py .
 
+      - name: 配置 Maven 镜像
+        # GitHub runner 出口共享，直接打 Maven Central 常收到 429 导致构建失败。
+        # 这里用 init script 把镜像放到官方源前面，并在最后保留官方源兜底。
+        run: |
+          cat > "$RUNNER_TEMP/mirror.gradle" <<'GRADLE_EOF'
+          settingsEvaluated { settings ->
+              def mirrors = {
+                  maven {
+                      url 'https://maven.aliyun.com/repository/google'
+                      metadataSources { mavenPom(); artifact() }
+                  }
+                  maven {
+                      url 'https://maven.aliyun.com/repository/public'
+                      metadataSources { mavenPom(); artifact() }
+                  }
+                  maven {
+                      url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+                      metadataSources { mavenPom(); artifact() }
+                  }
+              }
+              def fallback = {
+                  maven {
+                      url 'https://dl.google.com/dl/android/maven2'
+                      metadataSources { mavenPom(); artifact() }
+                  }
+                  maven {
+                      url 'https://repo.maven.apache.org/maven2'
+                      metadataSources { mavenPom(); artifact() }
+                  }
+              }
+              settings.pluginManagement.repositories.clear()
+              settings.pluginManagement.repositories.configure(mirrors)
+              settings.pluginManagement.repositories.configure(fallback)
+              settings.dependencyResolutionManagement.repositories.clear()
+              settings.dependencyResolutionManagement.repositories.configure(mirrors)
+              settings.dependencyResolutionManagement.repositories.configure(fallback)
+          }
+          GRADLE_EOF
+
       - name: Build Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -35,7 +74,7 @@ jobs:
           chmod +x gradlew
           export KEYSTORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD }}"
           export KEY_ALIAS="${{ secrets.KEY_ALIAS }}"
-          ./gradlew assembleRelease --stacktrace \
+          ./gradlew -I "$RUNNER_TEMP/mirror.gradle" assembleRelease --stacktrace \
             -PsensenovaKey="${{ secrets.SENSENOVA_KEY }}" \
             -PkeystorePassword="${{ secrets.KEYSTORE_PASSWORD }}" \
             -PkeyAlias="${{ secrets.KEY_ALIAS }}"
