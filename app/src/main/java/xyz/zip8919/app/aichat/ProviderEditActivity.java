@@ -70,6 +70,15 @@ public class ProviderEditActivity extends ThemedActivity {
     private boolean nameTouched;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean busy;
+    /** 刚添加的模型正在逐项测试；置 false 时线程在下一个请求前退出。 */
+    private volatile boolean probingAdded;
+
+    @Override
+    protected void onDestroy() {
+        probingAdded = false;
+        ui.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -604,7 +613,7 @@ public class ProviderEditActivity extends ThemedActivity {
                 .show();
     }
 
-    /** 批量加入模型：跳过重名（模型名是全局唯一键），默认带思考开关。 */
+    /** 批量加入模型：跳过重名（模型名是全局唯一键），默认打开全部能力开关。 */
     private void addModels(List<String> names) {
         if (editing == null || names.isEmpty()) {
             AcToast.show(this, Strings.get(R.string.providereditactivity_044));
@@ -612,6 +621,7 @@ public class ProviderEditActivity extends ThemedActivity {
         }
         int added = 0;
         int skipped = 0;
+        final List<String> addedKeys = new ArrayList<String>();
         for (String n : names) {
             String id = n == null ? "" : n.trim();
             if (id.length() == 0) continue;
@@ -627,6 +637,7 @@ public class ProviderEditActivity extends ThemedActivity {
             m.supportsVision = true;
             m.supportsTools = true;
             cfg.getModels().add(m);
+            addedKeys.add(m.key());
             added++;
         }
         cfg.save();
@@ -636,6 +647,112 @@ public class ProviderEditActivity extends ThemedActivity {
                 : Strings.get(R.string.providereditactivity_045, added);
         AcToast.show(this, msg);
         LogUtil.i(TAG, "addModels: added=%d skipped=%d provider=%s", added, skipped, editing.name);
+        if (added > 0) promptProbeAdded(addedKeys, added);
+    }
+
+    /** 新添加了模型：问一句要不要马上测能力，可以一键测完，也可以跳过。 */
+    private void promptProbeAdded(final List<String> keys, final int count) {
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.providereditactivity_066))
+                .setMessage(Strings.get(R.string.providereditactivity_067, count))
+                .setPositiveButton(Strings.get(R.string.providereditactivity_068),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) { runProbeAdded(keys); }
+                        })
+                .setNegativeButton(Strings.get(R.string.providereditactivity_069), null)
+                .show();
+    }
+
+    /**
+     * 逐个测试刚添加的模型：串行、逐个写回配置，进度显示在上方提示行。
+     *
+     * <p>串行与列表页一致：4.4 的小机器并发几个 HTTPS 握手就卡，并发也更容易撞 429。
+     */
+    private void runProbeAdded(final List<String> keys) {
+        if (busy || editing == null) return;
+        ProviderInfo cur = cfg.getProvider(editing.name);
+        if (cur == null) return;
+        final ProviderInfo snap = cur.copy();
+        busy = true;
+        probingAdded = true;
+        testBtn.setEnabled(false);
+        fetchBtn.setEnabled(false);
+        addModelBtn.setEnabled(false);
+        saveBtn.setEnabled(false);
+        testResult.setText(Strings.get(R.string.providereditactivity_070, 0, keys.size()));
+        testResult.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+        new Thread(new Runnable() {
+            public void run() {
+                final List<String> lines = new ArrayList<String>();
+                int fail = 0;
+                for (int i = 0; i < keys.size(); i++) {
+                    if (!probingAdded || isFinishing()) break;
+                    final ModelInfo m = cfg.findModel(keys.get(i));
+                    if (m == null) continue;
+                    final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, m.name, null,
+                            new CapabilityProbe.Stop() {
+                                public boolean stopped() { return !probingAdded; }
+                            });
+                    CapabilityProbe.applyTo(m, rep);
+                    cfg.bumpProbeRevision();
+                    cfg.save();
+                    boolean probed = rep.ok() && rep.anyConclusion();
+                    if (!probed) fail++;
+                    lines.add(m.label() + "：" + (probed ? "✓ " + CapabilityProbe.badgeText(rep)
+                            : (rep.ok() ? Strings.get(R.string.modelconfigactivity_102) : rep.error)));
+                    final int done = i + 1;
+                    final int total = keys.size();
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (isFinishing()) return;
+                            testResult.setText(Strings.get(R.string.providereditactivity_070, done, total));
+                        }
+                    });
+                }
+                final boolean stopped = !probingAdded;
+                probingAdded = false;
+                final int failFinal = fail;
+                ui.post(new Runnable() {
+                    public void run() {
+                        busy = false;
+                        if (isFinishing()) return;
+                        testBtn.setEnabled(true);
+                        fetchBtn.setEnabled(true);
+                        addModelBtn.setEnabled(true);
+                        saveBtn.setEnabled(true);
+                        testResult.setText(Strings.get(R.string.providereditactivity_072, keys.size(), failFinal));
+                        testResult.setTextColor(failFinal > 0 ? 0xFFC62828 : 0xFF2E7D32);
+                        refreshModels();
+                        showAddedProbeSummary(lines, keys.size(), failFinal, stopped);
+                    }
+                });
+            }
+        }, "aichat-probe-added").start();
+    }
+
+    private void showAddedProbeSummary(List<String> lines, int total, int fail, boolean stopped) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(stopped ? Strings.get(R.string.modelconfigactivity_120) : Strings.get(R.string.modelconfigactivity_121));
+        sb.append(Strings.get(R.string.modelconfigactivity_122)).append(total)
+                .append(Strings.get(R.string.modelconfigactivity_123)).append(fail)
+                .append(Strings.get(R.string.modelconfigactivity_124));
+        if (!lines.isEmpty()) {
+            sb.append(Strings.get(R.string.modelconfigactivity_164));
+            int limit = Math.min(lines.size(), 12);
+            for (int i = 0; i < limit; i++) {
+                sb.append("· ").append(lines.get(i)).append("\n");
+            }
+            if (lines.size() > limit) {
+                sb.append(Strings.get(R.string.modelconfigactivity_127))
+                        .append(lines.size() - limit)
+                        .append(Strings.get(R.string.modelconfigactivity_128));
+            }
+        }
+        AcDialog.builder(this)
+                .setTitle(Strings.get(R.string.providereditactivity_071))
+                .setMessage(sb.toString())
+                .setPositiveButton(Strings.get(R.string.providereditactivity_034), null)
+                .show();
     }
 
     // ---- 页内模型列表 ----
