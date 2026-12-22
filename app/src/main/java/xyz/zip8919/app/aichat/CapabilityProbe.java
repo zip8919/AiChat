@@ -1030,4 +1030,55 @@ final class CapabilityProbe {
                 return "";
         }
     }
+
+    // ---- 结果落库与徽标（多处共用，避免各页面各写一份判定） ----
+
+    /**
+     * 把报告里已得出的结论写回模型配置；未判定的项保持原值。
+     *
+     * <p>只有真的写入了结论才更新 {@code probedAt}——只测出「基础连通」不算
+     * 能力结论，列表上仍应显示未测试。
+     */
+    static void applyTo(ModelInfo target, Report rep) {
+        if (target == null || rep == null || !rep.ok()) return;
+        boolean any = false;
+        Item tool = rep.items[ITEM_TOOL];
+        Item vision = rep.items[ITEM_VISION];
+        Item off = rep.items[ITEM_OFF];
+        if (tool.pass != null) {
+            target.supportsTools = tool.pass.booleanValue();
+            any = true;
+        }
+        if (vision.pass != null) {
+            target.supportsVision = vision.pass.booleanValue();
+            any = true;
+        }
+        if (off.pass != null) {
+            target.supportsThinking = true;
+            target.thinkingOffBlocked = !off.pass.booleanValue();
+            any = true;
+        }
+        if (any) target.probedAt = System.currentTimeMillis();
+    }
+
+    /** 一行结果文案：基础连通 通过/未通过 + 通过的工具调用、视觉、关闭思考。 */
+    static String badgeText(Report rep) {
+        if (rep == null || !rep.ok()) return Strings.get(R.string.modelconfigactivity_118);
+        Item basic = rep.items[ITEM_BASIC];
+        if (basic.pass == null) return Strings.get(R.string.modelconfigactivity_184);
+        StringBuilder sb = new StringBuilder();
+        sb.append(Strings.get(R.string.modelconfigactivity_181))
+                .append(Strings.get(basic.pass.booleanValue()
+                        ? R.string.modelconfigactivity_182 : R.string.modelconfigactivity_183));
+        if (Boolean.TRUE.equals(rep.items[ITEM_TOOL].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_028));
+        }
+        if (Boolean.TRUE.equals(rep.items[ITEM_VISION].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_029));
+        }
+        if (Boolean.TRUE.equals(rep.items[ITEM_OFF].pass)) {
+            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_030));
+        }
+        return sb.toString();
+    }
 }
