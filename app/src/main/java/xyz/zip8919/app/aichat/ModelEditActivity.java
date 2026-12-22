@@ -435,34 +435,12 @@ public class ModelEditActivity extends ThemedActivity {
         }
         ModelInfo target = cfg.findModel(editing.provider, editing.name);
         if (target == null) return;
-        applyReportToModel(target, rep);
+        CapabilityProbe.applyTo(target, rep);
         cfg.bumpProbeRevision();
         cfg.save();
         LogUtil.i(TAG, "test persisted: %s@%s tools=%s vision=%s thinking=%s offBlocked=%s",
                 target.name, target.provider, target.supportsTools,
                 target.supportsVision, target.supportsThinking, target.thinkingOffBlocked);
-    }
-
-    /** 把一项报告里的可用结论写进模型配置；未判定的项保持原值。 */
-    private static void applyReportToModel(ModelInfo target, CapabilityProbe.Report rep) {
-        boolean any = false;
-        CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
-        CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
-        CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
-        if (tool.pass != null) {
-            target.supportsTools = tool.pass.booleanValue();
-            any = true;
-        }
-        if (vision.pass != null) {
-            target.supportsVision = vision.pass.booleanValue();
-            any = true;
-        }
-        if (off.pass != null) {
-            target.supportsThinking = true;
-            target.thinkingOffBlocked = !off.pass.booleanValue();
-            any = true;
-        }
-        if (any) target.probedAt = System.currentTimeMillis();
     }
 
     // ---- 保存 / 删除 ----
