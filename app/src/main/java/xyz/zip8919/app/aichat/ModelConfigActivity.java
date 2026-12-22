@@ -918,13 +918,9 @@ public class ModelConfigActivity extends ThemedActivity {
                     String badge = CapabilityProbe.badgeText(rep);
                     if (probed) badge = "✓ " + badge;
                     reportBadge(key, badge, !probed);
-                    if (!probed) {
-                        fail.incrementAndGet();
-                        details.add(m.label() + "：" + (rep.ok()
-                                ? Strings.get(R.string.modelconfigactivity_102) : rep.error));
-                    } else {
-                        details.add(m.label() + "：" + badge);
-                    }
+                    if (!probed) fail.incrementAndGet();
+                    // 汇总里四项都列出结论，不只是通过的项
+                    details.add(m.label() + "：" + CapabilityProbe.detailText(rep));
                     probeDone++;
                     final int done = probeDone;
                     ui.post(new Runnable() {
