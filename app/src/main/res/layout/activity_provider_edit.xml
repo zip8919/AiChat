@@ -271,6 +271,16 @@
             android:orientation="vertical"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+        <!-- 本次一键测试的 Token 合计（各项相加）；端点未返回用量时隐藏 -->
+        <TextView
+            android:id="@+id/pe_probe_total"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary"
+            android:paddingTop="2dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:text="" />
 
         <!-- 页内模型管理 -->
         <LinearLayout
