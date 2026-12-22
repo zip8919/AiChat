@@ -30,6 +30,20 @@
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:text="" />
+
+        <!-- 未通过 / 未判定时显示：只重测这一项 -->
+        <TextView
+            android:id="@+id/mt_retry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="10dp"
+            android:paddingRight="2dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:textSize="12sp"
+            android:textColor="@color/primary"
+            android:visibility="gone"
+            android:text="" />
     </LinearLayout>
 
     <TextView
