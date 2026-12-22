@@ -27,6 +27,8 @@ class ConfigRowAdapter extends BaseAdapter {
         final String key;
         final String title;
         final String sub;
+        /** 能力说明（模型列表用）：单独一行，窄屏可换行显示完整。 */
+        String caps;
         String badge;
         boolean badgeError;
 
@@ -40,7 +42,7 @@ class ConfigRowAdapter extends BaseAdapter {
 
     private static final class Holder {
         CheckBox check;
-        TextView title, sub, badge;
+        TextView title, sub, caps, badge;
     }
 
     private final Context ctx;
@@ -145,6 +147,7 @@ class ConfigRowAdapter extends BaseAdapter {
             h.check = (CheckBox) v.findViewById(R.id.mrow_check);
             h.title = (TextView) v.findViewById(R.id.mrow_title);
             h.sub = (TextView) v.findViewById(R.id.mrow_sub);
+            h.caps = (TextView) v.findViewById(R.id.mrow_caps);
             h.badge = (TextView) v.findViewById(R.id.mrow_badge);
             v.setTag(h);
         }
@@ -154,6 +157,8 @@ class ConfigRowAdapter extends BaseAdapter {
         h.title.setText(TextKit.oneLine(r.title));
         h.sub.setText(r.sub == null ? "" : r.sub);
         h.sub.setVisibility(r.sub == null || r.sub.length() == 0 ? View.GONE : View.VISIBLE);
+        h.caps.setText(r.caps == null ? "" : r.caps);
+        h.caps.setVisibility(r.caps == null || r.caps.length() == 0 ? View.GONE : View.VISIBLE);
         h.badge.setText(r.badge);
         h.badge.setVisibility(r.badge == null || r.badge.length() == 0 ? View.GONE : View.VISIBLE);
         // ListView 行是动态创建的，主题 Applier 的树遍历覆盖不到，这里直接取生效色
@@ -162,6 +167,7 @@ class ConfigRowAdapter extends BaseAdapter {
         int text2 = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
         h.title.setTextColor(text);
         h.sub.setTextColor(text2);
+        h.caps.setTextColor(text2);
         h.badge.setTextColor(r.badgeError ? 0xFFD32F2F : primary);
         return v;
     }
