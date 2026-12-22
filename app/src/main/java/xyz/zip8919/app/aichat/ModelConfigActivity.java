@@ -911,11 +911,11 @@ public class ModelConfigActivity extends ThemedActivity {
                                 public boolean stopped() { return !probing.get(); }
                             });
                     // 四项测试的结论分别落回配置：视觉、工具、思考开关与关闭能力
-                    applyReport(m, rep);
+                    CapabilityProbe.applyTo(m, rep);
                     cfg.bumpProbeRevision();
                     cfg.save();
                     boolean probed = rep.ok() && rep.anyConclusion();
-                    String badge = probeBadge(rep);
+                    String badge = CapabilityProbe.badgeText(rep);
                     if (probed) badge = "✓ " + badge;
                     reportBadge(key, badge, !probed);
                     if (!probed) {
@@ -1048,49 +1048,6 @@ public class ModelConfigActivity extends ThemedActivity {
     private String onOffText(boolean on) {
         return Strings.get(on ? R.string.modelconfigactivity_173
                 : R.string.modelconfigactivity_174);
-    }
-
-    /** 把四项测试报告里已得出的结论写回模型配置；未判定的项保持原值。 */
-    private static void applyReport(ModelInfo m, CapabilityProbe.Report rep) {
-        if (m == null || rep == null || !rep.ok()) return;
-        boolean any = false;
-        CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
-        CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
-        CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
-        if (tool.pass != null) {
-            m.supportsTools = tool.pass.booleanValue();
-            any = true;
-        }
-        if (vision.pass != null) {
-            m.supportsVision = vision.pass.booleanValue();
-            any = true;
-        }
-        if (off.pass != null) {
-            m.supportsThinking = true;
-            m.thinkingOffBlocked = !off.pass.booleanValue();
-            any = true;
-        }
-        if (any) m.probedAt = System.currentTimeMillis();
-    }
-
-    private static String probeBadge(CapabilityProbe.Report rep) {
-        if (rep == null || !rep.ok()) return Strings.get(R.string.modelconfigactivity_118);
-        StringBuilder sb = new StringBuilder();
-        CapabilityProbe.Item basic = rep.items[CapabilityProbe.ITEM_BASIC];
-        if (basic.pass == null) return Strings.get(R.string.modelconfigactivity_184);
-        sb.append(Strings.get(R.string.modelconfigactivity_181))
-                .append(Strings.get(basic.pass.booleanValue()
-                        ? R.string.modelconfigactivity_182 : R.string.modelconfigactivity_183));
-        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_TOOL].pass)) {
-            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_028));
-        }
-        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_VISION].pass)) {
-            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_029));
-        }
-        if (Boolean.TRUE.equals(rep.items[CapabilityProbe.ITEM_OFF].pass)) {
-            sb.append(" · ").append(Strings.get(R.string.capabilityprobe_030));
-        }
-        return sb.toString();
     }
 
     private void showProbeSummary(List<String> details, int failCount, boolean stopped) {
