@@ -141,6 +141,16 @@
             android:layout_marginTop="4dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+        <!-- 本次测试的 Token 合计（四项相加）；端点未返回用量时隐藏 -->
+        <TextView
+            android:id="@+id/me_token_total"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary"
+            android:paddingTop="2dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:text="" />
 
         <!-- 设为默认：单独一行，不与「删除 / 保存」挤在一排（词典笔小屏三个按钮会被压到不可读） -->
         <Button
