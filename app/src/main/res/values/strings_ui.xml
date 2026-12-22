@@ -878,7 +878,7 @@
     <string name="modelconfigactivity_120">测试已停止。</string>
     <string name="modelconfigactivity_121">测试完成。</string>
     <string name="modelconfigactivity_122">"共 "</string>
-    <string name="modelconfigactivity_123">" 个模型，失败 "</string>
+    <string name="modelconfigactivity_123">" 个模型，未得出结论 "</string>
     <string name="modelconfigactivity_124">" 个。"</string>
     <string name="modelconfigactivity_125">\n\n列表里已按测试结果显示基础连通、工具调用、视觉与关闭思考。</string>
     <string name="modelconfigactivity_126">\n\n失败明细：\n</string>
@@ -2561,6 +2561,11 @@
     <string name="capabilityprobe_047">已停止，未继续测试</string>
     <string name="capabilityprobe_048">开启思考的对照请求失败：%1$s</string>
     <string name="capabilityprobe_049">已关闭思考，不再输出思考内容</string>
+    <string name="capabilityprobe_050">重试</string>
+    <string name="capabilityprobe_051">输入 %1$d · 输出 %2$d · 共 %3$d tokens</string>
+    <string name="capabilityprobe_052">共消耗 %1$d tokens（输入 %2$d · 输出 %3$d）</string>
+    <string name="capabilityprobe_053">测试进行中，结束后再重试</string>
+    <string name="capabilityprobe_054">正在重试…</string>
     <string name="modeleditactivity_046">支持工具调用（函数调用）</string>
     <string name="modeleditactivity_048">还未测试连通性</string>
     <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
@@ -2588,6 +2593,15 @@
     <string name="modelconfigactivity_183">未通过</string>
     <string name="modelconfigactivity_184">未判定</string>
     <string name="modelconfigactivity_185">已停止</string>
+    <string name="modelconfigactivity_186">视觉 %1$s</string>
+    <string name="modelconfigactivity_187">工具 %1$s</string>
+    <string name="modelconfigactivity_188">思考 %1$s</string>
+    <string name="modelconfigactivity_189">支持</string>
+    <string name="modelconfigactivity_190">不支持</string>
+    <string name="modelconfigactivity_191">支持（关不掉）</string>
+    <string name="modelconfigactivity_192">未测试</string>
+    <string name="modelconfigactivity_193">不可用</string>
+    <string name="modelconfigactivity_194">基础连通：%1$s</string>
     <string name="activity_model_edit_016">支持工具调用（函数调用）</string>
     <string name="modeleditactivity_053">已保存（未测试连通性）</string>
 </resources>
