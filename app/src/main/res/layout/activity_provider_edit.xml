@@ -2,6 +2,7 @@
 <!-- 提供商编辑页。两行地址栏（Base URL / Chat Path）+ 下方常驻的「最终请求地址」预览，
      再往下是页内模型列表（可一键添加）与底部保存。 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pe_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background"
@@ -264,6 +265,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="" />
+        <!-- 一键探测新添加模型时的四项详情（标题/状态/AI 回复/原因），实时刷新 -->
+        <LinearLayout
+            android:id="@+id/pe_probe_detail"
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
 
         <!-- 页内模型管理 -->
         <LinearLayout
