@@ -1061,6 +1061,34 @@ final class CapabilityProbe {
         if (any) target.probedAt = System.currentTimeMillis();
     }
 
+    /** 单项结论短文：通过 / 未通过 / 未判定 / 已跳过。 */
+    static String stateText(Item item) {
+        if (item == null) return Strings.get(R.string.capabilityprobe_035);
+        if (item.skipped) return Strings.get(R.string.capabilityprobe_036);
+        if (item.pass == null) return Strings.get(R.string.capabilityprobe_035);
+        return Strings.get(item.pass.booleanValue()
+                ? R.string.capabilityprobe_033 : R.string.capabilityprobe_034);
+    }
+
+    /**
+     * 四项都列出来的详细一行，如「基础连通 通过 · 工具调用 未通过 · 视觉能力 已跳过 · 关闭思考 未判定」。
+     * 列表徽标只列通过的项（{@link #badgeText}）；结果弹窗要看得到每一项的结论，用这个。
+     */
+    static String detailText(Report rep) {
+        if (rep == null) return "";
+        if (!rep.ok()) return rep.error == null ? "" : rep.error;
+        StringBuilder sb = new StringBuilder();
+        sb.append(Strings.get(R.string.modelconfigactivity_181)).append(" ")
+                .append(stateText(rep.items[ITEM_BASIC]));
+        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_028)).append(" ")
+                .append(stateText(rep.items[ITEM_TOOL]));
+        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_029)).append(" ")
+                .append(stateText(rep.items[ITEM_VISION]));
+        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_030)).append(" ")
+                .append(stateText(rep.items[ITEM_OFF]));
+        return sb.toString();
+    }
+
     /** 一行结果文案：基础连通 通过/未通过 + 通过的工具调用、视觉、关闭思考。 */
     static String badgeText(Report rep) {
         if (rep == null || !rep.ok()) return Strings.get(R.string.modelconfigactivity_118);
