@@ -7,12 +7,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -64,7 +66,8 @@ public class ProviderEditActivity extends ThemedActivity {
     /** 用户是否手动改过余额路径：改过就不再被预设覆盖。 */
     private boolean balancePathTouched;
     private TextView finalUrl, testResult, modelsTitle, modelsHint, nameTip;
-    private LinearLayout modelsBox;
+    private LinearLayout modelsBox, probeDetail;
+    private ScrollView rootScroll;
     private Button testBtn, fetchBtn, addModelBtn, saveBtn, deleteBtn;
     /** 用户在名称框里手动改过之后，不再用域名覆盖（尊重手输，只在空值时自动填）。 */
     private boolean nameTouched;
@@ -124,6 +127,8 @@ public class ProviderEditActivity extends ThemedActivity {
         modelsHint = (TextView) findViewById(R.id.pe_models_hint);
         nameTip = (TextView) findViewById(R.id.pe_name_tip);
         modelsBox = (LinearLayout) findViewById(R.id.pe_models_box);
+        probeDetail = (LinearLayout) findViewById(R.id.pe_probe_detail);
+        rootScroll = (ScrollView) findViewById(R.id.pe_scroll);
         testBtn = (Button) findViewById(R.id.pe_test);
         fetchBtn = (Button) findViewById(R.id.pe_fetch_models);
         addModelBtn = (Button) findViewById(R.id.pe_add_model);
@@ -681,6 +686,21 @@ public class ProviderEditActivity extends ThemedActivity {
         saveBtn.setEnabled(false);
         testResult.setText(Strings.get(R.string.providereditactivity_070, 0, keys.size()));
         testResult.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+        // 详情区重画：每个模型一块，四项各一行（状态 + AI 回复 + 原因），测试过程中实时刷新
+        probeDetail.removeAllViews();
+        final List<ProbeBlock> blocks = new ArrayList<ProbeBlock>();
+        for (int i = 0; i < keys.size(); i++) {
+            ModelInfo fm = cfg.findModel(keys.get(i));
+            blocks.add(addProbeBlock(fm == null ? keys.get(i) : fm.label()));
+        }
+        // 详情在页面下方，先把滚动位置带过去，免得用户以为没有测试结果
+        if (rootScroll != null) {
+            rootScroll.post(new Runnable() {
+                public void run() {
+                    if (!isFinishing()) rootScroll.smoothScrollTo(0, testResult.getTop());
+                }
+            });
+        }
         new Thread(new Runnable() {
             public void run() {
                 final List<String> lines = new ArrayList<String>();
@@ -689,7 +709,39 @@ public class ProviderEditActivity extends ThemedActivity {
                     if (!probingAdded || isFinishing()) break;
                     final ModelInfo m = cfg.findModel(keys.get(i));
                     if (m == null) continue;
-                    final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, m.name, null,
+                    final ProbeBlock blk = blocks.get(i);
+                    final CapabilityProbe.Report rep = CapabilityProbe.probe(snap, m.name,
+                            new CapabilityProbe.Listener() {
+                                public void onItemStart(final int index) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            resetProbeRow(blk, index);
+                                        }
+                                    });
+                                }
+
+                                public void onItemReply(final int index, final String reply) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            TextView tv = blk.reply[index];
+                                            tv.setText(reply == null ? "" : reply);
+                                            tv.setVisibility(reply == null || reply.length() == 0
+                                                    ? View.GONE : View.VISIBLE);
+                                        }
+                                    });
+                                }
+
+                                public void onItemDone(final int index, final CapabilityProbe.Item item) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            bindProbeItem(blk, index, item);
+                                        }
+                                    });
+                                }
+                            },
                             new CapabilityProbe.Stop() {
                                 public boolean stopped() { return !probingAdded; }
                             });
@@ -698,8 +750,7 @@ public class ProviderEditActivity extends ThemedActivity {
                     cfg.save();
                     boolean probed = rep.ok() && rep.anyConclusion();
                     if (!probed) fail++;
-                    lines.add(m.label() + "：" + (probed ? "✓ " + CapabilityProbe.badgeText(rep)
-                            : (rep.ok() ? Strings.get(R.string.modelconfigactivity_102) : rep.error)));
+                    lines.add(m.label() + "：" + CapabilityProbe.detailText(rep));
                     final int done = i + 1;
                     final int total = keys.size();
                     ui.post(new Runnable() {
@@ -753,6 +804,96 @@ public class ProviderEditActivity extends ThemedActivity {
                 .setMessage(sb.toString())
                 .setPositiveButton(Strings.get(R.string.providereditactivity_034), null)
                 .show();
+    }
+
+    // ---- 一键探测详情（页面上实时显示四项结果） ----
+
+    /** 一个模型的四项测试行：状态、AI 回复、原因/耗时各一个 TextView。 */
+    private static final class ProbeBlock {
+        final TextView[] status = new TextView[CapabilityProbe.ITEM_COUNT];
+        final TextView[] reply = new TextView[CapabilityProbe.ITEM_COUNT];
+        final TextView[] note = new TextView[CapabilityProbe.ITEM_COUNT];
+    }
+
+    /**
+     * 为什么运行时 inflate 行后要手动设颜色：这行是在 onResume 的整树主题遍历之后
+     * 才 addView 的，ThemeApplier 刷不到；不设的话深色模式下还是资源里的默认浅色字。
+     */
+    private ProbeBlock addProbeBlock(String label) {
+        ProbeBlock b = new ProbeBlock();
+        TextView header = new TextView(this);
+        header.setText(label);
+        header.setTextSize(13);
+        header.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+        header.setSingleLine(true);
+        header.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.setPadding(0, dp(10), 0, 0);
+        probeDetail.addView(header);
+        int[] names = {
+                R.string.capabilityprobe_027, R.string.capabilityprobe_028,
+                R.string.capabilityprobe_029, R.string.capabilityprobe_030
+        };
+        int primary = ThemeTokens.get(this, ThemeTokens.AC_TEXT);
+        int secondary = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
+        LayoutInflater inf = LayoutInflater.from(this);
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            View row = inf.inflate(R.layout.item_model_test, probeDetail, false);
+            TextView titleTv = (TextView) row.findViewById(R.id.mt_title);
+            titleTv.setText(Strings.get(names[i]));
+            titleTv.setTextColor(primary);
+            TextView st = (TextView) row.findViewById(R.id.mt_status);
+            st.setText(Strings.get(R.string.capabilityprobe_031));
+            st.setTextColor(secondary);
+            TextView rp = (TextView) row.findViewById(R.id.mt_reply);
+            rp.setTextColor(secondary);
+            TextView nt = (TextView) row.findViewById(R.id.mt_note);
+            nt.setTextColor(secondary);
+            b.status[i] = st;
+            b.reply[i] = rp;
+            b.note[i] = nt;
+            probeDetail.addView(row);
+        }
+        return b;
+    }
+
+    private void resetProbeRow(ProbeBlock b, int index) {
+        if (b == null) return;
+        b.status[index].setText(Strings.get(R.string.capabilityprobe_032));
+        b.status[index].setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+        b.reply[index].setText("");
+        b.reply[index].setVisibility(View.GONE);
+        b.note[index].setText("");
+        b.note[index].setVisibility(View.GONE);
+    }
+
+    private void bindProbeItem(ProbeBlock b, int index, CapabilityProbe.Item item) {
+        if (b == null || item == null) return;
+        int color;
+        if (item.skipped || item.pass == null) {
+            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
+        } else {
+            color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
+        }
+        b.status[index].setText(CapabilityProbe.stateText(item));
+        b.status[index].setTextColor(color);
+        if (item.reply != null && item.reply.length() > 0) {
+            b.reply[index].setText(item.reply);
+            b.reply[index].setVisibility(View.VISIBLE);
+        } else {
+            b.reply[index].setVisibility(View.GONE);
+        }
+        StringBuilder note = new StringBuilder();
+        if (item.note != null && item.note.length() > 0) note.append(item.note);
+        if (item.ms > 0) {
+            if (note.length() > 0) note.append(" · ");
+            note.append(item.ms).append(" ms");
+        }
+        if (note.length() > 0) {
+            b.note[index].setText(note.toString());
+            b.note[index].setVisibility(View.VISIBLE);
+        } else {
+            b.note[index].setVisibility(View.GONE);
+        }
     }
 
     // ---- 页内模型列表 ----
