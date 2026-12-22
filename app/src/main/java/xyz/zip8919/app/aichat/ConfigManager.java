@@ -285,6 +285,7 @@ public class ConfigManager {
             mj.put("supports_thinking", m.supportsThinking);
             mj.put("supports_vision", m.supportsVision);
             mj.put("supports_tools", m.supportsTools);
+            mj.put("basic_ok", m.basicOk);
             // 档位字段只为兼容旧读法保留，值恒为空串（见 ModelInfo.thinkingLevels）
             mj.put("thinking_levels", "");
             mj.put("probed_at", m.probedAt);
@@ -342,6 +343,8 @@ public class ConfigManager {
             m.supportsVision = mj.optBoolean("supports_vision", false);
             // 老配置没有工具调用字段：默认 true，与升级前一律下发 tools 的行为一致
             m.supportsTools = mj.optBoolean("supports_tools", true);
+            // 老配置没有基础连通字段：默认 true（没测过不能标成不可用）
+            m.basicOk = mj.optBoolean("basic_ok", true);
             // 老配置没有档位字段：空串表示「没有档位结论」，请求侧原样下发全局档位
             m.thinkingLevels = mj.optString("thinking_levels", "");
             m.probedAt = mj.optLong("probed_at", 0L);
