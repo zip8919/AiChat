@@ -54,13 +54,19 @@ public class ModelEditActivity extends ThemedActivity {
     private CheckBox visionCb, thinkingCb, toolCb;
     private Button testBtn, saveBtn, deleteBtn, defaultBtn;
     private LinearLayout testItems;
+    /** 本次测试的 Token 合计（四项相加）；没有用量时隐藏。 */
+    private TextView tokenTotal;
 
-    /** 一项测试对应的界面控件。 */
+    /** 一项测试对应的界面控件与最近一次结论的 Token。 */
     private static final class TestRow {
         TextView title;
         TextView status;
         TextView reply;
         TextView note;
+        TextView retry;
+        int promptTokens;
+        int completionTokens;
+        int totalTokens;
     }
 
     private final TestRow[] rows = new TestRow[CapabilityProbe.ITEM_COUNT];
@@ -75,6 +81,8 @@ public class ModelEditActivity extends ThemedActivity {
     private boolean testedThisSession;
     /** 本次测试取得结论的时间；新建模型保存时写进 probedAt，列表徽标与「只测未测试」要靠它。 */
     private long testedAt;
+    /** 基础连通性的本次结论；新建模型保存时写进 basicOk。 */
+    private Boolean probedBasicOk;
 
     /** 下拉里每一项对应的提供商唯一标识；空串表示「（未指定）」。 */
     private final List<String> providerKeys = new ArrayList<String>();
@@ -101,6 +109,7 @@ public class ModelEditActivity extends ThemedActivity {
         deleteBtn = (Button) findViewById(R.id.me_delete);
         defaultBtn = (Button) findViewById(R.id.me_set_default);
         testItems = (LinearLayout) findViewById(R.id.me_test_items);
+        tokenTotal = (TextView) findViewById(R.id.me_token_total);
 
         buildTestRows();
 
@@ -155,14 +164,21 @@ public class ModelEditActivity extends ThemedActivity {
         };
         LayoutInflater inf = LayoutInflater.from(this);
         for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            final int idx = i;
             View row = inf.inflate(R.layout.item_model_test, testItems, false);
             TestRow h = new TestRow();
             h.title = (TextView) row.findViewById(R.id.mt_title);
             h.status = (TextView) row.findViewById(R.id.mt_status);
             h.reply = (TextView) row.findViewById(R.id.mt_reply);
             h.note = (TextView) row.findViewById(R.id.mt_note);
+            h.retry = (TextView) row.findViewById(R.id.mt_retry);
             h.title.setText(Strings.get(titleIds[i]));
             h.status.setText(Strings.get(R.string.capabilityprobe_031));
+            h.retry.setText(Strings.get(R.string.capabilityprobe_050));
+            h.retry.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_PRIMARY));
+            h.retry.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { retestItem(idx); }
+            });
             rows[i] = h;
             testItems.addView(row);
         }
@@ -258,27 +274,54 @@ public class ModelEditActivity extends ThemedActivity {
             r.reply.setVisibility(View.GONE);
             r.note.setText("");
             r.note.setVisibility(View.GONE);
+            r.retry.setVisibility(View.GONE);
+            r.promptTokens = 0;
+            r.completionTokens = 0;
+            r.totalTokens = 0;
         }
+        if (tokenTotal != null) tokenTotal.setVisibility(View.GONE);
+    }
+
+    /** 测试前的输入校验；通过返回提供商当前配置快照，否则提示并返回 null。 */
+    private ProviderInfo readyProvider(String model) {
+        if (model.length() == 0) {
+            AcToast.show(this, Strings.get(R.string.modeleditactivity_015));
+            return null;
+        }
+        String key = selectedProvider();
+        ProviderInfo p = key.length() == 0 ? null : cfg.getProvider(key);
+        if (p == null) {
+            AcToast.show(this, Strings.get(R.string.modeleditactivity_016));
+            return null;
+        }
+        if (p.apiKey == null || p.apiKey.trim().length() == 0) {
+            AcToast.show(this, Strings.get(R.string.modeleditactivity_017));
+            return null;
+        }
+        return p;
+    }
+
+    /** 把四项当前记录里的 Token 相加显示在结果下方。 */
+    private void updateTokenTotal() {
+        if (tokenTotal == null) return;
+        int p = 0, c = 0, t = 0;
+        for (int i = 0; i < rows.length; i++) {
+            if (rows[i] == null) continue;
+            p += rows[i].promptTokens;
+            c += rows[i].completionTokens;
+            t += rows[i].totalTokens;
+        }
+        String text = CapabilityProbe.totalTokenText(t, p, c);
+        tokenTotal.setText(text);
+        tokenTotal.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     /** 用当前输入框的值测试：不用先保存，「填好就能验」是这个按钮存在的意义。 */
     private void runTest() {
         if (busy) return;
         String model = nameEt.getText().toString().trim();
-        if (model.length() == 0) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_015));
-            return;
-        }
-        String key = selectedProvider();
-        ProviderInfo p = key.length() == 0 ? null : cfg.getProvider(key);
-        if (p == null) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_016));
-            return;
-        }
-        if (p.apiKey == null || p.apiKey.trim().length() == 0) {
-            AcToast.show(this, Strings.get(R.string.modeleditactivity_017));
-            return;
-        }
+        ProviderInfo p = readyProvider(model);
+        if (p == null) return;
         busy = true;
         testBtn.setEnabled(false);
         testBtn.setText(Strings.get(R.string.capabilityprobe_032));
@@ -348,6 +391,7 @@ public class ModelEditActivity extends ThemedActivity {
                         }
                         testedThisSession = true;
                         applyTestResults(rep, modelId);
+                        updateTokenTotal();
                         updateDefaultButton();
                     }
                 });
@@ -358,23 +402,14 @@ public class ModelEditActivity extends ThemedActivity {
 
     private void bindItemResult(int index, CapabilityProbe.Item item) {
         TestRow r = rows[index];
-        if (r == null) return;
-        String status;
+        if (r == null || item == null) return;
         int color;
-        if (item.skipped) {
-            status = Strings.get(R.string.capabilityprobe_036);
+        if (item.skipped || item.pass == null) {
             color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
-        } else if (item.pass == null) {
-            status = Strings.get(R.string.capabilityprobe_035);
-            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
-        } else if (item.pass.booleanValue()) {
-            status = Strings.get(R.string.capabilityprobe_033);
-            color = 0xFF2E7D32;
         } else {
-            status = Strings.get(R.string.capabilityprobe_034);
-            color = 0xFFC62828;
+            color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
         }
-        r.status.setText(status);
+        r.status.setText(CapabilityProbe.stateText(item));
         r.status.setTextColor(color);
         if (item.reply != null && item.reply.length() > 0) {
             r.reply.setText(item.reply);
@@ -388,18 +423,145 @@ public class ModelEditActivity extends ThemedActivity {
             if (note.length() > 0) note.append(" · ");
             note.append(item.ms).append(" ms");
         }
+        String tokens = CapabilityProbe.tokenText(item);
+        if (tokens.length() > 0) {
+            if (note.length() > 0) note.append(" · ");
+            note.append(tokens);
+        }
         if (note.length() > 0) {
             r.note.setText(note.toString());
             r.note.setVisibility(View.VISIBLE);
         } else {
             r.note.setVisibility(View.GONE);
         }
-        LogUtil.i(TAG, "test item %d pass=%s skipped=%s ms=%d note=%s",
-                index, item.pass, item.skipped, item.ms, item.note);
+        r.promptTokens = item.promptTokens;
+        r.completionTokens = item.completionTokens;
+        r.totalTokens = item.totalTokens;
+        r.retry.setVisibility(CapabilityProbe.retryable(item) ? View.VISIBLE : View.GONE);
+        LogUtil.i(TAG, "test item %d pass=%s skipped=%s ms=%d tokens=%d note=%s",
+                index, item.pass, item.skipped, item.ms, item.totalTokens, item.note);
+    }
+
+    /** 单项重试：只重发这一项的请求，完成后把结论写回开关与已保存配置。 */
+    private void retestItem(final int index) {
+        if (busy) return;
+        final String model = nameEt.getText().toString().trim();
+        final ProviderInfo p = readyProvider(model);
+        if (p == null) return;
+        busy = true;
+        testBtn.setEnabled(false);
+        testBtn.setText(Strings.get(R.string.capabilityprobe_054));
+        saveBtn.setEnabled(false);
+        updateDefaultButton();
+        final TestRow r = rows[index];
+        if (r != null) {
+            r.status.setText(Strings.get(R.string.capabilityprobe_032));
+            r.status.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            r.reply.setText("");
+            r.reply.setVisibility(View.GONE);
+            r.note.setText("");
+            r.note.setVisibility(View.GONE);
+            r.retry.setVisibility(View.GONE);
+            r.promptTokens = 0;
+            r.completionTokens = 0;
+            r.totalTokens = 0;
+        }
+        updateTokenTotal();
+        final ProviderInfo snap = p.copy();
+        new Thread(new Runnable() {
+            public void run() {
+                final CapabilityProbe.Item item = CapabilityProbe.probeItem(snap, model, index,
+                        new CapabilityProbe.Listener() {
+                            public void onItemStart(final int i) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow rr = rows[i];
+                                        if (rr == null) return;
+                                        rr.status.setText(Strings.get(R.string.capabilityprobe_032));
+                                        rr.status.setTextColor(ThemeTokens.get(ModelEditActivity.this,
+                                                ThemeTokens.AC_TEXT_SECONDARY));
+                                        rr.reply.setText("");
+                                        rr.reply.setVisibility(View.GONE);
+                                        rr.note.setText("");
+                                        rr.note.setVisibility(View.GONE);
+                                        rr.retry.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+
+                            public void onItemReply(final int i, final String reply) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow rr = rows[i];
+                                        if (rr == null) return;
+                                        rr.reply.setText(reply == null ? "" : reply);
+                                        rr.reply.setVisibility(reply == null || reply.length() == 0
+                                                ? View.GONE : View.VISIBLE);
+                                    }
+                                });
+                            }
+
+                            public void onItemDone(final int i, final CapabilityProbe.Item it) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        bindItemResult(i, it);
+                                    }
+                                });
+                            }
+                        }, null);
+                ui.post(new Runnable() {
+                    public void run() {
+                        busy = false;
+                        if (isFinishing()) return;
+                        testBtn.setEnabled(true);
+                        testBtn.setText(Strings.get(R.string.activity_model_edit_011));
+                        saveBtn.setEnabled(true);
+                        updateTokenTotal();
+                        updateDefaultButton();
+                        onItemSettled(index, item, model);
+                    }
+                });
+            }
+        }, "aichat-retest-item").start();
+        LogUtil.i(TAG, "retest item %d: %s@%s", index, model, snap.name);
+    }
+
+    /** 单项重试有结论后：同步能力开关、按需写回已保存模型。 */
+    private void onItemSettled(int index, CapabilityProbe.Item item, String modelId) {
+        if (item == null || item.skipped || item.pass == null) return;
+        testedThisSession = true;
+        if (index == CapabilityProbe.ITEM_BASIC) {
+            probedBasicOk = item.pass;
+        } else if (index == CapabilityProbe.ITEM_TOOL) {
+            toolCb.setChecked(item.pass.booleanValue());
+            testedAt = System.currentTimeMillis();
+        } else if (index == CapabilityProbe.ITEM_VISION) {
+            visionCb.setChecked(item.pass.booleanValue());
+            testedAt = System.currentTimeMillis();
+        } else if (index == CapabilityProbe.ITEM_OFF) {
+            thinkingCb.setChecked(true);
+            probedOffBlocked = Boolean.valueOf(!item.pass.booleanValue());
+            testedAt = System.currentTimeMillis();
+        }
+        LogUtil.i(TAG, "retest settled %d %s pass=%s", index, modelId, item.pass);
+        if (editing == null) return;
+        String name = nameEt.getText().toString().trim();
+        String provider = selectedProvider();
+        if (!editing.name.equals(name) || !editing.provider.equals(provider)) return;
+        ModelInfo target = cfg.findModel(editing.provider, editing.name);
+        if (target == null) return;
+        CapabilityProbe.applyItem(target, item);
+        cfg.bumpProbeRevision();
+        cfg.save();
     }
 
     /** 测试完成后把结论写回能力开关，已保存的模型立即落盘。 */
     private void applyTestResults(CapabilityProbe.Report rep, String modelId) {
+        CapabilityProbe.Item basic = rep.items[CapabilityProbe.ITEM_BASIC];
+        if (basic.pass != null) probedBasicOk = basic.pass;
         CapabilityProbe.Item tool = rep.items[CapabilityProbe.ITEM_TOOL];
         CapabilityProbe.Item vision = rep.items[CapabilityProbe.ITEM_VISION];
         CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
@@ -523,6 +685,7 @@ public class ModelEditActivity extends ThemedActivity {
             target.thinkingOffBlocked = probedOffBlocked.booleanValue();
         }
         if (testedAt > 0) target.probedAt = testedAt;
+        if (probedBasicOk != null) target.basicOk = probedBasicOk.booleanValue();
         if (creating) {
             cfg.getModels().add(target);
         }
