@@ -55,6 +55,13 @@ final class CapabilityProbe {
     private static final int MAX_REPLY_CHARS = 2000;
 
     /**
+     * 429（限流）与 502/503/504（网关/上游临时不可用）都属于临时错误：
+     * 自动退避重试两次（等 1s、2s）再判结果，免得一次抖动就把模型测成失败。
+     */
+    private static final int TRANSIENT_MAX_RETRIES = 2;
+    private static final long TRANSIENT_RETRY_BASE_MS = 1000L;
+
+    /**
      * 发给模型的测试话术。
      *
      * <p>这些是发给模型的请求文本，不属于界面文案，按 AGENTS.md 的例外留在代码里，
@@ -130,6 +137,10 @@ final class CapabilityProbe {
         int promptTokens;
         int completionTokens;
         int totalTokens;
+        /** 本次项因 429/502 等临时错误自动重试的次数（多次请求会累加）。 */
+        int retries;
+        /** 重试说明只追加一次，避免同一条结果被多次 done 重复拼接。 */
+        boolean retryNoted;
 
         Item(int index) {
             this.index = index;
@@ -236,7 +247,7 @@ final class CapabilityProbe {
             return rep;
         }
 
-        runTool(rep.items[ITEM_TOOL], url, snap, model, listener);
+        runTool(rep.items[ITEM_TOOL], url, snap, model, listener, stop);
         if (stopped(stop)) {
             skip(rep, ITEM_VISION, Strings.get(R.string.capabilityprobe_047), listener);
             return rep;
@@ -288,7 +299,7 @@ final class CapabilityProbe {
             if (index == ITEM_BASIC) {
                 runBasic(item, url, snap, model, listener, stop);
             } else if (index == ITEM_TOOL) {
-                runTool(item, url, snap, model, listener);
+                runTool(item, url, snap, model, listener, stop);
             } else if (index == ITEM_VISION) {
                 runVision(item, url, snap, model, listener, stop);
             } else {
@@ -348,7 +359,7 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(item.index, display(reply));
                     }
-                });
+                }, stop);
         item.ms = System.currentTimeMillis() - t0;
         addUsage(item, r);
         if (r.error != null) {
@@ -392,15 +403,21 @@ final class CapabilityProbe {
     // ---- 2. 工具调用连通性 ----
 
     private static void runTool(final Item item, String url, ProviderInfo snap, String model,
-            final Listener listener) {
+            final Listener listener, Stop stop) {
         long t0 = System.currentTimeMillis();
         if (listener != null) listener.onItemStart(item.index);
+        if (stopped(stop)) {
+            item.skipped = true;
+            item.note = Strings.get(R.string.capabilityprobe_047);
+            done(listener, item);
+            return;
+        }
         Reply r = streamPost(url, snap.apiKey, toolBody(model), READ_TIMEOUT_MS,
                 new PartialListener() {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(item.index, display(reply));
                     }
-                });
+                }, stop);
         item.ms = System.currentTimeMillis() - t0;
         addUsage(item, r);
         if (r.error != null) {
@@ -478,7 +495,7 @@ final class CapabilityProbe {
         if (listener != null) listener.onItemStart(item.index);
         final String[] replyA = new String[]{""};
         VisionJudge.Round a = askVision(url, snap, model, IMAGE_A_BASE64,
-                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item);
+                VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item, stop);
         if (Boolean.FALSE.equals(a.correct)) {
             item.pass = Boolean.FALSE;
             item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
@@ -497,7 +514,7 @@ final class CapabilityProbe {
             }
             // 第一张没读出结论：再发一次同一张图，多给一次机会（思考型模型首次容易空正文）
             VisionJudge.Round again = askVision(url, snap, model, IMAGE_A_BASE64,
-                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item);
+                    VisionJudge.ANSWER_A, VisionJudge.ANSWER_A_CN, item.index, listener, replyA, item, stop);
             if (again.correct == null) {
                 item.pass = null;
                 item.reply = TextKit.cut(replyA[0], MAX_REPLY_CHARS);
@@ -527,7 +544,7 @@ final class CapabilityProbe {
         }
         final String[] replyB = new String[]{""};
         VisionJudge.Round b = askVision(url, snap, model, IMAGE_B_BASE64,
-                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN, item.index, listener, replyB, item);
+                VisionJudge.ANSWER_B, VisionJudge.ANSWER_B_CN, item.index, listener, replyB, item, stop);
         VisionJudge.Result j = VisionJudge.combine(a, b);
         item.pass = j.supported;
         StringBuilder sb = new StringBuilder();
@@ -545,7 +562,7 @@ final class CapabilityProbe {
 
     private static VisionJudge.Round askVision(String url, ProviderInfo snap, String model,
             String imageBase64, String answer, String answerCn, final int index,
-            final Listener listener, final String[] replyOut, final Item tokenSink) {
+            final Listener listener, final String[] replyOut, final Item tokenSink, Stop stop) {
         VisionJudge.Round out = new VisionJudge.Round();
         final String[] live = new String[]{""};
         Reply v = streamPost(url, snap.apiKey, visionBody(snap, model, imageBase64),
@@ -557,7 +574,7 @@ final class CapabilityProbe {
                             if (listener != null) listener.onItemReply(index, d);
                         }
                     }
-                });
+                }, stop);
         addUsage(tokenSink, v);
         if (v.error != null) {
             out.note = ProviderTester.explainNetwork(snap, v.error);
@@ -599,7 +616,7 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         // 对照请求只用于判断有没有思考，不覆盖「关闭后的回复」
                     }
-                });
+                }, stop);
         addUsage(item, base);
         if (base.error != null || !ok2xx(base)) {
             String why = base.error != null
@@ -618,7 +635,7 @@ final class CapabilityProbe {
             done(listener, item);
             return;
         }
-        Reply off = sendOff(url, snap, model, item.index, listener);
+        Reply off = sendOff(url, snap, model, item.index, listener, stop);
         addUsage(item, off);
         if (off.error != null) {
             item.pass = null;
@@ -664,7 +681,7 @@ final class CapabilityProbe {
         }
         // 关闭后仍有推理正文：再发一次确认，避免端点抖动一次就把模型判成关不掉
         if (!stopped(stop)) {
-            Reply again = sendOff(url, snap, model, item.index, listener);
+            Reply again = sendOff(url, snap, model, item.index, listener, stop);
             addUsage(item, again);
             if (again.error == null && ok2xx(again)) {
                 String c2 = TextKit.cut(again.content.toString().trim(), MAX_REPLY_CHARS);
@@ -687,13 +704,13 @@ final class CapabilityProbe {
     }
 
     private static Reply sendOff(String url, ProviderInfo snap, String model, final int index,
-            final Listener listener) {
+            final Listener listener, Stop stop) {
         return streamPost(url, snap.apiKey, offBody(snap, model), READ_TIMEOUT_MS,
                 new PartialListener() {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(index, display(reply));
                     }
-                });
+                }, stop);
     }
 
     private static JSONObject thinkingOnBody(ProviderInfo p, String model) {
@@ -797,6 +814,8 @@ final class CapabilityProbe {
         int promptTokens;
         int completionTokens;
         int totalTokens;
+        /** 本次请求因 429/502/503/504 自动重试的次数。 */
+        int retries;
 
         boolean hasAny() {
             return content.length() > 0 || reasoning.length() > 0 || toolName.length() > 0;
@@ -832,6 +851,11 @@ final class CapabilityProbe {
     }
 
     private static void done(Listener listener, Item item) {
+        if (item != null && item.retries > 0 && !item.retryNoted) {
+            item.retryNoted = true;
+            String s = Strings.get(R.string.capabilityprobe_055, item.retries);
+            item.note = (item.note == null || item.note.length() == 0) ? s : item.note + " · " + s;
+        }
         if (listener != null) listener.onItemDone(item.index, item);
     }
 
@@ -842,8 +866,8 @@ final class CapabilityProbe {
      * 但卡死的连接必须有上限，否则界面会永远停在「测试中」。
      */
     private static Reply streamPost(String url, String apiKey, JSONObject body, int timeoutMs,
-            final PartialListener listener) {
-        Reply out = postOnce(url, apiKey, body, timeoutMs, listener);
+            final PartialListener listener, Stop stop) {
+        Reply out = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop);
         // 个别兼容端点不认 stream_options 会直接回 400/422：去掉该字段再发一次，
         // 否则本来能用的模型会被测成失败（只是拿不到 Token 消耗）。
         if ((out.httpCode == 400 || out.httpCode == 422) && out.raw != null
@@ -851,10 +875,52 @@ final class CapabilityProbe {
                 && body != null && body.has("stream_options")) {
             LogUtil.w(TAG, "retry without stream_options after HTTP %d", out.httpCode);
             body.remove("stream_options");
-            Reply retry = postOnce(url, apiKey, body, timeoutMs, listener);
-            if (retry.error == null) return retry;
+            Reply retry = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop);
+            if (retry.error == null) {
+                retry.retries += out.retries;
+                return retry;
+            }
         }
         return out;
+    }
+
+    /**
+     * 429 限流与 502/503/504 网关抖动属于临时错误：隔 1s、2s 再各发一次，
+     * 仍失败才把最后一次的响应交给结果判定。
+     *
+     * <p>等待期间尊重停止信号，最多多等 3 秒；只有 HTTP 状态码会触发，
+     * 读流中途断线不重试（避免已显示的回复片段被重复追加）。
+     */
+    private static Reply postWithTransientRetry(String url, String apiKey, JSONObject body,
+            int timeoutMs, final PartialListener listener, Stop stop) {
+        Reply out = postOnce(url, apiKey, body, timeoutMs, listener);
+        int retried = 0;
+        while (transientHttp(out.httpCode) && retried < TRANSIENT_MAX_RETRIES && !stopped(stop)) {
+            retried++;
+            long delay = TRANSIENT_RETRY_BASE_MS * retried;
+            LogUtil.w(TAG, "HTTP %d transient, retry %d/%d after %d ms",
+                    out.httpCode, retried, TRANSIENT_MAX_RETRIES, delay);
+            if (!sleepQuietly(delay)) break;
+            out = postOnce(url, apiKey, body, timeoutMs, listener);
+            out.retries = retried;
+        }
+        return out;
+    }
+
+    /** 会被自动重试的临时 HTTP 状态码。 */
+    private static boolean transientHttp(int code) {
+        return code == 429 || code == 502 || code == 503 || code == 504;
+    }
+
+    /** 睡眠等待重试；被中断时恢复中断标记并返回 false。 */
+    private static boolean sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /** 真正发一次 POST 并读响应；streamPost 负责 stream_options 的降级重试。 */
@@ -1094,6 +1160,7 @@ final class CapabilityProbe {
         item.promptTokens += r.promptTokens;
         item.completionTokens += r.completionTokens;
         item.totalTokens += r.totalTokens;
+        item.retries += r.retries;
     }
 
     private static boolean parseToolCalls(JSONArray tc, Reply out) {
