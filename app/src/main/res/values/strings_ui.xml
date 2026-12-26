@@ -2588,6 +2588,9 @@
     <string name="capabilityprobe_074">收起</string>
     <string name="capabilityprobe_075">共 %1$d 个模型，未得出结论 %2$d 个。</string>
     <string name="capabilityprobe_076">✓ 通过   ✗ 未通过   ? 未判定   — 未测或无用量</string>
+    <string name="capabilityprobe_077">测试</string>
+    <string name="capabilityprobe_078">停止</string>
+    <string name="capabilityprobe_079">查看结果</string>
     <string name="modeleditactivity_046">支持工具调用（函数调用）</string>
     <string name="modeleditactivity_048">还未测试连通性</string>
     <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
