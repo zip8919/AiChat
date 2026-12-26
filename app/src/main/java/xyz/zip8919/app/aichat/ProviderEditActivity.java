@@ -135,6 +135,13 @@ public class ProviderEditActivity extends ThemedActivity {
         rootScroll = (ScrollView) findViewById(R.id.pe_scroll);
         probeView = new ProbeDetailView(this, probeDetail, new ProbeDetailView.RetryListener() {
             public void onRetry(String key, int index) { retryAddedItem(key, index); }
+            public void onStop(String key, int index) {
+                // 行内「停止」与顶部测试按钮一致：当前请求或 429 重试等待随即退出
+                if (probingAdded) {
+                    probingAdded = false;
+                    testBtn.setText(Strings.get(R.string.capabilityprobe_058));
+                }
+            }
         });
         testBtn = (Button) findViewById(R.id.pe_test);
         fetchBtn = (Button) findViewById(R.id.pe_fetch_models);
@@ -840,6 +847,13 @@ public class ProviderEditActivity extends ThemedActivity {
         if (cur == null) return;
         final ProbeDetailView.Block blk = probeView.find(key);
         if (blk == null) return;
+        // 基础连通性重试通过后，当时被它跳过的后续项自动补测完
+        final boolean[] follow = new boolean[CapabilityProbe.ITEM_COUNT];
+        if (index == CapabilityProbe.ITEM_BASIC) {
+            for (int j = CapabilityProbe.ITEM_BASIC + 1; j < CapabilityProbe.ITEM_COUNT; j++) {
+                follow[j] = blk.items[j] == null || blk.items[j].skipped;
+            }
+        }
         final ProviderInfo snap = cur.copy();
         busy = true;
         probingAdded = true;
@@ -848,7 +862,8 @@ public class ProviderEditActivity extends ThemedActivity {
         updateAddedTotals();
         new Thread(new Runnable() {
             public void run() {
-                final CapabilityProbe.Item item = CapabilityProbe.probeItem(snap, m.name, index,
+                final List<CapabilityProbe.Item> results = CapabilityProbe.probeItemAndFollow(
+                        snap, m.name, index, follow,
                         new CapabilityProbe.Listener() {
                             public void onItemStart(final int i) {
                                 ui.post(new Runnable() {
@@ -892,11 +907,13 @@ public class ProviderEditActivity extends ThemedActivity {
                         }, new CapabilityProbe.Stop() {
                             public boolean stopped() { return !probingAdded; }
                         });
-                if (item.pass != null) {
-                    CapabilityProbe.applyItem(m, item);
-                    cfg.bumpProbeRevision();
-                    cfg.save();
+                for (int k = 0; k < results.size(); k++) {
+                    CapabilityProbe.Item item = results.get(k);
+                    if (item.pass != null) CapabilityProbe.applyItem(m, item);
                 }
+                cfg.bumpProbeRevision();
+                cfg.save();
+                final CapabilityProbe.Item first = results.isEmpty() ? null : results.get(0);
                 probingAdded = false;
                 ui.post(new Runnable() {
                     public void run() {
@@ -906,8 +923,9 @@ public class ProviderEditActivity extends ThemedActivity {
                         probeView.finishRun();
                         updateAddedTotals();
                         refreshModels();
-                        if (item.pass == null && item.note != null && item.note.length() > 0) {
-                            AcToast.show(ProviderEditActivity.this, item.note);
+                        if (first != null && first.pass == null && first.note != null
+                                && first.note.length() > 0) {
+                            AcToast.show(ProviderEditActivity.this, first.note);
                         }
                     }
                 });
