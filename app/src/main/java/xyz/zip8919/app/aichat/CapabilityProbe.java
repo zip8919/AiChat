@@ -1377,6 +1377,12 @@ final class CapabilityProbe {
                 item.promptTokens, item.completionTokens, item.totalTokens);
     }
 
+    /** 表格「用量」列：只放本次合计 token 数；没拿到用量时给横线占位，保持列对齐。 */
+    static String usageText(Item item) {
+        if (item == null || item.totalTokens <= 0) return "—";
+        return String.valueOf(item.totalTokens);
+    }
+
     /** 合计消耗文案；没有用量时为空串。 */
     static String totalTokenText(int total, int prompt, int completion) {
         if (total <= 0) return "";
