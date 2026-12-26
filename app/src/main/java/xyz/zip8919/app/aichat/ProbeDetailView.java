@@ -1,6 +1,8 @@
 package xyz.zip8919.app.aichat;
 
 import android.content.Context;
+import android.graphics.Typeface;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -10,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 能力测试的详情列表：一个模型一块，四项各一行（标题 + 状态 + AI 回复 + 原因/耗时/Token）。
+ * 能力测试的详情列表：一个模型一块，块内是一张「项目 / 结果 / 用量」的小表。
  *
  * <p><b>为什么抽成公共类</b>：提供商页一键测试和模型列表的批量测试（全部 / 只测未测试 /
  * 多选测试）都要实时展示四项详情；各写一份就会出现一边能看 AI 回复、另一边只有徽标。
@@ -18,9 +20,14 @@ import java.util.List;
  * <p><b>为什么要手动着色</b>：行是运行时 inflate 出来、在 Activity 的整树主题遍历之后
  * 才 addView 的，ThemeApplier 刷不到；不按生效主题设色，深色模式下就是资源默认的浅色字。
  *
+ * <p><b>为什么默认折叠「等待测试」与「全部通过」</b>：批量测试一次列出很多模型，
+ * 等待中的每块占四行表格，没轮到的模型把整页撑满；全部通过的也已经没有操作要做。
+ * 折叠后标题下仍显示状态，全部通过还带本次用量，点标题行随时展开看四项表格与回复。
+ * 测试进行中会自动展开当前模型，判定出现未通过时保持展开（行尾可单项重试）。
+ *
  * <p>行尾的「重试」只在该项「未通过」时出现（可只重测这一项）；点击后由
  * {@link RetryListener} 决定重测哪一项，本类不发请求。批量测试进行中可传 null
- * 隐藏重试（由结果弹窗统一重试）。
+ * 隐藏重试（结束后装上监听再显示）。
  */
 final class ProbeDetailView {
 
@@ -29,13 +36,20 @@ final class ProbeDetailView {
         void onRetry(String key, int index);
     }
 
-    /** 一个模型的详情块：四个下标各自保存界面控件与最近一次结论的 Token。 */
+    /** 一个模型的详情块：折叠标题、状态行、四项表格控件与最近一次结论。 */
     static final class Block {
         final String key;
+        LinearLayout body;
+        TextView summary;
+        TextView toggle;
+        boolean expanded;
+        /** 本轮测试已结束（正常跑完或中途停止）：未补完的块不再显示「测试中」。 */
+        boolean halted;
         final TextView[] status = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] reply = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] note = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] retry = new TextView[CapabilityProbe.ITEM_COUNT];
+        final TextView[] usage = new TextView[CapabilityProbe.ITEM_COUNT];
         final int[] promptTokens = new int[CapabilityProbe.ITEM_COUNT];
         final int[] completionTokens = new int[CapabilityProbe.ITEM_COUNT];
         final int[] totalTokens = new int[CapabilityProbe.ITEM_COUNT];
@@ -79,37 +93,111 @@ final class ProbeDetailView {
         for (int i = 0; i < blocks.size(); i++) showRetryForFailed(blocks.get(i));
     }
 
+    /**
+     * 本轮测试结束（跑完或停止）时调用：没跑完的块把状态行从「测试中 d/4」改成
+     * 「已停止」，避免停下后标题还像在跑。等待中的块仍是「等待测试」。
+     */
+    void finishRun() {
+        for (int i = 0; i < blocks.size(); i++) {
+            Block b = blocks.get(i);
+            b.halted = true;
+            updateSummary(b);
+        }
+    }
+
     void clear() {
         box.removeAllViews();
         blocks.clear();
     }
 
-    /** 新建一个模型块：标题 + 四行「等待测试」。 */
+    /** 表格表头：项目 / 结果 / 用量，三列权重与单行一致，保证上下对齐。 */
+    static View tableHead(Context ctx) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(ctx, 2), 0, dp(ctx, 2));
+        int color = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
+        row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_060), 4f, color, Gravity.LEFT));
+        row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_061), 3f, color, Gravity.LEFT));
+        row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_062), 2f, color, Gravity.RIGHT));
+        return row;
+    }
+
+    private static TextView headCell(Context ctx, String text, float weight, int color, int gravity) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextSize(11);
+        tv.setTypeface(tv.getTypeface(), Typeface.BOLD);
+        tv.setTextColor(color);
+        tv.setGravity(gravity);
+        tv.setSingleLine(true);
+        tv.setPadding(0, dp(ctx, 1), 0, dp(ctx, 1));
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight));
+        return tv;
+    }
+
+    /** 新建一个模型块：可点击的标题 + 状态行（默认折叠），展开后是四项表格。 */
     Block addBlock(final String key, String label) {
         final Block b = new Block(key);
         int primary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT);
         int secondary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
+        LinearLayout blockBox = new LinearLayout(ctx);
+        blockBox.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(0, dp(ctx, 8), 0, dp(ctx, 2));
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView header = new TextView(ctx);
         header.setText(label);
         header.setTextSize(13);
         header.setTextColor(primary);
         header.setSingleLine(true);
         header.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        header.setPadding(0, dp(ctx, 10), 0, 0);
-        box.addView(header);
+        titleRow.addView(header, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView toggle = new TextView(ctx);
+        toggle.setTextSize(11);
+        toggle.setTextColor(ThemeTokens.get(ctx, ThemeTokens.AC_PRIMARY));
+        toggle.setPadding(dp(ctx, 8), dp(ctx, 2), 0, dp(ctx, 2));
+        titleRow.addView(toggle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        head.addView(titleRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView summary = new TextView(ctx);
+        summary.setTextSize(12);
+        summary.setTextColor(secondary);
+        summary.setSingleLine(true);
+        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(summary, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        head.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                setExpanded(b, !b.expanded);
+            }
+        });
+        blockBox.addView(head);
+
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(tableHead(ctx));
         int[] names = {
                 R.string.capabilityprobe_027, R.string.capabilityprobe_028,
                 R.string.capabilityprobe_029, R.string.capabilityprobe_030
         };
         LayoutInflater inf = LayoutInflater.from(ctx);
         for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
-            View row = inf.inflate(R.layout.item_model_test, box, false);
+            View row = inf.inflate(R.layout.item_model_test, body, false);
             TextView title = (TextView) row.findViewById(R.id.mt_title);
             title.setText(Strings.get(names[i]));
             title.setTextColor(primary);
             TextView st = (TextView) row.findViewById(R.id.mt_status);
             st.setText(Strings.get(R.string.capabilityprobe_031));
             st.setTextColor(secondary);
+            TextView us = (TextView) row.findViewById(R.id.mt_usage);
+            us.setText("");
+            us.setTextColor(secondary);
             TextView rp = (TextView) row.findViewById(R.id.mt_reply);
             rp.setTextColor(secondary);
             TextView nt = (TextView) row.findViewById(R.id.mt_note);
@@ -125,11 +213,24 @@ final class ProbeDetailView {
                 }
             });
             b.status[i] = st;
+            b.usage[i] = us;
             b.reply[i] = rp;
             b.note[i] = nt;
             b.retry[i] = rt;
-            box.addView(row);
+            body.addView(row);
         }
+        blockBox.addView(body);
+        View sep = new View(ctx);
+        sep.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        sep.setBackgroundColor(ThemeTokens.get(ctx, ThemeTokens.AC_DIVIDER));
+        blockBox.addView(sep);
+        box.addView(blockBox);
+        b.body = body;
+        b.summary = summary;
+        b.toggle = toggle;
+        b.expanded = false;
+        applyExpanded(b);
+        updateSummary(b);
         blocks.add(b);
         return b;
     }
@@ -142,11 +243,85 @@ final class ProbeDetailView {
         return null;
     }
 
-    /** 该项开始测试：状态改回「测试中…」，清掉上次回复、原因、用量与重试按钮。 */
+    private void applyExpanded(Block b) {
+        if (b == null || b.body == null) return;
+        b.body.setVisibility(b.expanded ? View.VISIBLE : View.GONE);
+        b.toggle.setText(Strings.get(b.expanded
+                ? R.string.capabilityprobe_074 : R.string.capabilityprobe_073));
+    }
+
+    private void setExpanded(Block b, boolean expand) {
+        if (b == null) return;
+        b.expanded = expand;
+        applyExpanded(b);
+    }
+
+    /**
+     * 刷新块标题下的状态行（折叠时也看得到）：等待测试 / 测试中 d/4 /
+     * ✓ 全部通过 · 用量 N tokens / ✗ 未通过 N 项 / ? 未判定。
+     */
+    private void updateSummary(Block b) {
+        if (b == null || b.summary == null) return;
+        int done = 0;
+        int pass = 0;
+        int fail = 0;
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            CapabilityProbe.Item it = b.items[i];
+            if (it == null) continue;
+            done++;
+            if (!it.skipped && it.pass != null) {
+                if (it.pass.booleanValue()) pass++;
+                else fail++;
+            }
+        }
+        int secondary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
+        if (done == 0) {
+            b.summary.setText(Strings.get(R.string.capabilityprobe_031));
+            b.summary.setTextColor(secondary);
+        } else if (done >= CapabilityProbe.ITEM_COUNT && pass == CapabilityProbe.ITEM_COUNT) {
+            int tokens = blockTokens(b);
+            String text = "✓ " + Strings.get(R.string.capabilityprobe_063);
+            if (tokens > 0) text = text + " · " + Strings.get(R.string.capabilityprobe_066, tokens);
+            b.summary.setText(text);
+            b.summary.setTextColor(0xFF2E7D32);
+        } else if (b.halted && done < CapabilityProbe.ITEM_COUNT) {
+            b.summary.setText("— " + Strings.get(R.string.capabilityprobe_037));
+            b.summary.setTextColor(secondary);
+        } else if (done < CapabilityProbe.ITEM_COUNT) {
+            b.summary.setText(Strings.get(R.string.capabilityprobe_065, done, CapabilityProbe.ITEM_COUNT));
+            b.summary.setTextColor(secondary);
+        } else if (fail > 0) {
+            b.summary.setText("✗ " + Strings.get(R.string.capabilityprobe_064, fail));
+            b.summary.setTextColor(0xFFC62828);
+        } else {
+            b.summary.setText("? " + Strings.get(R.string.capabilityprobe_035));
+            b.summary.setTextColor(secondary);
+        }
+    }
+
+    private static boolean allPassed(Block b) {
+        if (b == null) return false;
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            CapabilityProbe.Item it = b.items[i];
+            if (it == null || it.skipped || !Boolean.TRUE.equals(it.pass)) return false;
+        }
+        return true;
+    }
+
+    private static int blockTokens(Block b) {
+        int n = 0;
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) n += b.totalTokens[i];
+        return n;
+    }
+
+    /** 该项开始测试：展开该块，状态改回「测试中…」，清掉上次回复、原因、用量与重试按钮。 */
     void reset(Block b, int index) {
         if (b == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
+        b.items[index] = null;
+        b.halted = false;
         b.status[index].setText(Strings.get(R.string.capabilityprobe_032));
         b.status[index].setTextColor(ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY));
+        b.usage[index].setText("");
         b.reply[index].setText("");
         b.reply[index].setVisibility(View.GONE);
         b.note[index].setText("");
@@ -155,6 +330,8 @@ final class ProbeDetailView {
         b.promptTokens[index] = 0;
         b.completionTokens[index] = 0;
         b.totalTokens[index] = 0;
+        setExpanded(b, true);
+        updateSummary(b);
     }
 
     /**
@@ -168,6 +345,8 @@ final class ProbeDetailView {
         b.note[index].setText(text == null ? "" : text);
         b.note[index].setVisibility(text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
         b.retry[index].setVisibility(View.GONE);
+        setExpanded(b, true);
+        updateSummary(b);
     }
 
     /** 流式回复片段：直接显示在状态下方的回复行。 */
@@ -179,7 +358,7 @@ final class ProbeDetailView {
                 ? View.GONE : View.VISIBLE);
     }
 
-    /** 单项完成：状态 + 颜色 + AI 回复 + 原因/耗时/Token + 是否显示重试。 */
+    /** 单项完成：表格的状态/用量 + AI 回复 + 原因/耗时 + 是否显示重试；四项全通过就折叠该块。 */
     void done(Block b, int index, CapabilityProbe.Item item) {
         if (b == null || item == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
         int color;
@@ -191,6 +370,7 @@ final class ProbeDetailView {
         b.status[index].setText(CapabilityProbe.stateIcon(item) + " "
                 + CapabilityProbe.stateText(item));
         b.status[index].setTextColor(color);
+        b.usage[index].setText(CapabilityProbe.usageText(item));
         if (item.reply != null && item.reply.length() > 0) {
             b.reply[index].setText(Strings.get(R.string.capabilityprobe_059, item.reply));
             b.reply[index].setVisibility(View.VISIBLE);
@@ -202,11 +382,6 @@ final class ProbeDetailView {
         if (item.ms > 0) {
             if (note.length() > 0) note.append(" · ");
             note.append(item.ms).append(" ms");
-        }
-        String tokens = CapabilityProbe.tokenText(item);
-        if (tokens.length() > 0) {
-            if (note.length() > 0) note.append(" · ");
-            note.append(tokens);
         }
         if (note.length() > 0) {
             b.note[index].setText(note.toString());
@@ -220,6 +395,8 @@ final class ProbeDetailView {
         b.items[index] = item;
         boolean showRetry = retryListener != null && CapabilityProbe.retryable(item);
         b.retry[index].setVisibility(showRetry ? View.VISIBLE : View.GONE);
+        updateSummary(b);
+        if (allPassed(b)) setExpanded(b, false);
     }
 
     int totalTokens() {
