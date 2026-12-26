@@ -164,8 +164,8 @@ final class ProbeResultTable {
     }
 
     private static int iconColor(CapabilityProbe.Item item, int secondary) {
-        if (item == null || item.skipped || item.pass == null) return secondary;
-        return item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
+        int c = CapabilityProbe.passColor(item);
+        return c == 0 ? secondary : c;
     }
 
     private static TextView cell(Context ctx, String text, int widthDp, int color,
