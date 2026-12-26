@@ -2567,6 +2567,10 @@
     <string name="capabilityprobe_053">测试进行中，结束后再重试</string>
     <string name="capabilityprobe_054">正在重试…</string>
     <string name="capabilityprobe_055">已自动重试 %1$d 次</string>
+    <string name="capabilityprobe_056">遇到 HTTP %1$d，%2$d 秒后自动重试（第 %3$d/%4$d 次），可点停止</string>
+    <string name="capabilityprobe_057">自动重试中…</string>
+    <string name="capabilityprobe_058">正在停止…</string>
+    <string name="capabilityprobe_059">AI 回复：%1$s</string>
     <string name="modeleditactivity_046">支持工具调用（函数调用）</string>
     <string name="modeleditactivity_048">还未测试连通性</string>
     <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
