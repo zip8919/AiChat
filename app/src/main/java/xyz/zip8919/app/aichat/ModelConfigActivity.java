@@ -948,6 +948,17 @@ public class ModelConfigActivity extends ThemedActivity {
                                         }
                                     });
                                 }
+
+                                public void onItemRetryWait(final int index, final int code,
+                                        final int retry, final int max, final long delayMs) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing() || probeView == null) return;
+                                            probeView.waiting(blk, index,
+                                                    CapabilityProbe.retryWaitText(code, retry, max, delayMs));
+                                        }
+                                    });
+                                }
                             },
                             new CapabilityProbe.Stop() {
                                 public boolean stopped() { return !probing.get(); }
@@ -977,9 +988,20 @@ public class ModelConfigActivity extends ThemedActivity {
                 probing.set(false);
                 ui.post(new Runnable() {
                     public void run() {
-                        if (probeDialog != null && probeDialog.isShowing()) probeDialog.dismiss();
-                        probeDialog = null;
                         if (isFinishing()) return;
+                        // 详情弹窗不关：未通过的行带上「重试」随时可单测该项；点「关闭」才关
+                        if (probeView != null) {
+                            probeView.setRetryListener(new ProbeDetailView.RetryListener() {
+                                public void onRetry(String key, int index) {
+                                    retryBatchItem(key, index);
+                                }
+                            });
+                            probeView.refreshRetryButtons();
+                        }
+                        if (probeDialog != null && probeDialog.isShowing()) {
+                            android.widget.Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                            if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
+                        }
                         modelTestAll.setText(Strings.get(R.string.activity_model_config_015));
                         modelStatus.setText(Strings.get(stopped ? R.string.modelconfigactivity_150 : R.string.modelconfigactivity_151,
                                 probeTotal, fail.get()));
@@ -1023,7 +1045,11 @@ public class ModelConfigActivity extends ThemedActivity {
                 .setView(sv)
                 .setPositiveButton(Strings.get(R.string.modelconfigactivity_097),
                         new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface dialog, int w) { probing.set(false); }
+                            public void onClick(DialogInterface dialog, int w) {
+                                // 进行中 = 停止；结束后按钮已变成「关闭」，点它关弹窗
+                                if (probing.get()) probing.set(false);
+                                else dialog.dismiss();
+                            }
                         })
                 .create();
         d.setCanceledOnTouchOutside(false);
@@ -1033,6 +1059,93 @@ public class ModelConfigActivity extends ThemedActivity {
         probeDialog = d;
         d.show();
         return blocks;
+    }
+
+    /**
+     * 批量测试结束后，详情弹窗里对某个模型的「未通过」项单独重测：
+     * 只发这一项请求，结论写回能力开关与配置，刷新该行；同时间只允许一个单项重测。
+     */
+    private void retryBatchItem(final String key, final int index) {
+        if (probing.get()) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
+        final ModelInfo m = cfg.findModel(key);
+        if (m == null) return;
+        final ProviderInfo p = cfg.getProvider(m.provider);
+        if (p == null) return;
+        final ProbeDetailView.Block blk = probeView == null ? null : probeView.find(key);
+        if (blk == null) return;
+        probing.set(true);
+        if (probeDialog != null && probeDialog.isShowing()) {
+            Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_097));
+        }
+        probeView.reset(blk, index);
+        final ProviderInfo snap = p.copy();
+        new Thread(new Runnable() {
+            public void run() {
+                final CapabilityProbe.Item item = CapabilityProbe.probeItem(snap, m.name, index,
+                        new CapabilityProbe.Listener() {
+                            public void onItemStart(final int i) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing() || probeView == null) return;
+                                        probeView.reset(blk, i);
+                                    }
+                                });
+                            }
+
+                            public void onItemReply(final int i, final String reply) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing() || probeView == null) return;
+                                        probeView.reply(blk, i, reply);
+                                    }
+                                });
+                            }
+
+                            public void onItemDone(final int i, final CapabilityProbe.Item it) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing() || probeView == null) return;
+                                        probeView.done(blk, i, it);
+                                    }
+                                });
+                            }
+
+                            public void onItemRetryWait(final int i, final int code,
+                                    final int retry, final int max, final long delayMs) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing() || probeView == null) return;
+                                        probeView.waiting(blk, i,
+                                                CapabilityProbe.retryWaitText(code, retry, max, delayMs));
+                                    }
+                                });
+                            }
+                        }, new CapabilityProbe.Stop() {
+                            public boolean stopped() { return !probing.get(); }
+                        });
+                if (item.pass != null) {
+                    CapabilityProbe.applyItem(m, item);
+                    cfg.bumpProbeRevision();
+                    cfg.save();
+                }
+                probing.set(false);
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        if (probeDialog != null && probeDialog.isShowing() && probeView != null) {
+                            if (probeView.find(key) != null) probeView.refreshRetryButtons();
+                            Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                            if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
+                        }
+                        reloadModels();
+                    }
+                });
+            }
+        }, "aichat-retry-batch-item").start();
     }
 
     private int dp(int v) {
