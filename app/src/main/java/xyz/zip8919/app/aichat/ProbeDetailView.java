@@ -25,15 +25,19 @@ import java.util.List;
  * 折叠后标题下仍显示状态，全部通过还带本次用量，点标题行随时展开看四项表格与回复。
  * 测试进行中会自动展开当前模型，判定出现未通过时保持展开（行尾可单项重试）。
  *
- * <p>行尾的「重试」只在该项「未通过」时出现（可只重测这一项）；点击后由
- * {@link RetryListener} 决定重测哪一项，本类不发请求。批量测试进行中可传 null
- * 隐藏重试（结束后装上监听再显示）。
+ * <p>行尾的动作按钮随状态变化：正在测试或 429 自动重试等待时显示「停止」；
+ * 未通过或已停止显示「重试」；因基础未通过被跳过的项显示「测试」（可单项补测）。
+ * 点击后由 {@link RetryListener} 决定做什么，本类不发请求。
  */
 final class ProbeDetailView {
 
-    /** 点击某一项「重试」时回调：key 是模型的唯一键，index 是四项下标。 */
+    /** 点击某一项的行尾按钮时回调：key 是模型的唯一键，index 是四项下标。 */
     interface RetryListener {
+        /** 「重试」/「测试」：单项重测或补测。 */
         void onRetry(String key, int index);
+
+        /** 「停止」：正在测试或 429 重试等待中，用户要求停下。 */
+        default void onStop(String key, int index) { }
     }
 
     /** 一个模型的详情块：折叠标题、状态行、四项表格控件与最近一次结论。 */
@@ -49,6 +53,8 @@ final class ProbeDetailView {
         final TextView[] reply = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] note = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] retry = new TextView[CapabilityProbe.ITEM_COUNT];
+        /** 每项当前行尾按钮的动作（ACTION_*）；界面按它决定文案与点击行为。 */
+        final int[] action = new int[CapabilityProbe.ITEM_COUNT];
         final TextView[] usage = new TextView[CapabilityProbe.ITEM_COUNT];
         final int[] promptTokens = new int[CapabilityProbe.ITEM_COUNT];
         final int[] completionTokens = new int[CapabilityProbe.ITEM_COUNT];
@@ -79,13 +85,32 @@ final class ProbeDetailView {
         retryListener = listener;
     }
 
-    /** 把块内已经判为未通过的项重新显示「重试」（测试结束后调用一次）。 */
+    /** 按该项结论刷新行尾按钮（测试/重试/隐藏）。 */
     void showRetryForFailed(Block b) {
         if (b == null) return;
         for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
-            boolean show = retryListener != null && CapabilityProbe.retryable(b.items[i]);
-            b.retry[i].setVisibility(show ? View.VISIBLE : View.GONE);
+            if (b.items[i] == null && b.halted) {
+                // 中途停止后从未得出结果的项：保留「已停止」状态，按钮补成「重试」
+                if (b.action[i] == CapabilityProbe.ACTION_NONE) {
+                    b.action[i] = CapabilityProbe.ACTION_RETRY;
+                    applyAction(b, i);
+                }
+                continue;
+            }
+            b.action[i] = CapabilityProbe.actionOf(b.items[i]);
+            applyAction(b, i);
         }
+    }
+
+    /** 把某行的按钮文案与显隐按 b.action[i] 落到控件上。 */
+    private void applyAction(Block b, int i) {
+        if (b == null || i < 0 || i >= CapabilityProbe.ITEM_COUNT) return;
+        int action = b.action[i];
+        String text = CapabilityProbe.actionText(action);
+        boolean show = action != CapabilityProbe.ACTION_NONE && text.length() > 0
+                && retryListener != null;
+        b.retry[i].setText(text);
+        b.retry[i].setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     /** 全部块都按最近结果刷新一遍重试按钮（批量测试结束后调用）。 */
@@ -95,12 +120,25 @@ final class ProbeDetailView {
 
     /**
      * 本轮测试结束（跑完或停止）时调用：没跑完的块把状态行从「测试中 d/4」改成
-     * 「已停止」，避免停下后标题还像在跑。等待中的块仍是「等待测试」。
+     * 「已停止」，避免停下后标题还像在跑；其中从未得出结果的项也标成「已停止」
+     * 并给「重试」按钮，用户可以单项补测，不会一直挂在「等待测试」上。
      */
     void finishRun() {
+        int secondary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
         for (int i = 0; i < blocks.size(); i++) {
             Block b = blocks.get(i);
             b.halted = true;
+            for (int j = 0; j < CapabilityProbe.ITEM_COUNT; j++) {
+                if (b.items[j] != null) continue;
+                b.status[j].setText("— " + Strings.get(R.string.capabilityprobe_037));
+                b.status[j].setTextColor(secondary);
+                if (b.note[j].getText().length() == 0) {
+                    b.note[j].setText(Strings.get(R.string.capabilityprobe_047));
+                    b.note[j].setVisibility(View.VISIBLE);
+                }
+                b.action[j] = CapabilityProbe.ACTION_RETRY;
+                applyAction(b, j);
+            }
             updateSummary(b);
         }
     }
@@ -209,7 +247,12 @@ final class ProbeDetailView {
             final int idx = i;
             rt.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (retryListener != null) retryListener.onRetry(b.key, idx);
+                    if (retryListener == null) return;
+                    if (b.action[idx] == CapabilityProbe.ACTION_STOP) {
+                        retryListener.onStop(b.key, idx);
+                    } else if (b.action[idx] != CapabilityProbe.ACTION_NONE) {
+                        retryListener.onRetry(b.key, idx);
+                    }
                 }
             });
             b.status[i] = st;
@@ -314,10 +357,11 @@ final class ProbeDetailView {
         return n;
     }
 
-    /** 该项开始测试：展开该块，状态改回「测试中…」，清掉上次回复、原因、用量与重试按钮。 */
+    /** 该项开始测试：展开该块，状态改回「测试中…」，清掉上次回复、原因、用量；行尾按钮变为「停止」。 */
     void reset(Block b, int index) {
         if (b == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
         b.items[index] = null;
+        b.action[index] = CapabilityProbe.ACTION_STOP;
         b.halted = false;
         b.status[index].setText(Strings.get(R.string.capabilityprobe_032));
         b.status[index].setTextColor(ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY));
@@ -326,7 +370,7 @@ final class ProbeDetailView {
         b.reply[index].setVisibility(View.GONE);
         b.note[index].setText("");
         b.note[index].setVisibility(View.GONE);
-        b.retry[index].setVisibility(View.GONE);
+        applyAction(b, index);
         b.promptTokens[index] = 0;
         b.completionTokens[index] = 0;
         b.totalTokens[index] = 0;
@@ -336,7 +380,7 @@ final class ProbeDetailView {
 
     /**
      * 自动重试等待中：状态行改成「自动重试中…」，原因行显示「遇到 HTTP 429，1 秒后自动重试…」，
-     * 让用户看到进度而不是像卡住；等待期间照样可以点弹窗/页面上的停止。
+     * 让用户看到进度而不是像卡住；行尾按钮保持「停止」，点一下立刻打断等待。
      */
     void waiting(Block b, int index, String text) {
         if (b == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
@@ -344,7 +388,8 @@ final class ProbeDetailView {
         b.status[index].setTextColor(0xFFB26A00);
         b.note[index].setText(text == null ? "" : text);
         b.note[index].setVisibility(text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
-        b.retry[index].setVisibility(View.GONE);
+        b.action[index] = CapabilityProbe.ACTION_STOP;
+        applyAction(b, index);
         setExpanded(b, true);
         updateSummary(b);
     }
@@ -358,7 +403,7 @@ final class ProbeDetailView {
                 ? View.GONE : View.VISIBLE);
     }
 
-    /** 单项完成：表格的状态/用量 + AI 回复 + 原因/耗时 + 是否显示重试；四项全通过就折叠该块。 */
+    /** 单项完成：表格的状态/用量 + AI 回复 + 原因/耗时 + 行尾动作按钮；四项全通过就折叠该块。 */
     void done(Block b, int index, CapabilityProbe.Item item) {
         if (b == null || item == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
         int color;
@@ -393,8 +438,8 @@ final class ProbeDetailView {
         b.completionTokens[index] = item.completionTokens;
         b.totalTokens[index] = item.totalTokens;
         b.items[index] = item;
-        boolean showRetry = retryListener != null && CapabilityProbe.retryable(item);
-        b.retry[index].setVisibility(showRetry ? View.VISIBLE : View.GONE);
+        b.action[index] = CapabilityProbe.actionOf(item);
+        applyAction(b, index);
         updateSummary(b);
         if (allPassed(b)) setExpanded(b, false);
     }
