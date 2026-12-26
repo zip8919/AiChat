@@ -150,8 +150,8 @@ final class CapabilityProbe {
         /** 正在自动重试等待中的提示文字（空表示不在等待）；界面在原因行显示，结束后清掉。 */
         String retryWait = "";
         /**
-         * 是否因「未通过」显示重试按钮。只有明确判定未通过的项（pass=FALSE）才显示；
-         * 被跳过的项（基础连通未通过）和未判定/已停止的项不显示。
+         * 历史字段：旧版只让「明确未通过」的项可重试。现在行尾按钮统一由
+         * {@link #actionOf(Item)} 决定（未通过、未判定、已停止、被跳过都可重试/补测）。
          */
         boolean canRetry;
         /** 重试说明只追加一次，避免同一条结果被多次 done 重复拼接。 */
@@ -371,17 +371,13 @@ final class CapabilityProbe {
         return rep == null || !rep.ok() || !rep.anyConclusion();
     }
 
-    /**
-     * 只有「未通过」的项显示重试按钮：用户说的是未通过的可以点击重试再测一次。
-     * 已跳过的项（基础连通未通过，后三项跳过）按项重测也没意义；未判定/已停止的项
-     * 连测试都没跑完，走整组重测即可。重试只针对该项，改完结论也直接写回能力开关。
-     */
+    /** 单项结论可重试：未通过、未判定都行；被跳过的项可单项补测（见 {@link #actionOf(Item)}）。 */
     static boolean retryable(Item item) {
         if (item == null || item.skipped) return false;
-        return Boolean.FALSE.equals(item.pass);
+        return !Boolean.TRUE.equals(item.pass);
     }
 
-    /** 行尾动作按钮：无 / 测试（跳过项）/ 重试（未通过或已停止）/ 停止（正在测试或自动重试等待）。 */
+    /** 行尾动作按钮：无 / 测试（跳过项）/ 重试（未通过、未判定、已停止或未配置 Key）/ 停止（正在测试或自动重试等待）。 */
     static final int ACTION_NONE = 0;
     static final int ACTION_TEST = 1;
     static final int ACTION_RETRY = 2;
@@ -390,7 +386,8 @@ final class CapabilityProbe {
     /**
      * 某项结束后行尾该显示什么动作：
      * 被跳过的（基础未通过）显示「测试」可单独测；已停止的显示「重试」；
-     * 未通过的显示「重试」；通过或未判定不显示。
+     * 未通过、未判定（端点超时、空响应等）也显示「重试」；未配置 Key 的前置校验失败也显示
+ * 「重试」（补好 Key 后可直接重测）；通过不显示。
      * （正在测试/自动重试等待的「停止」没有结论对象，由界面在开始/等待时直接设置。）
      */
     static int actionOf(Item item) {
@@ -399,8 +396,14 @@ final class CapabilityProbe {
             return Strings.get(R.string.capabilityprobe_047).equals(item.note)
                     ? ACTION_RETRY : ACTION_TEST;
         }
-        if (Boolean.FALSE.equals(item.pass)) return ACTION_RETRY;
+        if (!Boolean.TRUE.equals(item.pass)) return ACTION_RETRY;
         return ACTION_NONE;
+    }
+
+    /** 结果三态色：通过绿、未通过红；未判定 / 跳过 / 无数据用传入的次级文字色。 */
+    static int passColor(Item item) {
+        if (item == null || item.skipped || item.pass == null) return 0;
+        return item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
     }
 
     /** 动作按钮文案；ACTION_NONE 返回空串。 */
@@ -413,6 +416,19 @@ final class CapabilityProbe {
 
     private static boolean stopped(Stop stop) {
         return stop != null && stop.stopped();
+    }
+
+    /** 提供商是否还没填 API Key（这类模型直接标「未配置 Key」，不发请求不占额度）。 */
+    static boolean missingKey(ProviderInfo p) {
+        return p == null || p.apiKey == null || p.apiKey.trim().length() == 0;
+    }
+
+    /** 没连上或读失败（且不是用户点的停止）：多半是端点抖动，判未判定让人重试。 */
+    private static boolean isEmptyResponse(Reply r) {
+        if (r == null || r.error == null) return false;
+        if (r.httpCode > 0) return false;
+        String msg = r.error;
+        return !(msg.contains("停止") || msg.contains("Stopped") || msg.contains("stopped"));
     }
 
     private static void skip(Report rep, int from, String note, Listener listener) {
@@ -448,23 +464,35 @@ final class CapabilityProbe {
         Reply r = streamPost(url, snap.apiKey, basicBody(model, BASIC_MAX_TOKENS), READ_TIMEOUT_MS,
                 partial, stop, item.index);
         addUsage(item, r);
-        // 强制思考的模型首答可能把 128 token 全用在思考过程，正文还没开始就被截断：
-        // 只看到思考内容时加大预算再问一次，拿到正文就按通过算，避免误判能用的模型。
+        // 强制思考的模型首答可能把 128 token 全用在思考过程，正文还没开始就被截断；
+        // 也可能是端点偶发失败、回了 200 但流里只有 [DONE]（空响应）。两种情况都
+        // 加大预算再问一次，拿到正文（或至少拿到思考内容）就按第二次的结果算。
         String firstContent = r.content.toString().trim();
         String firstReasoning = r.reasoning.toString().trim();
-        if (r.error == null && ok2xx(r) && firstContent.length() == 0
-                && firstReasoning.length() > 0 && !stopped(stop)) {
+        boolean empty = r.error == null && ok2xx(r) && firstContent.length() == 0;
+        if (empty && !stopped(stop)) {
             Reply again = streamPost(url, snap.apiKey, basicBody(model, BASIC_RETRY_MAX_TOKENS),
                     READ_TIMEOUT_MS, partial, stop, item.index);
             addUsage(item, again);
-            if (again.error == null && ok2xx(again)) r = again;
-            LogUtil.w(TAG, "basic had reasoning only, retried with %d max_tokens -> %s",
+            boolean gotSomething = again.error == null && ok2xx(again)
+                    && (again.content.toString().trim().length() > 0
+                        || again.reasoning.toString().trim().length() > 0);
+            if (gotSomething) r = again;
+            LogUtil.w(TAG, "basic empty reply (%s), retried with %d max_tokens -> %s",
+                    firstReasoning.length() > 0 ? "reasoning only" : "no content",
                     BASIC_RETRY_MAX_TOKENS, r.httpCode);
         }
         item.ms = System.currentTimeMillis() - t0;
         if (r.error != null) {
-            item.pass = Boolean.FALSE;
-            item.note = ProviderTester.explainNetwork(snap, r.error);
+            if (isEmptyResponse(r)) {
+                // 200 后连接在首字节前被断开：多半是端点抖动 / 流不支持，先给未判定让用户重试一次，
+                // 不把正常模型误判成未通过（同「发送了但没收到回复」）
+                item.pass = null;
+                item.note = Strings.get(R.string.capabilityprobe_080);
+            } else {
+                item.pass = Boolean.FALSE;
+                item.note = ProviderTester.explainNetwork(snap, r.error);
+            }
             LogUtil.w(TAG, "basic probe network error: %s", r.error);
         } else if (!ok2xx(r)) {
             item.pass = Boolean.FALSE;
@@ -481,7 +509,8 @@ final class CapabilityProbe {
                 item.pass = Boolean.FALSE;
                 item.note = Strings.get(R.string.capabilityprobe_041);
             } else {
-                item.pass = Boolean.FALSE;
+                // 两次都没拿到正文：模型已回 200 但没有内容（可能是空响应偶发），按未判定可重试
+                item.pass = null;
                 item.note = Strings.get(R.string.capabilityprobe_040);
             }
         }
@@ -524,8 +553,13 @@ final class CapabilityProbe {
         item.ms = System.currentTimeMillis() - t0;
         addUsage(item, r);
         if (r.error != null) {
-            item.pass = Boolean.FALSE;
-            item.note = ProviderTester.explainNetwork(snap, r.error);
+            if (isEmptyResponse(r)) {
+                item.pass = null;
+                item.note = Strings.get(R.string.capabilityprobe_080);
+            } else {
+                item.pass = Boolean.FALSE;
+                item.note = ProviderTester.explainNetwork(snap, r.error);
+            }
             LogUtil.w(TAG, "tool probe network error: %s", r.error);
         } else if (!ok2xx(r)) {
             item.pass = Boolean.FALSE;
@@ -549,7 +583,7 @@ final class CapabilityProbe {
                 item.pass = Boolean.FALSE;
                 item.note = Strings.get(R.string.capabilityprobe_040);
             } else {
-                item.pass = Boolean.FALSE;
+                item.pass = null;
                 item.note = Strings.get(R.string.capabilityprobe_040);
             }
         }
@@ -755,9 +789,16 @@ final class CapabilityProbe {
         }
         if (!ok2xx(off)) {
             if (off.httpCode == 400 || off.httpCode == 422) {
-                item.pass = Boolean.FALSE;
-                item.note = Strings.get(R.string.capabilityprobe_045,
-                        ProviderTester.shortError(off.raw));
+                // 无思考能力的模型常会直接拒绝 thinking / reasoning 字段（400/422）：
+                // 既然它本来就不输出思考内容，关闭思考自然也是「关得掉」，不能算未通过。
+                if (!baseThinking) {
+                    item.pass = Boolean.TRUE;
+                    item.note = Strings.get(R.string.capabilityprobe_083);
+                } else {
+                    item.pass = Boolean.FALSE;
+                    item.note = Strings.get(R.string.capabilityprobe_045,
+                            ProviderTester.shortError(off.raw));
+                }
             } else {
                 item.pass = null;
                 item.note = ProviderTester.describeFailure(snap, off.httpCode, off.raw, model);
@@ -771,9 +812,11 @@ final class CapabilityProbe {
         item.reply = content.length() > 0 ? content : reasoning;
         item.reasoning = reasoning;
         if (!baseThinking) {
-            // 开启思考时也没有推理正文：可能端点隐藏了思考过程，测不出关闭是否生效
-            item.pass = null;
-            item.note = Strings.get(R.string.capabilityprobe_044);
+            // 开启思考时也没有推理正文：模型本身没有思考能力（或无思考过程）。
+            // 它从不输出思考内容，关闭思考对它天然生效——判通过而不是未判定，
+            // 否则每个无思考模型都显示「未判定」还会被算进失败。
+            item.pass = Boolean.TRUE;
+            item.note = Strings.get(R.string.capabilityprobe_082);
             item.ms = System.currentTimeMillis() - t0;
             if (listener != null) listener.onItemReply(item.index, display(item));
             done(listener, item);
@@ -1438,11 +1481,24 @@ final class CapabilityProbe {
             target.supportsVision = item.pass.booleanValue();
             changed = true;
         } else if (item.index == ITEM_OFF) {
-            target.supportsThinking = true;
-            target.thinkingOffBlocked = !item.pass.booleanValue();
-            changed = true;
+            // 无思考模型（开启思考时也没有推理正文）：判通过只说明「它本来就不输出思考」，
+            // 不能据此把「支持思考」打开，thinkingOffBlocked 也保留原值。
+            if (!item.skipped && noThinkingNote(item.note)) {
+                changed = false;
+            } else {
+                target.supportsThinking = true;
+                target.thinkingOffBlocked = !item.pass.booleanValue();
+                changed = true;
+            }
         }
         if (changed) target.probedAt = System.currentTimeMillis();
+    }
+
+    /** 「关闭思考」项的说明是「模型没有思考内容」——无思考能力的模型，不改支持思考开关。 */
+    static boolean noThinkingNote(String note) {
+        if (note == null || note.length() == 0) return false;
+        return note.equals(Strings.get(R.string.capabilityprobe_082))
+                || note.equals(Strings.get(R.string.capabilityprobe_083));
     }
 
     /** 单项的 Token 消耗文案；端点没返回 usage 时为空串（界面就不显示这段）。 */
