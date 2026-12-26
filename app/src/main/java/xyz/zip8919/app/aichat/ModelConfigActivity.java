@@ -308,7 +308,8 @@ public class ModelConfigActivity extends ThemedActivity {
             if (!p.label().equals(p.name)) sub.append(p.name).append(" · ");
             sub.append(Endpoint.chatUrl(p));
             String keyState = (p.apiKey == null || p.apiKey.trim().length() == 0)
-                    ? Strings.get(R.string.modelconfigactivity_006) : "Key ✓";
+                    ? Strings.get(R.string.modelconfigactivity_006)
+                    : Strings.get(R.string.modelconfigactivity_195);
             sub.append(" · ").append(keyState).append(" · ").append(count).append(Strings.get(R.string.modelconfigactivity_007));
             String badge = p.name.equals(def) ? Strings.get(R.string.modelconfigactivity_148) : "";
             rows.add(new ConfigRowAdapter.Row(p.name, p.label(), sub.toString(), badge));
@@ -648,17 +649,29 @@ public class ModelConfigActivity extends ThemedActivity {
             // 副标题只放「提供商 · 模型 ID」；能力单独占一行，支持与不支持都写出来，
             // 词典笔窄屏上不再和右侧徽标抢宽度被截成省略号
             String sub = cfg.providerLabel(m.provider) + " · " + m.name;
-            String support = Strings.get(R.string.modelconfigactivity_189);
-            String unsupported = Strings.get(R.string.modelconfigactivity_190);
+            // 能力行只列「支持」的那几项（如「视觉 支持 · 工具 支持 · 思考 支持」），
+            // 不支持的不再逐项写一长串，窄屏上三项也能一行看完；
+            // 「思考 强制」是明确的能力结论，照常写出。
             StringBuilder caps = new StringBuilder();
-            caps.append(Strings.get(R.string.modelconfigactivity_186,
-                    m.supportsVision ? support : unsupported));
-            caps.append(" · ").append(Strings.get(R.string.modelconfigactivity_187,
-                    m.supportsTools ? support : unsupported));
-            String think = !m.supportsThinking ? unsupported
-                    : (m.probedAt > 0 && m.thinkingOffBlocked
-                            ? Strings.get(R.string.modelconfigactivity_191) : support);
-            caps.append(" · ").append(Strings.get(R.string.modelconfigactivity_188, think));
+            if (m.supportsVision) {
+                caps.append(Strings.get(R.string.modelconfigactivity_186,
+                        Strings.get(R.string.modelconfigactivity_189)));
+            }
+            if (m.supportsTools) {
+                if (caps.length() > 0) caps.append(" · ");
+                caps.append(Strings.get(R.string.modelconfigactivity_187,
+                        Strings.get(R.string.modelconfigactivity_189)));
+            }
+            if (m.supportsThinking) {
+                if (caps.length() > 0) caps.append(" · ");
+                caps.append(Strings.get(R.string.modelconfigactivity_188,
+                        (m.probedAt > 0 && m.thinkingOffBlocked)
+                                ? Strings.get(R.string.modelconfigactivity_191)
+                                : Strings.get(R.string.modelconfigactivity_189)));
+            }
+            if (caps.length() == 0) {
+                caps.append(Strings.get(R.string.modelconfigactivity_197));
+            }
             String badge;
             boolean badgeError = false;
             // 徽标只回答一件事：基础连通测过没有、通不通
@@ -924,6 +937,37 @@ public class ModelConfigActivity extends ThemedActivity {
                         probeDone++;
                         continue;
                     }
+                    if (CapabilityProbe.missingKey(p)) {
+                        // 未配置 Key：四个子项都没有可测的前提，直接标「未配置 Key」并跳过，
+                        // 不发请求、不计入失败，也不占「等待测试」的位置
+                        reportBadge(key, Strings.get(R.string.modelconfigactivity_006), true);
+                        final String noKey = Strings.get(R.string.capabilityprobe_081);
+                        final CapabilityProbe.Report skipRep = new CapabilityProbe.Report();
+                        skipRep.error = Strings.get(R.string.capabilityprobe_084);
+                        for (int k = 0; k < CapabilityProbe.ITEM_COUNT; k++) {
+                            CapabilityProbe.Item it = skipRep.items[k];
+                            it.pass = null;
+                            it.note = noKey;
+                        }
+                        skipRep.items[CapabilityProbe.ITEM_BASIC].pass = Boolean.FALSE;
+                        cfg.bumpProbeRevision();
+                        cfg.save();
+                        rows.add(ProbeResultTable.Row.of(m.label(), skipRep));
+                        probeDone++;
+                        final int done = probeDone;
+                        ui.post(new Runnable() {
+                            public void run() {
+                                if (isFinishing() || probeView == null) return;
+                                probeView.markNoKey(blk);
+                                if (probing.get()) {
+                                    modelStatus.setText(Strings.get(
+                                            R.string.modelconfigactivity_103, done, probeTotal));
+                                }
+                                reloadModels();
+                            }
+                        });
+                        continue;
+                    }
                     reportBadge(key, Strings.get(R.string.modelconfigactivity_101), false);
                     final CapabilityProbe.Report rep = CapabilityProbe.probe(p, m.name,
                             new CapabilityProbe.Listener() {
@@ -1040,18 +1084,11 @@ public class ModelConfigActivity extends ThemedActivity {
             ModelInfo m = cfg.findModel(key);
             blocks.add(probeView.addBlock(key, m == null ? key : m.label()));
         }
-        AlertDialog d = AcDialog.builder(this)
+        final AlertDialog d = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.modelconfigactivity_110))
                 .setView(sv)
                 .setNegativeButton(Strings.get(R.string.capabilityprobe_079), null)
-                .setPositiveButton(Strings.get(R.string.modelconfigactivity_097),
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface dialog, int w) {
-                                // 进行中 = 停止；结束后按钮已变成「关闭」，点它关弹窗
-                                if (probing.get()) probing.set(false);
-                                else dialog.dismiss();
-                            }
-                        })
+                .setPositiveButton(Strings.get(R.string.modelconfigactivity_097), null)
                 .create();
         d.setCanceledOnTouchOutside(false);
         d.setOnCancelListener(new DialogInterface.OnCancelListener() {
@@ -1059,6 +1096,24 @@ public class ModelConfigActivity extends ThemedActivity {
         });
         probeDialog = d;
         d.show();
+        // 停止/关闭都必须用 show() 后的手动监听：builder 里的按钮回调点完系统会自动 dismiss，
+        // 之前「停止测试」一点测试页就跟着消失（线程还在收尾、结果也无处可看）。
+        Button stopOrClose = d.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (stopOrClose != null) {
+            stopOrClose.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (probing.get()) {
+                        // 进行中 = 停止：只停线程并换文案，弹窗留着看剩余结论（与行内「停止」一致）
+                        probing.set(false);
+                        Button b = d.getButton(DialogInterface.BUTTON_POSITIVE);
+                        if (b != null) b.setText(Strings.get(R.string.capabilityprobe_058));
+                    } else {
+                        d.dismiss();
+                        if (probeDialog == d) probeDialog = null;
+                    }
+                }
+            });
+        }
         // 「查看结果」只打开汇总结果页，测试页保持在后面：不能用 builder 的回调，否则测试页会一起关掉
         Button viewResult = d.getButton(DialogInterface.BUTTON_NEGATIVE);
         if (viewResult != null) {
