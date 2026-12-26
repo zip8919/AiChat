@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 模型连通性测试的单行：标题 + 状态，下方是 AI 的实时回复与判定说明 -->
+<!-- 模型连通性测试的单行：项目 | 结果 | 用量，下方是 AI 的实时回复、判定说明与未通过时的重试 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="8dp"
+    android:paddingTop="6dp"
     android:paddingBottom="2dp">
 
     <LinearLayout
@@ -17,7 +17,9 @@
             android:id="@+id/mt_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="4"
+            android:singleLine="true"
+            android:ellipsize="end"
             android:textSize="13sp"
             android:textStyle="bold"
             android:textColor="@color/text_primary"
@@ -25,24 +27,26 @@
 
         <TextView
             android:id="@+id/mt_status"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="3"
+            android:singleLine="true"
+            android:ellipsize="end"
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:text="" />
 
-        <!-- 未通过 / 未判定时显示：只重测这一项 -->
+        <!-- 表格的「用量」列：本次该项合计 token 数 -->
         <TextView
-            android:id="@+id/mt_retry"
-            android:layout_width="wrap_content"
+            android:id="@+id/mt_usage"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:paddingLeft="10dp"
-            android:paddingRight="2dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
-            android:textSize="12sp"
-            android:textColor="@color/primary"
-            android:visibility="gone"
+            android:layout_weight="2"
+            android:gravity="right"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary"
             android:text="" />
     </LinearLayout>
 
@@ -64,6 +68,21 @@
         android:paddingTop="1dp"
         android:textSize="11sp"
         android:textColor="@color/text_secondary"
+        android:visibility="gone"
+        android:text="" />
+
+    <!-- 未通过时显示：只重测这一项 -->
+    <TextView
+        android:id="@+id/mt_retry"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="right"
+        android:paddingLeft="10dp"
+        android:paddingRight="2dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:textSize="12sp"
+        android:textColor="@color/primary"
         android:visibility="gone"
         android:text="" />
 </LinearLayout>
