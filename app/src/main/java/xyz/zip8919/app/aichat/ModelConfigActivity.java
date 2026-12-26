@@ -899,8 +899,8 @@ public class ModelConfigActivity extends ThemedActivity {
         modelStatus.setText(Strings.get(R.string.modelconfigactivity_098, probeTotal));
         final List<ProbeDetailView.Block> blocks = showBatchProbeDialog(targets);
         final AtomicInteger fail = new AtomicInteger(0);
-        final List<String> details = Collections.synchronizedList(new ArrayList<String>());
-        final List<String> failedKeys = Collections.synchronizedList(new ArrayList<String>());
+        final List<ProbeResultTable.Row> rows =
+                Collections.synchronizedList(new ArrayList<ProbeResultTable.Row>());
 
         new Thread(new Runnable() {
             public void run() {
@@ -913,8 +913,7 @@ public class ModelConfigActivity extends ThemedActivity {
                     final ProviderInfo p = cfg.getProvider(m.provider);
                     if (p == null) {
                         reportBadge(key, Strings.get(R.string.modelconfigactivity_099), true);
-                        details.add(Strings.get(R.string.modelconfigactivity_100, m.label()));
-                        failedKeys.add(key);
+                        rows.add(ProbeResultTable.Row.failed(m.label()));
                         fail.incrementAndGet();
                         probeDone++;
                         continue;
@@ -967,11 +966,8 @@ public class ModelConfigActivity extends ThemedActivity {
                     cfg.bumpProbeRevision();
                     cfg.save();
                     boolean failed = CapabilityProbe.failed(rep);
-                    if (failed) {
-                        fail.incrementAndGet();
-                        failedKeys.add(key);
-                    }
-                    details.add(m.label() + "：" + CapabilityProbe.detailText(rep));
+                    if (failed) fail.incrementAndGet();
+                    rows.add(ProbeResultTable.Row.of(m.label(), rep));
                     probeDone++;
                     final int done = probeDone;
                     ui.post(new Runnable() {
@@ -989,8 +985,10 @@ public class ModelConfigActivity extends ThemedActivity {
                 ui.post(new Runnable() {
                     public void run() {
                         if (isFinishing()) return;
-                        // 详情弹窗不关：未通过的行带上「重试」随时可单测该项；点「关闭」才关
+                        // 详情弹窗不关：未通过的行带上「重试」随时可单测该项；
+                        // 结果页点「返回」回到这里，点「关闭」才连同本弹窗一起关
                         if (probeView != null) {
+                            probeView.finishRun();
                             probeView.setRetryListener(new ProbeDetailView.RetryListener() {
                                 public void onRetry(String key, int index) {
                                     retryBatchItem(key, index);
@@ -1009,11 +1007,7 @@ public class ModelConfigActivity extends ThemedActivity {
                         int tt = probeView == null ? 0 : probeView.totalTokens();
                         int pt = probeView == null ? 0 : probeView.promptTokens();
                         int ct = probeView == null ? 0 : probeView.completionTokens();
-                        List<String> failedCopy;
-                        synchronized (failedKeys) {
-                            failedCopy = new ArrayList<String>(failedKeys);
-                        }
-                        showProbeSummary(details, fail.get(), stopped, tt, pt, ct, failedCopy);
+                        showProbeSummary(rows, fail.get(), stopped, tt, pt, ct);
                     }
                 });
             }
@@ -1022,8 +1016,10 @@ public class ModelConfigActivity extends ThemedActivity {
     }
 
     /**
-     * 批量测试的实时详情对话框：每个模型一块，四项各一行（状态 + AI 回复 + 原因/耗时/Token），
-     * 内容多时在弹窗内滚动。批量测试进行中不提供单项重试（结束后由结果弹窗重试未得出结论的模型）。
+     * 批量测试的实时详情对话框：每个模型一块，展开后是「项目 / 结果 / 用量」表格，
+     * 下方是 AI 回复与原因/耗时；等待测试与全部通过的块折叠成一行状态（通过还带用量），
+     * 内容多时在弹窗内滚动。批量测试进行中不提供单项重试；结束后弹窗保留，
+     * 未通过项行尾可点「重试」单测该项，结果页点「返回」也回到这里。
      */
     private List<ProbeDetailView.Block> showBatchProbeDialog(List<String> targets) {
         ScrollView sv = new ScrollView(this);
@@ -1137,6 +1133,7 @@ public class ModelConfigActivity extends ThemedActivity {
                     public void run() {
                         if (isFinishing()) return;
                         if (probeDialog != null && probeDialog.isShowing() && probeView != null) {
+                            probeView.finishRun();
                             if (probeView.find(key) != null) probeView.refreshRetryButtons();
                             Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
                             if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
@@ -1255,44 +1252,29 @@ public class ModelConfigActivity extends ThemedActivity {
                 : R.string.modelconfigactivity_174);
     }
 
-    private void showProbeSummary(List<String> details, int failCount, boolean stopped,
-            int totalTokens, int promptTokens, int completionTokens, final List<String> failedKeys) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(stopped ? Strings.get(R.string.modelconfigactivity_120) : Strings.get(R.string.modelconfigactivity_121));
-        sb.append(Strings.get(R.string.modelconfigactivity_122)).append(probeTotal).append(Strings.get(R.string.modelconfigactivity_123))
-                .append(failCount).append(Strings.get(R.string.modelconfigactivity_124));
-        sb.append(Strings.get(R.string.modelconfigactivity_125));
+    private void showProbeSummary(List<ProbeResultTable.Row> rows, int failCount, boolean stopped,
+            int totalTokens, int promptTokens, int completionTokens) {
+        String summaryLine = Strings.get(stopped
+                ? R.string.modelconfigactivity_120 : R.string.modelconfigactivity_121)
+                + Strings.get(R.string.capabilityprobe_075, probeTotal, failCount);
         String tokenLine = CapabilityProbe.totalTokenText(totalTokens, promptTokens, completionTokens);
-        if (tokenLine.length() > 0) sb.append("\n").append(tokenLine);
-        List<String> copy;
-        synchronized (details) {
-            copy = new ArrayList<String>(details);
+        List<ProbeResultTable.Row> copy;
+        synchronized (rows) {
+            copy = new ArrayList<ProbeResultTable.Row>(rows);
         }
-        if (!copy.isEmpty()) {
-            sb.append(Strings.get(R.string.modelconfigactivity_164));
-            int limit = Math.min(copy.size(), 12);
-            for (int i = 0; i < limit; i++) {
-                sb.append("· ").append(copy.get(i)).append("\n");
-            }
-            if (copy.size() > limit) {
-                sb.append(Strings.get(R.string.modelconfigactivity_127)).append(copy.size() - limit).append(Strings.get(R.string.modelconfigactivity_128));
-            }
-        }
-        AlertDialog.Builder b = AcDialog.builder(this)
+        final AlertDialog testDialog = probeDialog;
+        AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.modelconfigactivity_129))
-                .setMessage(sb.toString())
-                .setPositiveButton(Strings.get(R.string.modelconfigactivity_130), null);
-        if (!stopped && failedKeys != null && !failedKeys.isEmpty()) {
-            b.setNeutralButton(Strings.get(R.string.capabilityprobe_050),
-                    new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
-                            if (probing.get() || isFinishing()) return;
-                            List<String> again = new ArrayList<String>(failedKeys);
-                            runBatchProbe(again, again.size());
-                        }
-                    });
-        }
-        b.show();
+                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, copy))
+                .setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
+                .setPositiveButton(Strings.get(R.string.modelconfigactivity_130),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                if (testDialog != null && testDialog.isShowing()) testDialog.dismiss();
+                                if (probeDialog == testDialog) probeDialog = null;
+                            }
+                        })
+                .show();
     }
 
 }
