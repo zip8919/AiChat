@@ -6,6 +6,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -49,6 +51,12 @@ final class CapabilityProbe {
     private static final int READ_TIMEOUT_MS = 90000;
     private static final int VISION_TIMEOUT_MS = 60000;
     private static final int BASIC_MAX_TOKENS = 128;
+    /**
+     * 基础连通性第一次只回「思考内容」、正文还没开始时，加大预算再问一次的上限。
+     * 强制思考的模型（如 hy4-flash）常把 128 token 全花在思考上，正文被截断，
+     * 一次就判未通过会把本来能正常用的模型误伤。
+     */
+    private static final int BASIC_RETRY_MAX_TOKENS = 1024;
     private static final int TOOL_MAX_TOKENS = 384;
     private static final int VISION_MAX_TOKENS = 48;
     private static final int OFF_MAX_TOKENS = 1024;
@@ -333,6 +341,29 @@ final class CapabilityProbe {
     }
 
     /**
+     * 单项重测；若重测的是基础连通且这次通过，再依次补测 follow[j]=true 的后续项
+     * （界面传入仍处于「已跳过/未测」的工具、视觉、关闭思考）。
+     *
+     * <p>为什么在底层做：三个界面都要「基础重试成功后自动补跑被跳过的后续项」，
+     * 各自循环容易漏写停止判断或重复代码；这里统一按 listener 回调每一项的开始/完成。
+     *
+     * @param follow 长度为 {@link #ITEM_COUNT}；null 表示后续三项全部补测
+     * @return 按执行顺序返回的每项结果（第一项是本次重测的项，后面是自动补测的项）
+     */
+    static List<Item> probeItemAndFollow(ProviderInfo p, String modelName, int index,
+            boolean[] follow, Listener listener, Stop stop) {
+        List<Item> out = new ArrayList<Item>();
+        Item first = probeItem(p, modelName, index, listener, stop);
+        out.add(first);
+        if (index != ITEM_BASIC || !Boolean.TRUE.equals(first.pass)) return out;
+        for (int j = ITEM_BASIC + 1; j < ITEM_COUNT; j++) {
+            if (follow != null && !follow[j]) continue;
+            out.add(probeItem(p, modelName, j, listener, stop));
+        }
+        return out;
+    }
+
+    /**
      * 测试是否算「失败」：只有前置校验没过、或四项都没得出明确结论时才算。
      * 基础连通未通过、视觉不支持、关闭思考关不掉都是明确结论，不算失败。
      */
@@ -348,6 +379,36 @@ final class CapabilityProbe {
     static boolean retryable(Item item) {
         if (item == null || item.skipped) return false;
         return Boolean.FALSE.equals(item.pass);
+    }
+
+    /** 行尾动作按钮：无 / 测试（跳过项）/ 重试（未通过或已停止）/ 停止（正在测试或自动重试等待）。 */
+    static final int ACTION_NONE = 0;
+    static final int ACTION_TEST = 1;
+    static final int ACTION_RETRY = 2;
+    static final int ACTION_STOP = 3;
+
+    /**
+     * 某项结束后行尾该显示什么动作：
+     * 被跳过的（基础未通过）显示「测试」可单独测；已停止的显示「重试」；
+     * 未通过的显示「重试」；通过或未判定不显示。
+     * （正在测试/自动重试等待的「停止」没有结论对象，由界面在开始/等待时直接设置。）
+     */
+    static int actionOf(Item item) {
+        if (item == null) return ACTION_NONE;
+        if (item.skipped) {
+            return Strings.get(R.string.capabilityprobe_047).equals(item.note)
+                    ? ACTION_RETRY : ACTION_TEST;
+        }
+        if (Boolean.FALSE.equals(item.pass)) return ACTION_RETRY;
+        return ACTION_NONE;
+    }
+
+    /** 动作按钮文案；ACTION_NONE 返回空串。 */
+    static String actionText(int action) {
+        if (action == ACTION_TEST) return Strings.get(R.string.capabilityprobe_077);
+        if (action == ACTION_RETRY) return Strings.get(R.string.capabilityprobe_050);
+        if (action == ACTION_STOP) return Strings.get(R.string.capabilityprobe_078);
+        return "";
     }
 
     private static boolean stopped(Stop stop) {
@@ -376,17 +437,31 @@ final class CapabilityProbe {
             done(listener, item);
             return;
         }
-        Reply r = streamPost(url, snap.apiKey, basicBody(model), READ_TIMEOUT_MS,
-                new PartialListener() {
-                    public void onPartial(Reply reply, boolean done) {
-                        if (listener != null) listener.onItemReply(item.index, display(reply));
-                    }
-                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
-                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
-                    }
-                }, stop, item.index);
-        item.ms = System.currentTimeMillis() - t0;
+        final PartialListener partial = new PartialListener() {
+            public void onPartial(Reply reply, boolean done) {
+                if (listener != null) listener.onItemReply(item.index, display(reply));
+            }
+            public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+            }
+        };
+        Reply r = streamPost(url, snap.apiKey, basicBody(model, BASIC_MAX_TOKENS), READ_TIMEOUT_MS,
+                partial, stop, item.index);
         addUsage(item, r);
+        // 强制思考的模型首答可能把 128 token 全用在思考过程，正文还没开始就被截断：
+        // 只看到思考内容时加大预算再问一次，拿到正文就按通过算，避免误判能用的模型。
+        String firstContent = r.content.toString().trim();
+        String firstReasoning = r.reasoning.toString().trim();
+        if (r.error == null && ok2xx(r) && firstContent.length() == 0
+                && firstReasoning.length() > 0 && !stopped(stop)) {
+            Reply again = streamPost(url, snap.apiKey, basicBody(model, BASIC_RETRY_MAX_TOKENS),
+                    READ_TIMEOUT_MS, partial, stop, item.index);
+            addUsage(item, again);
+            if (again.error == null && ok2xx(again)) r = again;
+            LogUtil.w(TAG, "basic had reasoning only, retried with %d max_tokens -> %s",
+                    BASIC_RETRY_MAX_TOKENS, r.httpCode);
+        }
+        item.ms = System.currentTimeMillis() - t0;
         if (r.error != null) {
             item.pass = Boolean.FALSE;
             item.note = ProviderTester.explainNetwork(snap, r.error);
@@ -414,9 +489,9 @@ final class CapabilityProbe {
         done(listener, item);
     }
 
-    private static JSONObject basicBody(String model) {
+    private static JSONObject basicBody(String model, int maxTokens) {
         try {
-            JSONObject body = baseBody(model, BASIC_MAX_TOKENS);
+            JSONObject body = baseBody(model, maxTokens);
             body.put("messages", messages(BASIC_ASK, null));
             return body;
         } catch (Exception e) {
