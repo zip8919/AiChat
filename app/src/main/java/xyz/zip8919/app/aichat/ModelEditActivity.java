@@ -348,7 +348,7 @@ public class ModelEditActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.modeleditactivity_016));
             return null;
         }
-        if (p.apiKey == null || p.apiKey.trim().length() == 0) {
+        if (CapabilityProbe.missingKey(p)) {
             AcToast.show(this, Strings.get(R.string.modeleditactivity_017));
             return null;
         }
@@ -481,12 +481,8 @@ public class ModelEditActivity extends ThemedActivity {
     private void bindItemResult(int index, CapabilityProbe.Item item) {
         TestRow r = rows[index];
         if (r == null || item == null) return;
-        int color;
-        if (item.skipped || item.pass == null) {
-            color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
-        } else {
-            color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
-        }
+        int color = CapabilityProbe.passColor(item);
+        if (color == 0) color = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
         r.status.setText(CapabilityProbe.stateIcon(item) + " "
                 + CapabilityProbe.stateText(item));
         r.status.setTextColor(color);
@@ -655,8 +651,10 @@ public class ModelEditActivity extends ThemedActivity {
             visionCb.setChecked(item.pass.booleanValue());
             testedAt = System.currentTimeMillis();
         } else if (index == CapabilityProbe.ITEM_OFF) {
-            thinkingCb.setChecked(true);
-            probedOffBlocked = Boolean.valueOf(!item.pass.booleanValue());
+            if (!CapabilityProbe.noThinkingNote(item.note)) {
+                thinkingCb.setChecked(true);
+                probedOffBlocked = Boolean.valueOf(!item.pass.booleanValue());
+            }
             testedAt = System.currentTimeMillis();
         }
         LogUtil.i(TAG, "retest settled %d %s pass=%s", index, modelId, item.pass);
@@ -680,9 +678,9 @@ public class ModelEditActivity extends ThemedActivity {
         CapabilityProbe.Item off = rep.items[CapabilityProbe.ITEM_OFF];
         if (tool.pass != null) toolCb.setChecked(tool.pass.booleanValue());
         if (vision.pass != null) visionCb.setChecked(vision.pass.booleanValue());
-        if (off.pass != null) {
+        if (off.pass != null && !CapabilityProbe.noThinkingNote(off.note)) {
+            // 无思考模型（没有推理正文）不打开「支持思考」；关不掉 → thinkingOffBlocked=true，能关 → false
             thinkingCb.setChecked(true);
-            // 关不掉 → thinkingOffBlocked=true；能关 → false
             probedOffBlocked = Boolean.valueOf(!off.pass.booleanValue());
         }
         if (tool.pass != null || vision.pass != null || off.pass != null) {
