@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 模型连通性测试的单行：项目 | 结果 | 用量，下方是 AI 的实时回复、判定说明与未通过时的重试 -->
+<!-- 模型连通性测试的单行：项目 | 结果 | 用量，下方是 AI 的实时回复、判定说明与行尾动作按钮 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -71,7 +71,7 @@
         android:visibility="gone"
         android:text="" />
 
-    <!-- 未通过时显示：只重测这一项 -->
+    <!-- 行尾动作按钮：测试（跳过项）/ 重试（未通过或已停止）/ 停止（测试中或自动重试等待） -->
     <TextView
         android:id="@+id/mt_retry"
         android:layout_width="wrap_content"
