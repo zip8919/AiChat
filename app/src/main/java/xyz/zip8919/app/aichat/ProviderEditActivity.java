@@ -140,6 +140,8 @@ public class ProviderEditActivity extends ThemedActivity {
                 if (probingAdded) {
                     probingAdded = false;
                     testBtn.setText(Strings.get(R.string.capabilityprobe_058));
+                    probeView.finishRun();
+                    probeView.refreshRetryButtons();
                 }
             }
         });
@@ -164,6 +166,8 @@ public class ProviderEditActivity extends ThemedActivity {
                     // 一键探测 / 单项重试进行中：点停止（自动重试等待中同样生效）
                     probingAdded = false;
                     testBtn.setText(Strings.get(R.string.capabilityprobe_058));
+                    probeView.finishRun();
+                    probeView.refreshRetryButtons();
                 } else {
                     runProviderTest();
                 }
@@ -507,7 +511,7 @@ public class ProviderEditActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.providereditactivity_023));
             return;
         }
-        if (probe.apiKey.trim().length() == 0) {
+        if (CapabilityProbe.missingKey(probe)) {
             AcToast.show(this, Strings.get(R.string.providereditactivity_024));
             return;
         }
@@ -988,17 +992,27 @@ public class ProviderEditActivity extends ThemedActivity {
             StringBuilder sb = new StringBuilder();
             sb.append(m.label());
             if (!m.label().equals(m.name)) sb.append("  ·  ").append(m.name);
+            // 与管理模型页的能力行同一套写法：只列「支持 · 思考 强制」这类结论，
+            // 不支持的项不再逐项写出来，窄屏一行也能看完
             String support = Strings.get(R.string.modelconfigactivity_189);
-            String unsupported = Strings.get(R.string.modelconfigactivity_190);
-            sb.append("\n");
-            sb.append(Strings.get(R.string.modelconfigactivity_186,
-                    m.supportsVision ? support : unsupported));
-            sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_187,
-                    m.supportsTools ? support : unsupported));
-            String think = !m.supportsThinking ? unsupported
-                    : (m.probedAt > 0 && m.thinkingOffBlocked
-                            ? Strings.get(R.string.modelconfigactivity_191) : support);
-            sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_188, think));
+            StringBuilder caps = new StringBuilder();
+            if (m.supportsVision) {
+                caps.append(Strings.get(R.string.modelconfigactivity_186, support));
+            }
+            if (m.supportsTools) {
+                if (caps.length() > 0) caps.append(" · ");
+                caps.append(Strings.get(R.string.modelconfigactivity_187, support));
+            }
+            if (m.supportsThinking) {
+                if (caps.length() > 0) caps.append(" · ");
+                caps.append(Strings.get(R.string.modelconfigactivity_188,
+                        (m.probedAt > 0 && m.thinkingOffBlocked)
+                                ? Strings.get(R.string.modelconfigactivity_191) : support));
+            }
+            if (caps.length() == 0) {
+                caps.append(Strings.get(R.string.modelconfigactivity_197));
+            }
+            sb.append("\n").append(caps);
             if (!m.basicOk) {
                 sb.append(" · ").append(Strings.get(R.string.modelconfigactivity_193));
             }
