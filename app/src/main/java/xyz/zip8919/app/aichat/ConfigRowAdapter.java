@@ -162,13 +162,13 @@ class ConfigRowAdapter extends BaseAdapter {
         h.badge.setText(r.badge);
         h.badge.setVisibility(r.badge == null || r.badge.length() == 0 ? View.GONE : View.VISIBLE);
         // ListView 行是动态创建的，主题 Applier 的树遍历覆盖不到，这里直接取生效色
-        int primary = ThemeTokens.get(ctx, ThemeTokens.AC_PRIMARY);
         int text = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT);
         int text2 = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
         h.title.setTextColor(text);
         h.sub.setTextColor(text2);
         h.caps.setTextColor(text2);
-        h.badge.setTextColor(r.badgeError ? 0xFFD32F2F : primary);
+        // 徽标：失败结论用危险色，其余（默认 / 可用 / 未测试）保持文字色，不与主色按钮抢
+        h.badge.setTextColor(r.badgeError ? ThemeTokens.get(ctx, ThemeTokens.AC_DANGER) : text2);
         return v;
     }
 }
