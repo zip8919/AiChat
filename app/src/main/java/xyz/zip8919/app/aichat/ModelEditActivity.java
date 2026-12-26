@@ -89,6 +89,14 @@ public class ModelEditActivity extends ThemedActivity {
     private String presetProvider;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean busy;
+    /** 测试或单项重试进行中置 false 时，线程在下一个请求前（或自动重试等待中）退出。 */
+    private volatile boolean running;
+
+    @Override
+    protected void onDestroy() {
+        running = false;
+        super.onDestroy();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -132,7 +140,15 @@ public class ModelEditActivity extends ThemedActivity {
             public void onClick(View v) { confirmDelete(); }
         });
         testBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { runTest(); }
+            public void onClick(View v) {
+                if (busy) {
+                    // 测试进行中（包括自动重试等待）再点一次 = 停止
+                    running = false;
+                    testBtn.setText(Strings.get(R.string.capabilityprobe_058));
+                } else {
+                    runTest();
+                }
+            }
         });
 
         buildProviderSpinner();
@@ -323,8 +339,8 @@ public class ModelEditActivity extends ThemedActivity {
         ProviderInfo p = readyProvider(model);
         if (p == null) return;
         busy = true;
-        testBtn.setEnabled(false);
-        testBtn.setText(Strings.get(R.string.capabilityprobe_032));
+        running = true;
+        testBtn.setText(Strings.get(R.string.modelconfigactivity_097));
         saveBtn.setEnabled(false);
         updateDefaultButton();
         resetRows();
@@ -357,7 +373,8 @@ public class ModelEditActivity extends ThemedActivity {
                                         if (isFinishing()) return;
                                         TestRow r = rows[index];
                                         if (r == null) return;
-                                        r.reply.setText(reply == null ? "" : reply);
+                                        r.reply.setText(reply == null || reply.length() == 0 ? ""
+                                                : Strings.get(R.string.capabilityprobe_059, reply));
                                         r.reply.setVisibility(reply == null || reply.length() == 0
                                                 ? View.GONE : View.VISIBLE);
                                     }
@@ -372,10 +389,30 @@ public class ModelEditActivity extends ThemedActivity {
                                     }
                                 });
                             }
-                        }, null);
+
+                            public void onItemRetryWait(final int index, final int code,
+                                    final int retry, final int max, final long delayMs) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow rr = rows[index];
+                                        if (rr == null) return;
+                                        rr.status.setText(Strings.get(R.string.capabilityprobe_057));
+                                        rr.status.setTextColor(0xFFB26A00);
+                                        rr.note.setText(CapabilityProbe.retryWaitText(
+                                                code, retry, max, delayMs));
+                                        rr.note.setVisibility(View.VISIBLE);
+                                        rr.retry.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+                        }, new CapabilityProbe.Stop() {
+                            public boolean stopped() { return !running; }
+                        });
                 ui.post(new Runnable() {
                     public void run() {
                         busy = false;
+                        running = false;
                         if (isFinishing()) return;
                         testBtn.setEnabled(true);
                         testBtn.setText(Strings.get(R.string.activity_model_edit_011));
@@ -409,10 +446,11 @@ public class ModelEditActivity extends ThemedActivity {
         } else {
             color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
         }
-        r.status.setText(CapabilityProbe.stateText(item));
+        r.status.setText(CapabilityProbe.stateIcon(item) + " "
+                + CapabilityProbe.stateText(item));
         r.status.setTextColor(color);
         if (item.reply != null && item.reply.length() > 0) {
-            r.reply.setText(item.reply);
+            r.reply.setText(Strings.get(R.string.capabilityprobe_059, item.reply));
             r.reply.setVisibility(View.VISIBLE);
         } else {
             r.reply.setVisibility(View.GONE);
@@ -449,8 +487,8 @@ public class ModelEditActivity extends ThemedActivity {
         final ProviderInfo p = readyProvider(model);
         if (p == null) return;
         busy = true;
-        testBtn.setEnabled(false);
-        testBtn.setText(Strings.get(R.string.capabilityprobe_054));
+        running = true;
+        testBtn.setText(Strings.get(R.string.modelconfigactivity_097));
         saveBtn.setEnabled(false);
         updateDefaultButton();
         final TestRow r = rows[index];
@@ -496,7 +534,8 @@ public class ModelEditActivity extends ThemedActivity {
                                         if (isFinishing()) return;
                                         TestRow rr = rows[i];
                                         if (rr == null) return;
-                                        rr.reply.setText(reply == null ? "" : reply);
+                                        rr.reply.setText(reply == null || reply.length() == 0 ? ""
+                                                : Strings.get(R.string.capabilityprobe_059, reply));
                                         rr.reply.setVisibility(reply == null || reply.length() == 0
                                                 ? View.GONE : View.VISIBLE);
                                     }
@@ -511,10 +550,30 @@ public class ModelEditActivity extends ThemedActivity {
                                     }
                                 });
                             }
-                        }, null);
+
+                            public void onItemRetryWait(final int i, final int code,
+                                    final int retry, final int max, final long delayMs) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        TestRow rr = rows[i];
+                                        if (rr == null) return;
+                                        rr.status.setText(Strings.get(R.string.capabilityprobe_057));
+                                        rr.status.setTextColor(0xFFB26A00);
+                                        rr.note.setText(CapabilityProbe.retryWaitText(
+                                                code, retry, max, delayMs));
+                                        rr.note.setVisibility(View.VISIBLE);
+                                        rr.retry.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+                        }, new CapabilityProbe.Stop() {
+                            public boolean stopped() { return !running; }
+                        });
                 ui.post(new Runnable() {
                     public void run() {
                         busy = false;
+                        running = false;
                         if (isFinishing()) return;
                         testBtn.setEnabled(true);
                         testBtn.setText(Strings.get(R.string.activity_model_edit_011));
