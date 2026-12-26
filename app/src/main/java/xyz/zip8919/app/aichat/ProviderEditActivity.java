@@ -152,7 +152,15 @@ public class ProviderEditActivity extends ThemedActivity {
             public void onClick(View v) { confirmDelete(); }
         });
         testBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { runProviderTest(); }
+            public void onClick(View v) {
+                if (probingAdded) {
+                    // 一键探测 / 单项重试进行中：点停止（自动重试等待中同样生效）
+                    probingAdded = false;
+                    testBtn.setText(Strings.get(R.string.capabilityprobe_058));
+                } else {
+                    runProviderTest();
+                }
+            }
         });
         fetchBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { fetchRemoteModels(); }
@@ -744,6 +752,17 @@ public class ProviderEditActivity extends ThemedActivity {
                                         }
                                     });
                                 }
+
+                                public void onItemRetryWait(final int index, final int code,
+                                        final int retry, final int max, final long delayMs) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            probeView.waiting(blk, index,
+                                                    CapabilityProbe.retryWaitText(code, retry, max, delayMs));
+                                        }
+                                    });
+                                }
                             },
                             new CapabilityProbe.Stop() {
                                 public boolean stopped() { return !probingAdded; }
@@ -784,8 +803,14 @@ public class ProviderEditActivity extends ThemedActivity {
         }, "aichat-probe-added").start();
     }
 
+    /**
+     * 一键测试 / 单项重试进行中：其它按钮禁用，但测试按钮保持可点并变成「停止测试」，
+     * 用户可以随时停止（包括自动重试等待期间）。
+     */
     private void setProbeBusy(boolean on) {
-        testBtn.setEnabled(!on);
+        testBtn.setEnabled(true);
+        testBtn.setText(Strings.get(on ? R.string.modelconfigactivity_097
+                : R.string.providereditactivity_027));
         fetchBtn.setEnabled(!on);
         addModelBtn.setEnabled(!on);
         saveBtn.setEnabled(!on);
@@ -852,6 +877,17 @@ public class ProviderEditActivity extends ThemedActivity {
                                         if (isFinishing()) return;
                                         probeView.done(blk, i, it);
                                         updateAddedTotals();
+                                    }
+                                });
+                            }
+
+                            public void onItemRetryWait(final int i, final int code,
+                                    final int retry, final int max, final long delayMs) {
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (isFinishing()) return;
+                                        probeView.waiting(blk, i,
+                                                CapabilityProbe.retryWaitText(code, retry, max, delayMs));
                                     }
                                 });
                             }
