@@ -139,6 +139,13 @@ final class CapabilityProbe {
         int totalTokens;
         /** 本次项因 429/502 等临时错误自动重试的次数（多次请求会累加）。 */
         int retries;
+        /** 正在自动重试等待中的提示文字（空表示不在等待）；界面在原因行显示，结束后清掉。 */
+        String retryWait = "";
+        /**
+         * 是否因「未通过」显示重试按钮。只有明确判定未通过的项（pass=FALSE）才显示；
+         * 被跳过的项（基础连通未通过）和未判定/已停止的项不显示。
+         */
+        boolean canRetry;
         /** 重试说明只追加一次，避免同一条结果被多次 done 重复拼接。 */
         boolean retryNoted;
 
@@ -193,6 +200,17 @@ final class CapabilityProbe {
         void onItemReply(int index, String reply);
 
         void onItemDone(int index, Item item);
+
+        /**
+         * 遇到 429/502/503/504 时回调：界面显示「遇到 HTTP xxx，N 秒后自动重试（第 i/2 次）」，
+         * 让用户知道还在动，也能点停止打断等待。
+         *
+         * @param code   HTTP 状态码
+         * @param retry  即将进行的第几次重试（从 1 开始）
+         * @param max    最多重试次数
+         * @param delayMs 距离重发的等待毫秒数
+         */
+        default void onItemRetryWait(int index, int code, int retry, int max, long delayMs) { }
     }
 
     /** 用户点停止时返回 true，测试在下一个请求前退出。 */
@@ -322,10 +340,14 @@ final class CapabilityProbe {
         return rep == null || !rep.ok() || !rep.anyConclusion();
     }
 
-    /** 结论为未通过或未判定的项可以单独重试；已跳过（因基础未通过）的不显示重试。 */
+    /**
+     * 只有「未通过」的项显示重试按钮：用户说的是未通过的可以点击重试再测一次。
+     * 已跳过的项（基础连通未通过，后三项跳过）按项重测也没意义；未判定/已停止的项
+     * 连测试都没跑完，走整组重测即可。重试只针对该项，改完结论也直接写回能力开关。
+     */
     static boolean retryable(Item item) {
-        return item != null && !item.skipped
-                && (item.pass == null || Boolean.FALSE.equals(item.pass));
+        if (item == null || item.skipped) return false;
+        return Boolean.FALSE.equals(item.pass);
     }
 
     private static boolean stopped(Stop stop) {
@@ -359,7 +381,10 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(item.index, display(reply));
                     }
-                }, stop);
+                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+                    }
+                }, stop, item.index);
         item.ms = System.currentTimeMillis() - t0;
         addUsage(item, r);
         if (r.error != null) {
@@ -417,7 +442,10 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(item.index, display(reply));
                     }
-                }, stop);
+                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+                    }
+                }, stop, item.index);
         item.ms = System.currentTimeMillis() - t0;
         addUsage(item, r);
         if (r.error != null) {
@@ -574,7 +602,10 @@ final class CapabilityProbe {
                             if (listener != null) listener.onItemReply(index, d);
                         }
                     }
-                }, stop);
+                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+                    }
+                }, stop, index);
         addUsage(tokenSink, v);
         if (v.error != null) {
             out.note = ProviderTester.explainNetwork(snap, v.error);
@@ -616,7 +647,10 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         // 对照请求只用于判断有没有思考，不覆盖「关闭后的回复」
                     }
-                }, stop);
+                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+                    }
+                }, stop, item.index);
         addUsage(item, base);
         if (base.error != null || !ok2xx(base)) {
             String why = base.error != null
@@ -710,7 +744,10 @@ final class CapabilityProbe {
                     public void onPartial(Reply reply, boolean done) {
                         if (listener != null) listener.onItemReply(index, display(reply));
                     }
-                }, stop);
+                    public void onItemRetryWait(int idx, int code, int retry, int max, long delayMs) {
+                        if (listener != null) listener.onItemRetryWait(idx, code, retry, max, delayMs);
+                    }
+                }, stop, index);
     }
 
     private static JSONObject thinkingOnBody(ProviderInfo p, String model) {
@@ -824,6 +861,9 @@ final class CapabilityProbe {
 
     private interface PartialListener {
         void onPartial(Reply reply, boolean done);
+
+        /** 自动重试等待通知透传给界面；不需要的监听实现可忽略。 */
+        void onItemRetryWait(int index, int code, int retry, int max, long delayMs);
     }
 
     private static boolean ok2xx(Reply r) {
@@ -832,6 +872,16 @@ final class CapabilityProbe {
 
     private static boolean visionRejection(int code) {
         return code == 400 || code == 413 || code == 415 || code == 422;
+    }
+
+    /**
+     * 自动重试等待中的提示：「遇到 HTTP 429，1 秒后自动重试（第 1/2 次）…」
+     * 让用户知道没卡住；等待期间界面仍可点停止。
+     */
+    static String retryWaitText(int code, int retry, int max, long delayMs) {
+        long sec = (delayMs + 999L) / 1000L;
+        if (sec < 1) sec = 1;
+        return Strings.get(R.string.capabilityprobe_056, code, sec, retry, max);
     }
 
     /** 当前能显示的 AI 回复：工具调用优先，其次正文，再其次思考内容。 */
@@ -851,10 +901,13 @@ final class CapabilityProbe {
     }
 
     private static void done(Listener listener, Item item) {
-        if (item != null && item.retries > 0 && !item.retryNoted) {
-            item.retryNoted = true;
-            String s = Strings.get(R.string.capabilityprobe_055, item.retries);
-            item.note = (item.note == null || item.note.length() == 0) ? s : item.note + " · " + s;
+        if (item != null) {
+            if (item.retries > 0 && !item.retryNoted) {
+                item.retryNoted = true;
+                String s = Strings.get(R.string.capabilityprobe_055, item.retries);
+                item.note = (item.note == null || item.note.length() == 0) ? s : item.note + " · " + s;
+            }
+            item.canRetry = retryable(item);
         }
         if (listener != null) listener.onItemDone(item.index, item);
     }
@@ -867,7 +920,12 @@ final class CapabilityProbe {
      */
     private static Reply streamPost(String url, String apiKey, JSONObject body, int timeoutMs,
             final PartialListener listener, Stop stop) {
-        Reply out = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop);
+        return streamPost(url, apiKey, body, timeoutMs, listener, stop, -1);
+    }
+
+    private static Reply streamPost(String url, String apiKey, JSONObject body, int timeoutMs,
+            final PartialListener listener, Stop stop, int index) {
+        Reply out = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop, index);
         // 个别兼容端点不认 stream_options 会直接回 400/422：去掉该字段再发一次，
         // 否则本来能用的模型会被测成失败（只是拿不到 Token 消耗）。
         if ((out.httpCode == 400 || out.httpCode == 422) && out.raw != null
@@ -875,7 +933,7 @@ final class CapabilityProbe {
                 && body != null && body.has("stream_options")) {
             LogUtil.w(TAG, "retry without stream_options after HTTP %d", out.httpCode);
             body.remove("stream_options");
-            Reply retry = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop);
+            Reply retry = postWithTransientRetry(url, apiKey, body, timeoutMs, listener, stop, index);
             if (retry.error == null) {
                 retry.retries += out.retries;
                 return retry;
@@ -892,7 +950,7 @@ final class CapabilityProbe {
      * 读流中途断线不重试（避免已显示的回复片段被重复追加）。
      */
     private static Reply postWithTransientRetry(String url, String apiKey, JSONObject body,
-            int timeoutMs, final PartialListener listener, Stop stop) {
+            int timeoutMs, final PartialListener listener, Stop stop, final int index) {
         Reply out = postOnce(url, apiKey, body, timeoutMs, listener);
         int retried = 0;
         while (transientHttp(out.httpCode) && retried < TRANSIENT_MAX_RETRIES && !stopped(stop)) {
@@ -900,7 +958,9 @@ final class CapabilityProbe {
             long delay = TRANSIENT_RETRY_BASE_MS * retried;
             LogUtil.w(TAG, "HTTP %d transient, retry %d/%d after %d ms",
                     out.httpCode, retried, TRANSIENT_MAX_RETRIES, delay);
-            if (!sleepQuietly(delay)) break;
+            if (!sleepQuietly(delay, stop, listener, index, out.httpCode, retried,
+                    TRANSIENT_MAX_RETRIES, delay)) break;
+            if (stopped(stop)) break;
             out = postOnce(url, apiKey, body, timeoutMs, listener);
             out.retries = retried;
         }
@@ -912,11 +972,22 @@ final class CapabilityProbe {
         return code == 429 || code == 502 || code == 503 || code == 504;
     }
 
-    /** 睡眠等待重试；被中断时恢复中断标记并返回 false。 */
-    private static boolean sleepQuietly(long ms) {
+    /**
+     * 等待重试：分段睡，每 100ms 检查一次停止信号，用户点停止能立刻退出等待；
+     * 开始时回调界面显示「自动重试中」，不让界面看起来像卡住。
+     * 返回 false 表示等待被停止或线程被中断。
+     */
+    private static boolean sleepQuietly(long ms, Stop stop, PartialListener listener,
+            int index, int code, int retry, int max, long delayMs) {
+        if (listener != null) listener.onItemRetryWait(index, code, retry, max, delayMs);
+        long end = System.currentTimeMillis() + ms;
         try {
-            Thread.sleep(ms);
-            return true;
+            while (true) {
+                if (stopped(stop)) return false;
+                long left = end - System.currentTimeMillis();
+                if (left <= 0) return true;
+                Thread.sleep(Math.min(100L, left));
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
@@ -1330,14 +1401,27 @@ final class CapabilityProbe {
         if (!rep.ok()) return rep.error == null ? "" : rep.error;
         StringBuilder sb = new StringBuilder();
         sb.append(Strings.get(R.string.modelconfigactivity_181)).append(" ")
-                .append(stateText(rep.items[ITEM_BASIC]));
-        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_028)).append(" ")
-                .append(stateText(rep.items[ITEM_TOOL]));
-        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_029)).append(" ")
-                .append(stateText(rep.items[ITEM_VISION]));
-        sb.append(" · ").append(Strings.get(R.string.capabilityprobe_030)).append(" ")
-                .append(stateText(rep.items[ITEM_OFF]));
+                .append(stateIcon(rep.items[ITEM_BASIC]));
+        sb.append("  ").append(Strings.get(R.string.capabilityprobe_028)).append(" ")
+                .append(stateIcon(rep.items[ITEM_TOOL]));
+        sb.append("  ").append(Strings.get(R.string.capabilityprobe_029)).append(" ")
+                .append(stateIcon(rep.items[ITEM_VISION]));
+        sb.append("  ").append(Strings.get(R.string.capabilityprobe_030)).append(" ")
+                .append(stateIcon(rep.items[ITEM_OFF]));
         return sb.toString();
+    }
+
+    /**
+     * 结果图标：✓ 通过的项、✗ 未通过/未判定/跳过。
+     * 汇总明细里用图标替代「通过/未通过」三四字，一行能放得下四个结论。
+     * 说明：这里只是排版的符号，放在代码里属于协议/符号字面量例外，或者用字符串资源？
+     * 按回归检查规则，非中文字面量允许（✓✗ 不是中文），所以可直接用。
+     */
+    static String stateIcon(Item item) {
+        if (item == null) return "✗";
+        if (item.skipped) return "—";
+        if (item.pass == null) return "?";
+        return item.pass.booleanValue() ? "✓" : "✗";
     }
 
     /** 一行结果文案：基础连通 通过/未通过 + 通过的工具调用、视觉、关闭思考。 */
