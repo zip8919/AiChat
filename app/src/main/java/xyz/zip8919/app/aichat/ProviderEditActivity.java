@@ -697,6 +697,7 @@ public class ProviderEditActivity extends ThemedActivity {
         probingAdded = true;
         setProbeBusy(true);
         showAddedProgress(0, keys.size());
+        probeDetail.setVisibility(View.VISIBLE);
         probeView.clear();
         final List<ProbeDetailView.Block> blocks = new ArrayList<ProbeDetailView.Block>();
         for (int i = 0; i < keys.size(); i++) {
@@ -713,8 +714,7 @@ public class ProviderEditActivity extends ThemedActivity {
         }
         new Thread(new Runnable() {
             public void run() {
-                final List<String> lines = new ArrayList<String>();
-                final List<String> failedKeys = new ArrayList<String>();
+                final List<ProbeResultTable.Row> rows = new ArrayList<ProbeResultTable.Row>();
                 int fail = 0;
                 for (int i = 0; i < keys.size(); i++) {
                     if (!probingAdded || isFinishing()) break;
@@ -770,11 +770,8 @@ public class ProviderEditActivity extends ThemedActivity {
                     CapabilityProbe.applyTo(m, rep);
                     cfg.bumpProbeRevision();
                     cfg.save();
-                    if (CapabilityProbe.failed(rep)) {
-                        fail++;
-                        failedKeys.add(key);
-                    }
-                    lines.add(m.label() + "：" + CapabilityProbe.detailText(rep));
+                    if (CapabilityProbe.failed(rep)) fail++;
+                    rows.add(ProbeResultTable.Row.of(m.label(), rep));
                     final int done = i + 1;
                     final int total = keys.size();
                     ui.post(new Runnable() {
@@ -794,9 +791,10 @@ public class ProviderEditActivity extends ThemedActivity {
                         setProbeBusy(false);
                         testResult.setText(Strings.get(R.string.providereditactivity_072, keys.size(), failFinal));
                         testResult.setTextColor(failFinal > 0 ? 0xFFC62828 : 0xFF2E7D32);
+                        probeView.finishRun();
                         updateAddedTotals();
                         refreshModels();
-                        showAddedProbeSummary(lines, keys.size(), failFinal, stopped, failedKeys);
+                        showAddedProbeSummary(rows, keys.size(), failFinal, stopped);
                     }
                 });
             }
@@ -905,6 +903,7 @@ public class ProviderEditActivity extends ThemedActivity {
                         busy = false;
                         if (isFinishing()) return;
                         setProbeBusy(false);
+                        probeView.finishRun();
                         updateAddedTotals();
                         refreshModels();
                         if (item.pass == null && item.note != null && item.note.length() > 0) {
@@ -916,41 +915,27 @@ public class ProviderEditActivity extends ThemedActivity {
         }, "aichat-probe-retry-added").start();
     }
 
-    private void showAddedProbeSummary(List<String> lines, int total, int fail, boolean stopped,
-            final List<String> failedKeys) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(stopped ? Strings.get(R.string.modelconfigactivity_120) : Strings.get(R.string.modelconfigactivity_121));
-        sb.append(Strings.get(R.string.modelconfigactivity_122)).append(total)
-                .append(Strings.get(R.string.modelconfigactivity_123)).append(fail)
-                .append(Strings.get(R.string.modelconfigactivity_124));
+    private void showAddedProbeSummary(List<ProbeResultTable.Row> rows, int total, int fail,
+            boolean stopped) {
+        String summaryLine = Strings.get(stopped
+                ? R.string.modelconfigactivity_120 : R.string.modelconfigactivity_121)
+                + Strings.get(R.string.capabilityprobe_075, total, fail);
         String tokenLine = CapabilityProbe.totalTokenText(probeView.totalTokens(),
                 probeView.promptTokens(), probeView.completionTokens());
-        if (tokenLine.length() > 0) sb.append("\n").append(tokenLine);
-        if (!lines.isEmpty()) {
-            sb.append(Strings.get(R.string.modelconfigactivity_164));
-            int limit = Math.min(lines.size(), 12);
-            for (int i = 0; i < limit; i++) {
-                sb.append("· ").append(lines.get(i)).append("\n");
-            }
-            if (lines.size() > limit) {
-                sb.append(Strings.get(R.string.modelconfigactivity_127))
-                        .append(lines.size() - limit)
-                        .append(Strings.get(R.string.modelconfigactivity_128));
-            }
-        }
-        AlertDialog.Builder b = AcDialog.builder(this)
+        AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.providereditactivity_071))
-                .setMessage(sb.toString())
-                .setPositiveButton(Strings.get(R.string.providereditactivity_034), null);
-        if (!stopped && failedKeys != null && !failedKeys.isEmpty()) {
-            b.setNeutralButton(Strings.get(R.string.capabilityprobe_050),
-                    new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
-                            runProbeAdded(new ArrayList<String>(failedKeys));
-                        }
-                    });
-        }
-        b.show();
+                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, rows))
+                .setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
+                .setPositiveButton(Strings.get(R.string.providereditactivity_034),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                // 关闭结果页时连同页面里的测试详情一起收起，页面回到干净状态
+                                probeView.clear();
+                                probeDetail.setVisibility(View.GONE);
+                                probeTotalTv.setVisibility(View.GONE);
+                            }
+                        })
+                .show();
     }
 
     // ---- 页内模型列表 ----
