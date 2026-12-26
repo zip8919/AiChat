@@ -26,7 +26,7 @@ import java.util.List;
  * 测试进行中会自动展开当前模型，判定出现未通过时保持展开（行尾可单项重试）。
  *
  * <p>行尾的动作按钮随状态变化：正在测试或 429 自动重试等待时显示「停止」；
- * 未通过或已停止显示「重试」；因基础未通过被跳过的项显示「测试」（可单项补测）。
+ * 未通过、未判定、已停止或未配置 Key 显示「重试」；因基础未通过被跳过的项显示「测试」（可单项补测）。
  * 点击后由 {@link RetryListener} 决定做什么，本类不发请求。
  */
 final class ProbeDetailView {
@@ -49,6 +49,8 @@ final class ProbeDetailView {
         boolean expanded;
         /** 本轮测试已结束（正常跑完或中途停止）：未补完的块不再显示「测试中」。 */
         boolean halted;
+        /** 未配置 Key：不进测试流程，四项都显示「未配置 Key」，只提示去补 Key 可单项重试。 */
+        boolean noKey;
         final TextView[] status = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] reply = new TextView[CapabilityProbe.ITEM_COUNT];
         final TextView[] note = new TextView[CapabilityProbe.ITEM_COUNT];
@@ -116,6 +118,32 @@ final class ProbeDetailView {
     /** 全部块都按最近结果刷新一遍重试按钮（批量测试结束后调用）。 */
     void refreshRetryButtons() {
         for (int i = 0; i < blocks.size(); i++) showRetryForFailed(blocks.get(i));
+    }
+
+    /**
+     * 未配置 Key：四个子项直接标成「未配置 Key」（不再停在「等待测试」），行尾给「重试」——
+     * 用户去补好 Key 后，不必重新批量测试也能在这一行单独重测；不发请求，消耗为 0。
+     */
+    void markNoKey(Block b) {
+        if (b == null) return;
+        int secondary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
+        b.noKey = true;
+        b.halted = true;
+        String noKey = Strings.get(R.string.capabilityprobe_081);
+        String tip = Strings.get(R.string.capabilityprobe_084);
+        for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
+            b.status[i].setText(noKey);
+            b.status[i].setTextColor(secondary);
+            b.usage[i].setText("");
+            b.reply[i].setText("");
+            b.reply[i].setVisibility(View.GONE);
+            b.note[i].setText(tip);
+            b.note[i].setVisibility(View.VISIBLE);
+            b.totalTokens[i] = 0;
+            b.action[i] = CapabilityProbe.ACTION_RETRY;
+            applyAction(b, i);
+        }
+        updateSummary(b);
     }
 
     /**
@@ -318,6 +346,11 @@ final class ProbeDetailView {
             }
         }
         int secondary = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
+        if (b.noKey) {
+            b.summary.setText("! " + Strings.get(R.string.capabilityprobe_081));
+            b.summary.setTextColor(secondary);
+            return;
+        }
         if (done == 0) {
             b.summary.setText(Strings.get(R.string.capabilityprobe_031));
             b.summary.setTextColor(secondary);
@@ -360,6 +393,7 @@ final class ProbeDetailView {
     /** 该项开始测试：展开该块，状态改回「测试中…」，清掉上次回复、原因、用量；行尾按钮变为「停止」。 */
     void reset(Block b, int index) {
         if (b == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
+        b.noKey = false;
         b.items[index] = null;
         b.action[index] = CapabilityProbe.ACTION_STOP;
         b.halted = false;
@@ -406,12 +440,8 @@ final class ProbeDetailView {
     /** 单项完成：表格的状态/用量 + AI 回复 + 原因/耗时 + 行尾动作按钮；四项全通过就折叠该块。 */
     void done(Block b, int index, CapabilityProbe.Item item) {
         if (b == null || item == null || index < 0 || index >= CapabilityProbe.ITEM_COUNT) return;
-        int color;
-        if (item.skipped || item.pass == null) {
-            color = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
-        } else {
-            color = item.pass.booleanValue() ? 0xFF2E7D32 : 0xFFC62828;
-        }
+        int color = CapabilityProbe.passColor(item);
+        if (color == 0) color = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
         b.status[index].setText(CapabilityProbe.stateIcon(item) + " "
                 + CapabilityProbe.stateText(item));
         b.status[index].setTextColor(color);
