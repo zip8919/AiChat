@@ -61,6 +61,7 @@ public class ModelEditActivity extends ThemedActivity {
     private static final class TestRow {
         TextView title;
         TextView status;
+        TextView usage;
         TextView reply;
         TextView note;
         TextView retry;
@@ -178,6 +179,9 @@ public class ModelEditActivity extends ThemedActivity {
                 R.string.capabilityprobe_027, R.string.capabilityprobe_028,
                 R.string.capabilityprobe_029, R.string.capabilityprobe_030
         };
+        int primary = ThemeTokens.get(this, ThemeTokens.AC_TEXT);
+        int secondary = ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY);
+        testItems.addView(ProbeDetailView.tableHead(this));
         LayoutInflater inf = LayoutInflater.from(this);
         for (int i = 0; i < CapabilityProbe.ITEM_COUNT; i++) {
             final int idx = i;
@@ -185,11 +189,18 @@ public class ModelEditActivity extends ThemedActivity {
             TestRow h = new TestRow();
             h.title = (TextView) row.findViewById(R.id.mt_title);
             h.status = (TextView) row.findViewById(R.id.mt_status);
+            h.usage = (TextView) row.findViewById(R.id.mt_usage);
             h.reply = (TextView) row.findViewById(R.id.mt_reply);
             h.note = (TextView) row.findViewById(R.id.mt_note);
             h.retry = (TextView) row.findViewById(R.id.mt_retry);
             h.title.setText(Strings.get(titleIds[i]));
+            h.title.setTextColor(primary);
             h.status.setText(Strings.get(R.string.capabilityprobe_031));
+            h.status.setTextColor(secondary);
+            h.usage.setText("");
+            h.usage.setTextColor(secondary);
+            h.reply.setTextColor(secondary);
+            h.note.setTextColor(secondary);
             h.retry.setText(Strings.get(R.string.capabilityprobe_050));
             h.retry.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_PRIMARY));
             h.retry.setOnClickListener(new View.OnClickListener() {
@@ -286,6 +297,7 @@ public class ModelEditActivity extends ThemedActivity {
             if (r == null) continue;
             r.status.setText(Strings.get(R.string.capabilityprobe_031));
             r.status.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            r.usage.setText("");
             r.reply.setText("");
             r.reply.setVisibility(View.GONE);
             r.note.setText("");
@@ -359,6 +371,7 @@ public class ModelEditActivity extends ThemedActivity {
                                         r.status.setText(Strings.get(R.string.capabilityprobe_032));
                                         r.status.setTextColor(ThemeTokens.get(ModelEditActivity.this,
                                                 ThemeTokens.AC_TEXT_SECONDARY));
+                                        r.usage.setText("");
                                         r.reply.setText("");
                                         r.reply.setVisibility(View.GONE);
                                         r.note.setText("");
@@ -449,6 +462,7 @@ public class ModelEditActivity extends ThemedActivity {
         r.status.setText(CapabilityProbe.stateIcon(item) + " "
                 + CapabilityProbe.stateText(item));
         r.status.setTextColor(color);
+        r.usage.setText(CapabilityProbe.usageText(item));
         if (item.reply != null && item.reply.length() > 0) {
             r.reply.setText(Strings.get(R.string.capabilityprobe_059, item.reply));
             r.reply.setVisibility(View.VISIBLE);
@@ -460,11 +474,6 @@ public class ModelEditActivity extends ThemedActivity {
         if (item.ms > 0) {
             if (note.length() > 0) note.append(" · ");
             note.append(item.ms).append(" ms");
-        }
-        String tokens = CapabilityProbe.tokenText(item);
-        if (tokens.length() > 0) {
-            if (note.length() > 0) note.append(" · ");
-            note.append(tokens);
         }
         if (note.length() > 0) {
             r.note.setText(note.toString());
@@ -495,6 +504,7 @@ public class ModelEditActivity extends ThemedActivity {
         if (r != null) {
             r.status.setText(Strings.get(R.string.capabilityprobe_032));
             r.status.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT_SECONDARY));
+            r.usage.setText("");
             r.reply.setText("");
             r.reply.setVisibility(View.GONE);
             r.note.setText("");
@@ -519,6 +529,7 @@ public class ModelEditActivity extends ThemedActivity {
                                         rr.status.setText(Strings.get(R.string.capabilityprobe_032));
                                         rr.status.setTextColor(ThemeTokens.get(ModelEditActivity.this,
                                                 ThemeTokens.AC_TEXT_SECONDARY));
+                                        rr.usage.setText("");
                                         rr.reply.setText("");
                                         rr.reply.setVisibility(View.GONE);
                                         rr.note.setText("");
