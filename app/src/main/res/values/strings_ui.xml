@@ -763,7 +763,7 @@
     <string name="modelconfigactivity_002">退出多选</string>
     <string name="modelconfigactivity_003">多选</string>
     <string name="modelconfigactivity_004">已选 %1$s 个</string>
-    <string name="modelconfigactivity_006">未填 Key</string>
+    <string name="modelconfigactivity_006">未配置 Key</string>
     <string name="modelconfigactivity_007">" 个模型"</string>
     <string name="modelconfigactivity_008">编辑</string>
     <string name="modelconfigactivity_009">复制一份</string>
@@ -811,7 +811,7 @@
     <string name="modelconfigactivity_051">默认</string>
     <string name="modelconfigactivity_052">视觉</string>
     <string name="modelconfigactivity_053">还没有模型。先在「提供商」里新建一个提供商，再加模型。</string>
-    <string name="modelconfigactivity_054">没有符合条件的模型，试试换个筛选条件。</string>
+    <string name="modelconfigactivity_054">没有符合条件的模型。</string>
     <string name="modelconfigactivity_055">多选</string>
     <string name="modelconfigactivity_056">已选 %1$s 个</string>
     <string name="modelconfigactivity_058">编辑</string>
@@ -866,7 +866,7 @@
     
     
     <string name="modelconfigactivity_110">测试能力</string>
-    <string name="modelconfigactivity_111">将对 %1$d 个模型依次测试基础连通性、工具调用、视觉能力与关闭思考，每个模型最多发起 8 次请求，会消耗少量额度。视觉能力会换两张图各问一次。确定开始？</string>
+    <string name="modelconfigactivity_111">逐个测试 %1$d 个模型：基础连通性、工具调用、视觉能力、关闭思考。每个模型最多 8 次请求，会消耗少量额度；视觉能力会用两张图各问一次。</string>
     
     
     
@@ -910,7 +910,7 @@
     <string name="modeleditactivity_005">当前为默认模型</string>
     <string name="modeleditactivity_006">设为默认模型</string>
     <string name="modeleditactivity_007">未选择提供商，模型无法发送请求</string>
-    <string name="modeleditactivity_008">；未填 Key</string>
+    <string name="modeleditactivity_008"> · 未配置 Key</string>
     <string name="modeleditactivity_009">请先填写模型 ID</string>
     <string name="modeleditactivity_010">请先选择提供商</string>
     <string name="modeleditactivity_011">该提供商还没填 API Key</string>
@@ -1019,7 +1019,7 @@
     <string name="providereditactivity_050">先保存提供商，再添加模型。</string>
     <string name="providereditactivity_051">点模型编辑，长按删除。</string>
     <string name="providereditactivity_052">该提供商的模型（%1$d）</string>
-    <string name="providereditactivity_053">还没有模型。点「获取模型列表」从接口拉取，或「新建模型」手动添加。</string>
+    <string name="providereditactivity_053">还没有模型。</string>
     <string name="providereditactivity_054">"  ·  视觉"</string>
     <string name="providereditactivity_055">请先保存提供商</string>
     <string name="providereditactivity_056">删除模型</string>
@@ -1951,8 +1951,8 @@
     <string name="activity_model_config_004">模型</string>
     <string name="activity_model_config_005">新建</string>
     <string name="activity_model_config_006">多选</string>
-    <string name="activity_model_config_007">点一项编辑，长按查看更多操作。</string>
-    <string name="activity_model_config_008">还没有提供商。\n点上面的「新建」添加一个。</string>
+    <string name="activity_model_config_007">长按查看更多操作</string>
+    <string name="activity_model_config_008">还没有提供商。\n点「新建」添加一个。</string>
     <string name="activity_model_config_009">已选 0</string>
     <string name="activity_model_config_010">全选</string>
     <string name="activity_model_config_011">反选</string>
@@ -1963,7 +1963,7 @@
     <string name="activity_model_config_016">多选</string>
     <string name="activity_model_config_017">探测能力（当前列表）</string>
     <string name="activity_model_config_018">只测未测试</string>
-    <string name="activity_model_config_019">按显示名、模型 ID 或提供商筛选</string>
+    <string name="activity_model_config_019">搜索模型，如 deepseek</string>
     <string name="activity_model_config_020">↑ 升序</string>
     <string name="activity_model_config_021">没有符合条件的模型。</string>
     <string name="activity_model_config_022">已选 0</string>
@@ -2232,8 +2232,8 @@
     <string name="thememanageractivity_073">使用中</string>
     <string name="modelconfigactivity_148">默认</string>
     <string name="modelconfigactivity_149">视觉</string>
-    <string name="modelconfigactivity_150">已停止：共 %1$d 个，失败 %2$d 个</string>
-    <string name="modelconfigactivity_151">测试完成：共 %1$d 个，失败 %2$d 个</string>
+    <string name="modelconfigactivity_150">已停止：共 %1$d 个，%2$d 个未得出结论</string>
+    <string name="modelconfigactivity_151">测试完成：共 %1$d 个，%2$d 个未得出结论</string>
     <string name="settingsactivity_075">改动系统提示词后，下一轮请求会重新计费，之后随着对话继续逐步恢复。\n\n只想让模型知道当前时间，用消息里的时间提示即可，不用改系统提示词。</string>
     <string name="updateactivity_105">可填 %1$s，默认 %2$d。同时测速的数量越大越快，老设备建议不超过 8。关闭并行测速后不会用到这个值。</string>
     <string name="updateactivity_106">请输入 %1$s 范围内的整数</string>
@@ -2299,7 +2299,7 @@
     <string name="chatstreamrunner_017">联网搜索已关闭，未执行这次搜索。需要联网时，在设置里打开联网搜索再让我查。</string>
     <string name="chatstreamrunner_018">联网搜索已关闭，联网搜索不可用</string>
     <string name="chatstreamrunner_019">该模型无法关闭思考，已为你选择最低档</string>
-    <string name="modelconfigactivity_152">✓ 可用</string>
+    <string name="modelconfigactivity_152">可用</string>
     <string name="modelconfigactivity_158">可用思考档位：%1$s</string>
     <string name="modelconfigactivity_159">思考档位：未探测，按全局档位下发</string>
     <string name="modelconfigactivity_160">思考档位：不支持</string>
@@ -2586,12 +2586,17 @@
     <string name="capabilityprobe_072">思考</string>
     <string name="capabilityprobe_073">展开</string>
     <string name="capabilityprobe_074">收起</string>
-    <string name="capabilityprobe_075">共 %1$d 个模型，未得出结论 %2$d 个。</string>
+    <string name="capabilityprobe_075">共 %1$d 个模型，未得出结论 %2$d 个</string>
     <string name="capabilityprobe_076">✓ 通过   ✗ 未通过   ? 未判定   — 未测或无用量</string>
     <string name="capabilityprobe_077">测试</string>
     <string name="capabilityprobe_078">停止</string>
     <string name="capabilityprobe_079">查看结果</string>
     <string name="modeleditactivity_046">支持工具调用（函数调用）</string>
+    <string name="capabilityprobe_080">没收到回复：连接在返回前断开，可点重试</string>
+    <string name="capabilityprobe_081">未配置 Key</string>
+    <string name="capabilityprobe_082">模型没有思考内容，无需关闭</string>
+    <string name="capabilityprobe_083">模型没有思考内容，关闭字段被端点拒绝也不影响使用</string>
+    <string name="capabilityprobe_084">未配置 Key，请在提供商设置里补上</string>
     <string name="modeleditactivity_048">还未测试连通性</string>
     <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
     <string name="modeleditactivity_050">跳过并保存</string>
@@ -2627,6 +2632,8 @@
     <string name="modelconfigactivity_192">未测试</string>
     <string name="modelconfigactivity_193">不可用</string>
     <string name="modelconfigactivity_194">基础连通：%1$s</string>
+    <string name="modelconfigactivity_195">已配置 Key</string>
+    <string name="modelconfigactivity_197">视觉、工具、思考均未开启</string>
     <string name="activity_model_edit_016">支持工具调用（函数调用）</string>
     <string name="modeleditactivity_053">已保存（未测试连通性）</string>
 </resources>
