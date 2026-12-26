@@ -92,6 +92,10 @@ public class ModelConfigActivity extends ThemedActivity {
     /** 批量测试进行中展示四项详情的对话框；结束后关闭。 */
     private AlertDialog probeDialog;
     private ProbeDetailView probeView;
+    /** 最近一次批量测试收集到的结果行（测试中「查看结果」与结束后的汇总页共用）。 */
+    private List<ProbeResultTable.Row> probeRows;
+    /** 最近一次批量测试的失败/未得出结论计数（测试中查看时取最新值）。 */
+    private AtomicInteger probeFail;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -901,6 +905,8 @@ public class ModelConfigActivity extends ThemedActivity {
         final AtomicInteger fail = new AtomicInteger(0);
         final List<ProbeResultTable.Row> rows =
                 Collections.synchronizedList(new ArrayList<ProbeResultTable.Row>());
+        probeRows = rows;
+        probeFail = fail;
 
         new Thread(new Runnable() {
             public void run() {
@@ -989,11 +995,6 @@ public class ModelConfigActivity extends ThemedActivity {
                         // 结果页点「返回」回到这里，点「关闭」才连同本弹窗一起关
                         if (probeView != null) {
                             probeView.finishRun();
-                            probeView.setRetryListener(new ProbeDetailView.RetryListener() {
-                                public void onRetry(String key, int index) {
-                                    retryBatchItem(key, index);
-                                }
-                            });
                             probeView.refreshRetryButtons();
                         }
                         if (probeDialog != null && probeDialog.isShowing()) {
@@ -1028,7 +1029,10 @@ public class ModelConfigActivity extends ThemedActivity {
         int pad = dp(14);
         sv.setPadding(pad, dp(4), pad, dp(6));
         sv.addView(box);
-        probeView = new ProbeDetailView(this, box, null);
+        probeView = new ProbeDetailView(this, box, new ProbeDetailView.RetryListener() {
+            public void onRetry(String key, int index) { retryBatchItem(key, index); }
+            public void onStop(String key, int index) { stopBatchProbe(); }
+        });
         probeView.clear();
         List<ProbeDetailView.Block> blocks = new ArrayList<ProbeDetailView.Block>();
         for (int i = 0; i < targets.size(); i++) {
@@ -1039,6 +1043,7 @@ public class ModelConfigActivity extends ThemedActivity {
         AlertDialog d = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.modelconfigactivity_110))
                 .setView(sv)
+                .setNegativeButton(Strings.get(R.string.capabilityprobe_079), null)
                 .setPositiveButton(Strings.get(R.string.modelconfigactivity_097),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface dialog, int w) {
@@ -1054,6 +1059,13 @@ public class ModelConfigActivity extends ThemedActivity {
         });
         probeDialog = d;
         d.show();
+        // 「查看结果」只打开汇总结果页，测试页保持在后面：不能用 builder 的回调，否则测试页会一起关掉
+        Button viewResult = d.getButton(DialogInterface.BUTTON_NEGATIVE);
+        if (viewResult != null) {
+            viewResult.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showProbeResultNow(); }
+            });
+        }
         return blocks;
     }
 
@@ -1072,6 +1084,13 @@ public class ModelConfigActivity extends ThemedActivity {
         if (p == null) return;
         final ProbeDetailView.Block blk = probeView == null ? null : probeView.find(key);
         if (blk == null) return;
+        // 基础连通性重试通过后，当时因它未通过而被跳过的后续项自动补测完
+        final boolean[] follow = new boolean[CapabilityProbe.ITEM_COUNT];
+        if (index == CapabilityProbe.ITEM_BASIC) {
+            for (int j = CapabilityProbe.ITEM_BASIC + 1; j < CapabilityProbe.ITEM_COUNT; j++) {
+                follow[j] = blk.items[j] == null || blk.items[j].skipped;
+            }
+        }
         probing.set(true);
         if (probeDialog != null && probeDialog.isShowing()) {
             Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
@@ -1081,7 +1100,8 @@ public class ModelConfigActivity extends ThemedActivity {
         final ProviderInfo snap = p.copy();
         new Thread(new Runnable() {
             public void run() {
-                final CapabilityProbe.Item item = CapabilityProbe.probeItem(snap, m.name, index,
+                final List<CapabilityProbe.Item> results = CapabilityProbe.probeItemAndFollow(
+                        snap, m.name, index, follow,
                         new CapabilityProbe.Listener() {
                             public void onItemStart(final int i) {
                                 ui.post(new Runnable() {
@@ -1123,11 +1143,12 @@ public class ModelConfigActivity extends ThemedActivity {
                         }, new CapabilityProbe.Stop() {
                             public boolean stopped() { return !probing.get(); }
                         });
-                if (item.pass != null) {
-                    CapabilityProbe.applyItem(m, item);
-                    cfg.bumpProbeRevision();
-                    cfg.save();
+                for (int k = 0; k < results.size(); k++) {
+                    CapabilityProbe.Item item = results.get(k);
+                    if (item.pass != null) CapabilityProbe.applyItem(m, item);
                 }
+                cfg.bumpProbeRevision();
+                cfg.save();
                 probing.set(false);
                 ui.post(new Runnable() {
                     public void run() {
@@ -1252,11 +1273,31 @@ public class ModelConfigActivity extends ThemedActivity {
                 : R.string.modelconfigactivity_174);
     }
 
+    /** 行内「停止」：与测试页的「停止测试」等价，线程在当前请求或自动重试等待后退出。 */
+    private void stopBatchProbe() {
+        if (probing.get()) probing.set(false);
+    }
+
+    /** 测试页的「查看结果」：用当前已收集到的模型结果打开汇总表格（测试中只含已完成模型）。 */
+    private void showProbeResultNow() {
+        if (probeRows == null) return;
+        int tt = probeView == null ? 0 : probeView.totalTokens();
+        int pt = probeView == null ? 0 : probeView.promptTokens();
+        int ct = probeView == null ? 0 : probeView.completionTokens();
+        showProbeSummary(probeRows, probeFail == null ? 0 : probeFail.get(),
+                !probing.get(), tt, pt, ct);
+    }
+
     private void showProbeSummary(List<ProbeResultTable.Row> rows, int failCount, boolean stopped,
             int totalTokens, int promptTokens, int completionTokens) {
-        String summaryLine = Strings.get(stopped
-                ? R.string.modelconfigactivity_120 : R.string.modelconfigactivity_121)
-                + Strings.get(R.string.capabilityprobe_075, probeTotal, failCount);
+        String summaryLine;
+        if (probing.get() && !stopped) {
+            summaryLine = Strings.get(R.string.modelconfigactivity_086, probeDone, probeTotal);
+        } else {
+            summaryLine = Strings.get(stopped
+                    ? R.string.modelconfigactivity_120 : R.string.modelconfigactivity_121)
+                    + Strings.get(R.string.capabilityprobe_075, probeTotal, failCount);
+        }
         String tokenLine = CapabilityProbe.totalTokenText(totalTokens, promptTokens, completionTokens);
         List<ProbeResultTable.Row> copy;
         synchronized (rows) {
@@ -1270,6 +1311,8 @@ public class ModelConfigActivity extends ThemedActivity {
                 .setPositiveButton(Strings.get(R.string.modelconfigactivity_130),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
+                                // 测试仍在进行（途中点「查看结果」来的）：只关结果页回到测试页
+                                if (probing.get()) return;
                                 if (testDialog != null && testDialog.isShowing()) testDialog.dismiss();
                                 if (probeDialog == testDialog) probeDialog = null;
                             }
