@@ -85,23 +85,87 @@ final class ThemeCssBuilder {
      * （.tool-*）、思考块（.thinking-*）、重试按钮、代码块按钮、附件、来源、
      * 脚注、表格、代码高亮。漏一条，深色主题下那一条就还是浅蓝。
      */
+    private static final class Palette {
+        String bg, surface, text, text2, bubbleUser, bubbleAi, codeBg, codeText,
+                link, divider, accent, danger, border, primary, track;
+    }
+
+    private static Palette paletteOf(AppearanceManager m, boolean dark) {
+        Palette p = new Palette();
+        p.bg = hex(m, ThemeTokens.AC_BG, dark);
+        p.surface = hex(m, ThemeTokens.AC_SURFACE, dark);
+        p.text = hex(m, ThemeTokens.AC_TEXT, dark);
+        p.text2 = hex(m, ThemeTokens.AC_TEXT_SECONDARY, dark);
+        p.bubbleUser = hex(m, ThemeTokens.AC_BUBBLE_USER, dark);
+        p.bubbleAi = hex(m, ThemeTokens.AC_BUBBLE_AI, dark);
+        p.codeBg = hex(m, ThemeTokens.AC_CODE_BG, dark);
+        p.codeText = hex(m, ThemeTokens.AC_CODE_TEXT, dark);
+        p.link = hex(m, ThemeTokens.AC_LINK, dark);
+        p.divider = hex(m, ThemeTokens.AC_DIVIDER, dark);
+        p.accent = hex(m, ThemeTokens.AC_ACCENT, dark);
+        p.danger = hex(m, ThemeTokens.AC_DANGER, dark);
+        p.border = hex(m, ThemeTokens.AC_BORDER, dark);
+        p.primary = hex(m, ThemeTokens.AC_PRIMARY, dark);
+        p.track = hex(m, ThemeTokens.AC_TRACK, dark);
+        return p;
+    }
+
+    /**
+     * 从指定主题取色：未定义的 token 回退内置默认值，口径与
+     * {@link ThemeResolver#resolve} 一致（该明暗分组缺失时不算主题覆盖）。
+     */
+    private static Palette paletteOf(Theme t, boolean dark) {
+        Palette p = new Palette();
+        p.bg = tokenHex(t, ThemeTokens.AC_BG, dark);
+        p.surface = tokenHex(t, ThemeTokens.AC_SURFACE, dark);
+        p.text = tokenHex(t, ThemeTokens.AC_TEXT, dark);
+        p.text2 = tokenHex(t, ThemeTokens.AC_TEXT_SECONDARY, dark);
+        p.bubbleUser = tokenHex(t, ThemeTokens.AC_BUBBLE_USER, dark);
+        p.bubbleAi = tokenHex(t, ThemeTokens.AC_BUBBLE_AI, dark);
+        p.codeBg = tokenHex(t, ThemeTokens.AC_CODE_BG, dark);
+        p.codeText = tokenHex(t, ThemeTokens.AC_CODE_TEXT, dark);
+        p.link = tokenHex(t, ThemeTokens.AC_LINK, dark);
+        p.divider = tokenHex(t, ThemeTokens.AC_DIVIDER, dark);
+        p.accent = tokenHex(t, ThemeTokens.AC_ACCENT, dark);
+        p.danger = tokenHex(t, ThemeTokens.AC_DANGER, dark);
+        p.border = tokenHex(t, ThemeTokens.AC_BORDER, dark);
+        p.primary = tokenHex(t, ThemeTokens.AC_PRIMARY, dark);
+        p.track = tokenHex(t, ThemeTokens.AC_TRACK, dark);
+        return p;
+    }
+
+    private static String tokenHex(Theme t, String token, boolean dark) {
+        String v = t.hasMode(dark) ? t.valueFor(token, dark) : null;
+        if (v == null || v.length() == 0) v = ThemeResolver.builtinValue(token, dark);
+        Integer c = ThemeTokens.parseColor(v);
+        return hexOf(c == null ? ThemeTokens.defaultColor(token, dark) : c.intValue());
+    }
+
     private static String tokenRules(AppearanceManager m, boolean dark) {
+        return tokenRules(paletteOf(m, dark));
+    }
+
+    private static String tokenRules(Theme t, boolean dark) {
+        return tokenRules(paletteOf(t, dark));
+    }
+
+    private static String tokenRules(Palette p) {
         StringBuilder s = new StringBuilder();
-        String bg = hex(m, ThemeTokens.AC_BG, dark);
-        String surface = hex(m, ThemeTokens.AC_SURFACE, dark);
-        String text = hex(m, ThemeTokens.AC_TEXT, dark);
-        String text2 = hex(m, ThemeTokens.AC_TEXT_SECONDARY, dark);
-        String bubbleUser = hex(m, ThemeTokens.AC_BUBBLE_USER, dark);
-        String bubbleAi = hex(m, ThemeTokens.AC_BUBBLE_AI, dark);
-        String codeBg = hex(m, ThemeTokens.AC_CODE_BG, dark);
-        String codeText = hex(m, ThemeTokens.AC_CODE_TEXT, dark);
-        String link = hex(m, ThemeTokens.AC_LINK, dark);
-        String divider = hex(m, ThemeTokens.AC_DIVIDER, dark);
-        String accent = hex(m, ThemeTokens.AC_ACCENT, dark);
-        String danger = hex(m, ThemeTokens.AC_DANGER, dark);
-        String border = hex(m, ThemeTokens.AC_BORDER, dark);
-        String primary = hex(m, ThemeTokens.AC_PRIMARY, dark);
-        String track = hex(m, ThemeTokens.AC_TRACK, dark);
+        String bg = p.bg;
+        String surface = p.surface;
+        String text = p.text;
+        String text2 = p.text2;
+        String bubbleUser = p.bubbleUser;
+        String bubbleAi = p.bubbleAi;
+        String codeBg = p.codeBg;
+        String codeText = p.codeText;
+        String link = p.link;
+        String divider = p.divider;
+        String accent = p.accent;
+        String danger = p.danger;
+        String border = p.border;
+        String primary = p.primary;
+        String track = p.track;
 
         // --- 页面基底与正文 ---
         s.append("body{background:").append(bg).append(";color:").append(text).append(";}");
@@ -158,7 +222,7 @@ final class ThemeCssBuilder {
         s.append("pre{background:").append(codeBg).append(";border-color:").append(border).append(";}");
         s.append("pre code,code{color:").append(codeText).append(";background:transparent;}");
         s.append("pre .lang-tag,pre .copy-btn,pre .save-btn,pre .import-btn,")
-         .append("pre .preview-btn,pre .run-btn{background:").append(codeBg)
+         .append("pre .preview-btn,pre .theme-preview-btn,pre .run-btn{background:").append(codeBg)
          .append(";border-color:").append(border).append(";color:").append(text2).append(";}");
         // 深色下语法高亮原色（多为深蓝/深红）在深底上不可读，统一按 token 提亮
         s.append(".tk-kw,.tk-op{color:").append(danger).append(";}");
@@ -184,6 +248,41 @@ final class ThemeCssBuilder {
         s.append(".mdot{background:").append(text2).append(";}");
         s.append(".msg-menu-btn:active{background:").append(surface).append(";}");
         return s.toString();
+    }
+
+    /**
+     * 给指定主题生成网页样式（聊天页预览用）。
+     *
+     * <p>与 {@link #themeStyleContent(AppearanceManager, boolean)} 同口径，但不读当前
+     * 外观设置、也不写任何偏好：把「还没安装 / 还没启用」的主题画到聊天页里看效果。
+     * 主题只有一侧明暗时自动落到有定义的那一侧。
+     */
+    static String themeStyleContent(Theme t, boolean dark) {
+        if (t == null) return "";
+        boolean useDark = dark && t.hasDark;
+        if (!t.hasLight && t.hasDark) useDark = true;
+        StringBuilder sb = new StringBuilder();
+        sb.append(tokenRules(t, useDark));
+        String userCss = t.cssFor(useDark);
+        if (userCss != null && userCss.length() > 0) sb.append(userCss);
+        return sb.toString();
+    }
+
+    /** 指定主题的字体样式：与 {@link #fontStyleContent(AppearanceManager)} 同一套 @font-face。 */
+    static String fontStyleContent(Theme t) {
+        if (t == null) return "";
+        FontRepository repo = FontRepository.getInstance();
+        String ui = t.fontUi;
+        String mono = t.fontMono;
+        if (ui == null || ui.length() == 0) ui = "system";
+        if (mono == null || mono.length() == 0) mono = "system";
+        if (isSystem(ui) && isSystem(mono)) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(faceBlock("ac-ui", ui, repo));
+        sb.append(faceBlock("ac-mono", mono, repo));
+        sb.append("body{font-family:'ac-ui',Roboto,sans-serif;}");
+        sb.append("code,pre,pre code,.lang-tag{font-family:'ac-mono','Courier New',monospace;}");
+        return sb.toString();
     }
 
     private static String hex(AppearanceManager m, String token, boolean dark) {
