@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -135,19 +136,26 @@ final class ViewerController {
      * 这一轮加载「开始构建页面」的时刻。重载（旋转、切换预览）时 {@code onPageFinished}
      * 只认晚于它的回调，而这个时间戳同时是 {@link #armLoadingWatchdog} 的起点。
      */
-    /** 加载兜底：页面迟迟不出画就把转圈收掉，免得一直转下去。 */
+    /**
+     * 加载兜底：页面迟迟不出画就把提示收掉，并通知页面把「打开中」转圈也恢复。
+     *
+     * <p>只收提示条是不够的：onPageFinished 一直不来时，被点的图片 / 表格 / 附件卡片
+     * 还是转圈状态，用户看到的就是「一直转圈」。提示条能收，页面上的圈也必须能收。
+     */
     private final Runnable imageWatchdog = new Runnable() {
-        public void run() { endLoading(imageLoading); }
+        public void run() { endLoading(imageLoading); releasePageBusy(imagePage); }
     };
     private final Runnable tableWatchdog = new Runnable() {
-        public void run() { endLoading(tableLoading); }
+        public void run() { endLoading(tableLoading); releasePageBusy(tablePage); }
     };
     private final Runnable codeWatchdog = new Runnable() {
-        public void run() { endLoading(codeLoading); }
+        public void run() { endLoading(codeLoading); releasePageBusy(codePage); }
     };
     private final Runnable docWatchdog = new Runnable() {
-        public void run() { endLoading(docLoading); }
+        public void run() { endLoading(docLoading); releasePageBusy(docPage); }
     };
+    /** 兜底计时统一走这一个 Handler：同一次重新计时才能把上一次的回调撤掉。 */
+    private final Handler loadingWatchdog = new Handler(Looper.getMainLooper());
     /** 发起点击的页面，对话框关闭时通知它收起「打开中」状态；不是从页面点进来的为 null。 */
     private WebView imagePage, tablePage;
 
@@ -1492,9 +1500,10 @@ final class ViewerController {
      * 的布局回调，两者都有 Looper。
      */
     private void armLoadingWatchdog(final View tv, final Runnable token) {
-        Handler h = new Handler();
-        h.removeCallbacks(token);
-        h.postDelayed(token, LOADING_WATCHDOG_MS);
+        // 每次 new Handler() 的 target 都不同，removeCallbacks 撤不掉上一轮的计时，
+        // 多次加载会攒下一串到点同时触发的回调（把新一轮的转圈提前收掉）。
+        loadingWatchdog.removeCallbacks(token);
+        loadingWatchdog.postDelayed(token, LOADING_WATCHDOG_MS);
     }
 
     /** 这一轮开始构建页面：记下时刻，让完成回调只认晚于它的那一次，并重新计时兜底。 */
