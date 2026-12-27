@@ -479,6 +479,18 @@ public class AppearanceActivity extends ThemedActivity {
                 startActivity(new Intent(AppearanceActivity.this, ThemeManagerActivity.class));
             }
         });
+        // 当前选中主题的聊天预览：不用先写 actheme 代码块，直接看实际聊天页排出来的样子
+        findViewById(R.id.theme_chat_preview).setOnClickListener(new View.OnClickListener() {
+            public void onClick(final View v) {
+                PressFeedback.openAfterTap(v, new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        startActivity(ThemeChatPreviewActivity.newIntentForTheme(
+                                AppearanceActivity.this, am.getThemeId()));
+                    }
+                });
+            }
+        });
         scalePreviewBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(final View v) {
                 // 主题预览要先在整个页面铺一套配色样例，首帧较慢：
