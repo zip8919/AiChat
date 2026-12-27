@@ -145,7 +145,19 @@ final class ViewerController {
      * 还是转圈状态，用户看到的就是「一直转圈」。提示条能收，页面上的圈也必须能收。
      */
     private final Runnable imageWatchdog = new Runnable() {
-        public void run() { endLoading(imageLoading); releasePageBusy(imagePage); }
+        public void run() {
+            // 远程图下载还没回来：保留提示条，等下载线程回来后重新计时，
+            // 免得网速慢时转圈先消失、画面还空着。
+            if (imageList != null && imageIndex >= 0 && imageIndex < imageList.size()) {
+                ImageInfo info = imageList.get(imageIndex);
+                if (info != null && info.remote && info.loading) {
+                    loadingWatchdog.postDelayed(this, LOADING_WATCHDOG_MS);
+                    return;
+                }
+            }
+            endLoading(imageLoading);
+            releasePageBusy(imagePage);
+        }
     };
     private final Runnable tableWatchdog = new Runnable() {
         public void run() { endLoading(tableLoading); releasePageBusy(tablePage); }
@@ -173,6 +185,13 @@ final class ViewerController {
         String type;  // "raster" 或 "svg"
         /** 公式位图：查看页在位图下方显示 LaTeX 源码（alt 即原文）。 */
         boolean math;
+        /** 远程图：src 里还是 http(s) 地址，出画前先下载并转成 data URI。 */
+        boolean remote;
+        /** 远程图下载中，阻止翻页回来重复起下载线程。 */
+        boolean loading;
+        /** 远程图下载失败；查看页给出失败提示，不再反复重试。 */
+        boolean failed;
+        String errorMsg;
     }
 
     // ==================== 图片 ====================
@@ -211,6 +230,11 @@ final class ViewerController {
                 info.type = obj.optString("type", "raster");
                 info.svg = obj.optString("svg", "");
                 info.math = obj.optBoolean("math", false);
+                info.remote = obj.optBoolean("remote", false);
+                if (info.remote || info.src.startsWith("http://") || info.src.startsWith("https://")) {
+                    info.remote = (info.src != null && (info.src.startsWith("http://")
+                            || info.src.startsWith("https://")));
+                }
                 images.add(info);
             }
         } catch (Exception e) {
@@ -402,8 +426,8 @@ final class ViewerController {
         if (imageList == null || imageCounter == null || imageWebView == null) return;
 
         ImageInfo info = imageList.get(imageIndex);
-        LogUtil.d(TAG, "loadCurrentImage: idx=%d/%d type=%s src=%s",
-                imageIndex, imageList.size(), info.type, LogUtil.preview(info.src, 120));
+        LogUtil.d(TAG, "loadCurrentImage: idx=%d/%d type=%s remote=%s src=%s",
+                imageIndex, imageList.size(), info.type, info.remote, LogUtil.preview(info.src, 120));
         // 未手动选过背景时逐张取默认色：从照片翻到公式（或反过来）不能沿用上一张的
         // 黑底/白底，否则公式在浅色主题下又变成黑字黑底。
         if (ViewerBg.get(activity) == ViewerBg.UNSET) {
@@ -416,20 +440,108 @@ final class ViewerController {
                 if (imageWebView != null) imageWebView.setBackgroundColor(want);
             }
         }
-        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
-        imageShownOnce = true;
         imageCounter.setText((imageIndex + 1) + "/" + imageList.size());
         imagePrev.setEnabled(imageIndex > 0);
         imageNext.setEnabled(imageIndex < imageList.size() - 1);
         // 只有公式位图才有源码可看：翻到普通图片时按钮自动收起，不和缩放、
         // 旋转挤在同一排。
         bindMathSource(info);
+        if (info.failed) {
+            showImageHtml(info);
+            return;
+        }
+        if (info.remote) {
+            loadRemoteImage(info);
+            return;
+        }
+        showImageHtml(info);
+    }
+
+    /**
+     * 图片搜索结果是远程地址：先把原图下载并转成 data URI，再按本地图渲染。
+     *
+     * <p>查看器页面用 {@code loadDataWithBaseURL(null,…)}（origin 为 null），
+     * 直接把 http 地址塞给 {@code <img>} 会被当跨源资源拦掉；同时下载要放到
+     * 后台线程，否则点开那一下主线程卡住。下载完成后写回同一份 ImageInfo，
+     * 之后翻回来直接复用，不再重复下载。
+     */
+    private void loadRemoteImage(final ImageInfo info) {
+        if (info.loading) {
+            pulseLoading(imageLoading);
+            return;
+        }
+        info.loading = true;
+        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
+        pulseLoading(imageLoading);
+        final String url = info.src;
+        final List<ImageInfo> list = imageList;
+        final int myIndex = imageIndex;
+        new Thread(new Runnable() {
+            public void run() {
+                String got = null;
+                String err = null;
+                try {
+                    got = AttachmentFiles.remoteToDataUri(url, 1600);
+                } catch (Exception e) {
+                    err = e.getMessage();
+                } catch (OutOfMemoryError e) {
+                    err = Strings.get(R.string.mainactivity_090);
+                }
+                final String data = got;
+                final String error = err;
+                loadingWatchdog.post(new Runnable() {
+                    public void run() {
+                        info.loading = false;
+                        boolean current = imageDialog != null && imageList == list
+                                && imageIndex == myIndex;
+                        if (data != null) {
+                            info.src = data;
+                            info.remote = false;
+                            info.failed = false;
+                            if (current) loadCurrentImage();
+                        } else {
+                            info.failed = true;
+                            info.errorMsg = error;
+                            if (current) loadCurrentImage();
+                            if (activity != null && !activity.isFinishing()
+                                    && !activity.isDestroyed()) {
+                                AcToast.showLong(activity, Strings.get(R.string.mainactivity_091,
+                                        error == null ? Strings.get(R.string.viewercontroller_019) : error));
+                            }
+                        }
+                    }
+                });
+            }
+        }, "aichat-image-remote").start();
+    }
+
+    /** 把当前 ImageInfo 画进查看器 WebView（本地图、公式、SVG 或失败提示）。 */
+    private void showImageHtml(ImageInfo info) {
+        if (imageWebView == null) return;
+        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
+        imageShownOnce = true;
 
         String bgColor = ViewerBg.hex(ViewerController.this.bgColor);
         String rotateCss = rotateTransform(imageRotation);
 
         String html;
-        if ("svg".equals(info.type) && info.svg != null && !info.svg.isEmpty()) {
+        if (info.failed) {
+            String msg = Strings.get(R.string.viewercontroller_019);
+            String detail = info.errorMsg == null ? "" : info.errorMsg;
+            html = "<!DOCTYPE html><html><head>" +
+                    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
+                    "<style>" +
+                    "*{margin:0;padding:0;}" +
+                    "html,body{width:100%;height:100%;background:" + bgColor + ";overflow:auto;}" +
+                    "body{display:table;}" +
+                    ".fail-cell{display:table-cell;vertical-align:middle;text-align:center;padding:24px;" +
+                    "color:#E6EDF3;font-size:14px;line-height:1.6;}" +
+                    ".fail-sub{display:block;margin-top:6px;font-size:12px;opacity:.8;}" +
+                    "</style></head><body>" +
+                    "<div class=\"fail-cell\">" + Html.esc(msg) +
+                    (detail.length() > 0 ? "<span class=\"fail-sub\">" + Html.esc(detail) + "</span>" : "") +
+                    "</div></body></html>";
+        } else if ("svg".equals(info.type) && info.svg != null && !info.svg.isEmpty()) {
             // 纯矢量 SVG：不做 flex 居中，自然流式并可滚动
             String svgHtml = info.svg;
             html = "<!DOCTYPE html><html><head>" +
@@ -483,8 +595,6 @@ final class ViewerController {
                     "<div class=\"img-cell\"><img src=\"" + src + "\" alt=\"" + alt + "\"></div>" +
                     "</body></html>";
         }
-
-        imageLoadAt = markLoadBegin(imageLoading, imageWatchdog);
         imageWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
