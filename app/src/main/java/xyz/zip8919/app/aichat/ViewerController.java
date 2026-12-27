@@ -82,6 +82,8 @@ final class ViewerController {
     private AlertDialog tableDialog;
     private WebView tableWebView;
     private int tableRotation;
+    /** 当前表格 HTML（切换背景明暗时需要重建页面）。 */
+    private String tableHtml;
 
     // ---- 代码预览状态 ----
     private AlertDialog codeDialog;
@@ -228,6 +230,8 @@ final class ViewerController {
         imageRotation = 0;
         // 默认背景：SVG 多为透明底深色线条，用白底；位图用黑底；公式位图用正文底色。
         // 用户手动选过色后（ViewerBg 持久化）一律用那个色，旋转/重载/重开都不再回退。
+        // 默认背景：图片按 SVG / 位图 / 公式各自取；表格 / 代码 / 文件查看器未手动选过时
+        // 跟外观明暗走（深色用主题代码底色），用户选过背景色后一律以所选为准。
         ImageInfo first = images.get(index);
         bgColor = ViewerBg.effective(activity, defaultViewerBg(first));
 
@@ -614,7 +618,8 @@ final class ViewerController {
         }
 
         tableRotation = 0;
-        bgColor = ViewerBg.effective(activity, 0xFFFFFFFF);
+        this.tableHtml = tableHtml;
+        bgColor = ViewerBg.effective(activity, defaultDocBg());
 
         View view = activity.getLayoutInflater().inflate(R.layout.dialog_image_viewer, null);
         tableWebView = (WebView) view.findViewById(R.id.viewer_webview);
@@ -755,6 +760,9 @@ final class ViewerController {
         }
 
         String bgColor = ViewerBg.hex(ViewerController.this.bgColor);
+        boolean dark = docDark(ViewerController.this.bgColor);
+        String cellFg = dark ? "#E6EDF3" : "#24292e";
+        String border = dark ? "#484F58" : "#ddd";
         String html = "<!DOCTYPE html><html><head>" +
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
                 "<style>" +
@@ -763,10 +771,10 @@ final class ViewerController {
                 "-webkit-transform-origin:0 0;transform-origin:0 0;}" +
                 ".table-wrap{display:inline-block;" + rotateCss + "}" +
                 "table{border-collapse:collapse;font-size:14px;}" +
-                // 字体色显式固定、单元格背景透明跟随 body：切背景只变底色，字体颜色不变；
+                // 字体色浅色固定、深色用亮色；单元格背景透明跟随 body：切背景只变底色，
                 // th 不再写死 #f0f0f0，否则深色背景下表头留一块浅灰。
-                "th,td{border:1px solid #ddd;padding:8px 12px;text-align:left;" +
-                "color:#24292e;background:transparent;}" +
+                "th,td{border:1px solid " + border + ";padding:8px 12px;text-align:left;" +
+                "color:" + cellFg + ";background:transparent;}" +
                 "th{font-weight:bold;white-space:nowrap;}" +
                 "td{white-space:nowrap;}" +
                 "</style>" +
@@ -807,7 +815,7 @@ final class ViewerController {
         codePage = page;
 
         codeRotation = 0;
-        bgColor = ViewerBg.effective(activity, 0xFFFFFFFF);
+        bgColor = ViewerBg.effective(activity, defaultDocBg());
         codeLang = lang;
         codeText = code;
 
@@ -946,12 +954,12 @@ final class ViewerController {
         String html;
         if ("svg".equals(codeLang)) {
             html = buildCodePreviewHtml(codeText, codeLang, bgColor, rotateCss, false,
-                    sideways ? boxH : 0);
+                    sideways ? boxH : 0, false);
         } else {
             String trimmed = codeText.trim().toLowerCase();
             boolean isFullDoc = trimmed.startsWith("<!doctype") || trimmed.startsWith("<html");
             html = buildCodePreviewHtml(codeText, codeLang, bgColor, rotateCss, isFullDoc,
-                    sideways ? boxH : 0);
+                    sideways ? boxH : 0, docDark(ViewerController.this.bgColor));
         }
 
         codeLoadAt = markLoadBegin(codeLoading, codeWatchdog);
@@ -960,6 +968,18 @@ final class ViewerController {
 
     private String buildCodePreviewHtml(String code, String lang, String bgColor,
             String rotateCss, boolean isFullHtmlDoc, int sideW) {
+        return buildCodePreviewHtml(code, lang, bgColor, rotateCss, isFullHtmlDoc, sideW,
+                docDark(bgColor == null ? 0xFFFFFFFF : parseHex(bgColor)));
+    }
+
+    /** 把 {@code #RRGGBB} 解析成不透明 ARGB；解析失败返回白色。 */
+    private int parseHex(String hex) {
+        Integer v = ViewerBg.parse(hex);
+        return v == null ? 0xFFFFFFFF : v.intValue();
+    }
+
+    private String buildCodePreviewHtml(String code, String lang, String bgColor,
+            String rotateCss, boolean isFullHtmlDoc, int sideW, boolean dark) {
         String zoomJs =
                 "var vZoom=1;" +
                 "function viewerZoom(f){vZoom=Math.min(5,Math.max(0.1,vZoom*f));" +
@@ -1038,6 +1058,13 @@ final class ViewerController {
             return doc;
         }
 
+        String fg = dark ? "#E6EDF3" : "#24292e";
+        String kw = dark ? "#FF7B72" : "#d73a49";
+        String str = dark ? "#A5D6FF" : "#032f62";
+        String cmt = dark ? "#9BA3AE" : "#6a737d";
+        String num = dark ? "#79C0FF" : "#005cc5";
+        String type = dark ? "#D2A8FF" : "#6f42c1";
+
         // HTML 片段：包进最小页面
         return "<!DOCTYPE html><html><head>" +
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,user-scalable=yes\">" +
@@ -1045,14 +1072,25 @@ final class ViewerController {
                 "*{margin:0;padding:0;}" +
                 "html,body{width:100%;min-height:100%;background:" + bgColor + ";" +
                 "overflow:auto;-webkit-transform-origin:0 0;transform-origin:0 0;}" +
-                "body{padding:" + TOOLBAR_INSET_PX + "px 0 0 0;" +
+                "body{padding:" + TOOLBAR_INSET_PX + "px 0 0 0;color:" + fg + ";" +
                 "-webkit-box-sizing:border-box;box-sizing:border-box;}" +
                 ".preview-wrap{" + rotateCss + "}" +
+                // 高亮标记（若预览内容里带 .tk-* 类）在深色底上也要可读
+                ".tk-kw,.tk-op{color:" + kw + ";}" +
+                ".tk-str{color:" + str + ";}" +
+                ".tk-cmt{color:" + cmt + ";}" +
+                ".tk-num{color:" + num + ";}" +
+                ".tk-type,.tk-fn{color:" + type + ";}" +
                 "</style>" +
                 "<script>" + zoomJs + "</script>" +
                 "</head><body>" +
                 "<div class=\"preview-wrap\">" + code + "</div>" +
                 "</body></html>";
+    }
+
+    private static boolean isDarkByLuma(int argb) {
+        int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+        return (r * 299 + g * 587 + b * 114) / 1000 < 128;
     }
 
     // 文档注入用的静态 Pattern：原来每一处 replaceFirst/matches 都会就地编译一次，
@@ -1111,7 +1149,7 @@ final class ViewerController {
         docLang = lang == null ? "" : lang;
         docCode = code;
         docRotation = 0;
-        bgColor = ViewerBg.effective(activity, 0xFFFFFFFF);
+        bgColor = ViewerBg.effective(activity, defaultDocBg());
         // 默认看源码：用户点「查看文件」的意图多半是「这几行到底写了什么」，
         // 想看成品的再点一下右上角的预览。
         docSourceMode = true;
@@ -1303,6 +1341,7 @@ final class ViewerController {
         final String name = docName;
         final boolean sourceMode = docSourceMode;
         final String bgHex = ViewerBg.hex(bgColor);
+        final boolean dark = docDark(bgColor);
         final int seq = ++docLoadSeq;
         final int h = boxH;
         new Thread(new Runnable() {
@@ -1310,15 +1349,16 @@ final class ViewerController {
                 String html;
                 try {
                     if (sourceMode) {
-                        html = SourcePage.build(lang, code, rotateCss, TOOLBAR_INSET_PX, bgHex);
+                        html = SourcePage.build(lang, code, rotateCss, TOOLBAR_INSET_PX, bgHex,
+                                dark);
                     } else if (FileKinds.isMarkdown(name)) {
-                        html = buildMarkdownHtml(code, rotateCss, bgHex);
+                        html = buildMarkdownHtml(code, rotateCss, bgHex, dark);
                     } else {
                         String trimmed = code.trim().toLowerCase();
                         boolean isFullDoc = "html".equals(lang)
                                 && (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html"));
                         html = buildCodePreviewHtml(code, lang, bgHex, rotateCss,
-                                isFullDoc, sideways ? h : 0);
+                                isFullDoc, sideways ? h : 0, dark);
                     }
                 } catch (Throwable t) {
                     LogUtil.w(TAG, "loadDocument build failed: %s", t.getMessage());
@@ -1348,7 +1388,7 @@ final class ViewerController {
     /** 源码页由 {@link SourcePage} 生成（纯字符串逻辑，可单测）。 */
     private String buildSourceHtml(String lang, String code, String rotateCss) {
         String html = SourcePage.build(lang, code, rotateCss, TOOLBAR_INSET_PX,
-                ViewerBg.hex(bgColor));
+                ViewerBg.hex(bgColor), docDark(bgColor));
         LogUtil.d(TAG, "buildSourceHtml: lang=%s chars=%d -> %d", lang, code.length(), html.length());
         return html;
     }
@@ -1360,17 +1400,61 @@ final class ViewerController {
      * 五六道正则，十万字符跑下来在 API 18 上要好几秒，主线程直接 ANR。
      */
     private String buildMarkdownHtml(String md, String rotateCss, String bgHex) {
+        return buildMarkdownHtml(md, rotateCss, bgHex, docDark(bgColor));
+    }
+
+    private String buildMarkdownHtml(String md, String rotateCss, String bgHex, boolean dark) {
         String shown = md.length() > MarkdownPage.MAX_CHARS
                 ? md.substring(0, MarkdownPage.MAX_CHARS) : md;
         long t0 = System.currentTimeMillis();
         String body = MarkdownPipeline.render(shown, activity);
-        String html = MarkdownPage.build(body, md.length(), rotateCss, TOOLBAR_INSET_PX, bgHex);
+        String html = MarkdownPage.build(body, md.length(), rotateCss, TOOLBAR_INSET_PX, bgHex,
+                dark);
         LogUtil.d(TAG, "buildMarkdownHtml: chars=%d -> %d in %dms",
                 shown.length(), html.length(), System.currentTimeMillis() - t0);
         return html;
     }
 
     // ==================== 公共 ====================
+
+    /**
+     * 是否按深色预览配色（文件查看器 / 表格 / 代码预览）。取外观当前明暗；
+     * 外观未初始化或读取失败时按浅色处理，不让页面生成因此中断。
+     */
+    private boolean isDarkMode() {
+        try {
+            AppearanceManager am = AppearanceManager.getInstance();
+            return am != null && am.isDark();
+        } catch (Throwable t) {
+            LogUtil.w(TAG, "isDarkMode failed: %s", t.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 查看器（非图片）的默认底色：深色模式用主题代码底色，浅色沿用白底。
+     * ViewerBg.UNSET 才走这里；用户手动选过背景色后一律以所选色为准。
+     */
+    private int defaultDocBg() {
+        if (isDarkMode()) {
+            try {
+                return ThemeTokens.get(activity, ThemeTokens.AC_CODE_BG) | 0xFF000000;
+            } catch (Throwable t) {
+                LogUtil.w(TAG, "defaultDocBg failed: %s", t.getMessage());
+            }
+        }
+        return 0xFFFFFFFF;
+    }
+
+    /**
+     * 查看器页面的「实际深色」判断：用户没手动选过背景时按外观明暗；但表格预览
+     * 历史上默认白底，主题不是显式深色时保持浅色文字不变。手动选过背景时按所选
+     * 背景色的明暗，避免深色背景上仍是深色字。
+     */
+    private boolean docDark(int bg) {
+        if (ViewerBg.get(activity) != ViewerBg.UNSET) return isDarkByLuma(bg);
+        return isDarkMode();
+    }
 
     /** 读取「这一次加载」的起点，供 WebView 完成回调判断是不是自己的那一轮。 */
     private interface LoadClock {
@@ -1642,6 +1726,8 @@ final class ViewerController {
     private void openBgPicker() {
         ViewerBg.showPicker(activity, bgColor, new ViewerBg.Callback() {
             public void onPicked(int argb) {
+                boolean wasDark = docDark(bgColor);
+                boolean nowDark = docDark(argb);
                 bgColor = argb;
                 ViewerBg.set(activity, argb);
                 String hex = ViewerBg.hex(argb);
@@ -1649,6 +1735,16 @@ final class ViewerController {
                 applyBg(tableWebView, argb, hex);
                 applyBg(codeWebView, argb, hex);
                 applyBg(docWebView, argb, hex);
+                if (wasDark != nowDark) {
+                    // 底色明暗变了，HTML 里的字色是构建时写死的：重建当前页，
+                    // 否则深底上留深色字（或浅底留亮色字）看不清。
+                    if (docDialog != null && docDialog.isShowing()) loadDocument();
+                    if (tableDialog != null && tableDialog.isShowing()
+                            && ViewerController.this.tableHtml != null) {
+                        loadTableContent(ViewerController.this.tableHtml);
+                    }
+                    if (codeDialog != null && codeDialog.isShowing()) loadCodePreview();
+                }
                 LogUtil.i(TAG, "viewer bg picked: %s", hex);
             }
         });
