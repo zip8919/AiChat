@@ -212,6 +212,9 @@ final class FileActions {
     static String sniffLang(String name, String content) {
         String byExt = FileKinds.languageOf(name);
         if (byExt.length() > 0) return byExt;
+        // 扩展名写明的纯文本（.txt/.log/.md/…）不再按内容猜：detectLang 对非 HTML
+        // 一律返回 js，会把记事本 txt 当成脚本高亮，还会被当成可运行文件
+        if (FileKinds.isPlainText(name)) return "";
         return MainActivity.detectLang(content);
     }
 
@@ -359,10 +362,11 @@ final class FileActions {
     }
 
     /**
-     * 预览 / 运行：html、svg 交给查看器（源码与渲染效果可切换）；
-     * 脚本交给 {@link JsRunnerActivity} 直接执行；
-     * 其余文本进查看器的源码页（带高亮，可复制、可另存），不再塞进 JS 运行器——
-     * 那段文本本来就不是脚本，进运行器只会得到一个「脚本出错」的控制台。
+     * 预览 / 运行：文本一律先进查看器（默认源码，带高亮，可复制、可另存）。
+     *
+     * <p>html / svg / md 在查看器右上角切到渲染效果；脚本（js 等）在查看器右上角
+     * 有「运行」，点了才进 {@link JsRunnerActivity}。以前这里对脚本直接跳运行器，
+     * 用户想先看一眼源码却没有入口——「查看」应该先让人看见内容，运行是下一步的事。
      */
     static void previewCode(final Activity a, final ViewerController viewer, final File f) {
         if (a == null || f == null || !f.isFile()) return;
@@ -386,15 +390,9 @@ final class FileActions {
                             String lang = sniffLang(name, content);
                             LogUtil.i(TAG, "previewCode: %s lang=%s", name, lang);
                             try {
-                                // 判据看后缀：.mjs / .jsx / .cjs 在高亮表里没有对应语言（lang 为空），
-                                // 但它们是脚本，运行器才是该去的地方
-                                if (FileKinds.isRunnable(lang) || FileKinds.isScriptFile(name)) {
-                                    a.startActivity(MainActivity.newJsRunnerIntent(a, content,
-                                            lang.length() > 0 ? lang : "js"));
-                                } else {
-                                    // 查看器默认源码视图；html / svg / md 右上角还能切到渲染效果
-                                    viewer.showDocument(name, lang, content);
-                                }
+                                // 查看器默认源码视图；html / svg / md 右上角能切渲染效果，
+                                // 脚本（按后缀认，.mjs / .jsx / .cjs 高亮表里没有语言）右上角有「运行」
+                                viewer.showDocument(name, lang, content);
                             } catch (Throwable t) {
                                 LogUtil.w(TAG, "previewCode failed: %s : %s", name, t.getMessage());
                                 AcToast.show(a, Strings.get(R.string.fileactions_005));
