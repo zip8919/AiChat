@@ -308,6 +308,16 @@
                 android:layout_weight="1"
                 android:text="@string/activity_appearance_014" />
             <TextView
+                android:id="@+id/theme_chat_preview"
+                android:textSize="13sp"
+                android:textColor="@color/primary"
+                android:clickable="true"
+                android:background="?android:attr/selectableItemBackground"
+                android:padding="6dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/activity_appearance_023" />
+            <TextView
                 android:id="@+id/theme_info"
                 android:textSize="13sp"
                 android:clickable="true"
