@@ -34,11 +34,19 @@ import java.util.List;
 public class ThemeChatPreviewActivity extends ThemedActivity {
 
     static final String EXTRA_THEME_TEXT = "theme_text";
+    static final String EXTRA_THEME_ID = "theme_id";
 
     /** 打开预览页：主题文本走 {@link CodePayload}，大主题不会撑爆 Intent 事务。 */
     static Intent newIntent(Context ctx, String themeText) {
         Intent it = new Intent(ctx, ThemeChatPreviewActivity.class);
         CodePayload.put(ctx, it, EXTRA_THEME_TEXT, themeText);
+        return it;
+    }
+
+    /** 按主题 id 打开预览页（外观页「预览」入口）：含内置主题与已保存的自定义主题。 */
+    static Intent newIntentForTheme(Context ctx, String themeId) {
+        Intent it = new Intent(ctx, ThemeChatPreviewActivity.class);
+        it.putExtra(EXTRA_THEME_ID, themeId == null ? "" : themeId);
         return it;
     }
 
@@ -56,20 +64,28 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_theme_chat_preview);
         String text = CodePayload.read(getIntent(), EXTRA_THEME_TEXT);
+        // 入口二：外观页按主题 id 打开，直接取仓库里已解析好的主题（内置与已保存的都算）
+        Theme fromId = null;
+        if (text == null || text.trim().length() == 0) {
+            String themeId = getIntent().getStringExtra(EXTRA_THEME_ID);
+            if (themeId != null && themeId.length() > 0) {
+                fromId = ThemeRepository.getInstance().active(themeId);
+            }
+        }
         ThemeValidator.Result vr = null;
-        if (text != null && text.trim().length() > 0) {
+        if (fromId == null && text != null && text.trim().length() > 0) {
             try {
                 vr = ThemeValidator.validate(text, FontRepository.getInstance().installedIds());
             } catch (Throwable t) {
                 LogUtil.w(TAG, "validate failed: %s", t.getMessage());
             }
         }
-        if (vr == null || vr.blocked || vr.theme == null) {
+        if (fromId == null && (vr == null || vr.blocked || vr.theme == null)) {
             AcToast.showLong(this, Strings.get(R.string.themechatpreviewactivity_002));
             finish();
             return;
         }
-        theme = vr.theme;
+        theme = fromId != null ? fromId : vr.theme;
         boolean appDark = false;
         try {
             appDark = AppearanceManager.getInstance(this).isDark();
