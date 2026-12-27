@@ -1319,10 +1319,14 @@ public class MessageHtmlRenderer {
                     String ref = item.optString("ref", "");
                     out.append("<div class=\"tool-img-cell\"><span class=\"tool-img-ref\">")
                        .append(esc(ref.length() > 0 ? ref : String.valueOf(i + 1))).append("</span>")
-                       .append("<div class=\"tool-img-thumb\" style=\"background-image:url('")
+                       .append("<div class=\"tool-img-thumb\" data-url=\"")
+                       .append(escAttr(url)).append("\" data-title=\"")
+                       .append(escAttr(title)).append("\" style=\"background-image:url('")
                        .append(escAttr(cssUrl(url))).append("')\"")
-                       .append(" onclick=\"Android.openRemoteImage('")
-                       .append(jsArg(url)).append("','").append(jsArg(title)).append("')\"")
+                       // 点击与长按都交给页面脚本：点击把整组图交给查看器翻页，长按弹操作菜单。
+                       // 不再直接拼 Android.openRemoteImage('url','title')，否则只读页没有桥，
+                       // 且长按菜单拿不到整组图片、无法翻页。
+                       .append(" onclick=\"if(window.__openRemoteImg)window.__openRemoteImg(this);return false;\">")
                        .append("></div></div>");
                 }
                 out.append("</div>");
