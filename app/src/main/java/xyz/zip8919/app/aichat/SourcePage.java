@@ -32,15 +32,25 @@ final class SourcePage {
      * @param toolbarInset 顶部工具栏占位像素
      */
     static String build(String lang, String code, String rotateCss, int toolbarInset) {
-        return build(lang, code, rotateCss, toolbarInset, "#FFFFFF");
+        return build(lang, code, rotateCss, toolbarInset, "#FFFFFF", false);
     }
 
     /**
-     * @param bgColor 页面背景（{@code #RRGGBB}）。字体色一律固定，不随背景反色——
-     *                用户明确要求「背景变颜色，但是字体颜色不变」。
+     * 页面底色（{@code #RRGGBB}）。字体色一律固定、不随背景反色——
+     * 用户明确要求「背景变颜色，但是字体颜色不变」。深色模式走带 dark 的重载。
      */
     static String build(String lang, String code, String rotateCss, int toolbarInset,
             String bgColor) {
+        return build(lang, code, rotateCss, toolbarInset, bgColor, false);
+    }
+
+    /**
+     * 页面底色（{@code #RRGGBB}）与明暗。浅色字色固定不随背景反色——
+     * 用户明确要求「背景变颜色，但是字体颜色不变」；深色模式（{@code dark=true}）改为
+     * 亮色正文与语法高亮，否则深底上的深色字看不清。
+     */
+    static String build(String lang, String code, String rotateCss, int toolbarInset,
+            String bgColor, boolean dark) {
         String bg = bgColor == null ? "#FFFFFF" : bgColor;
         String safe = code == null ? "" : code;
         boolean truncated = safe.length() > MAX_DISPLAY_CHARS;
@@ -49,6 +59,15 @@ final class SourcePage {
         String body = highlight ? CodeHighlighter.highlight(shown, lang) : Html.esc(shown);
         // 纯文本（日志、md）折行；代码保持原样横向滚动，否则缩进全乱
         boolean wrap = lang == null || lang.length() == 0;
+        String fg = dark ? "#E6EDF3" : "#24292E";
+        String kw = dark ? "#FF7B72" : "#d73a49";
+        String str = dark ? "#A5D6FF" : "#032f62";
+        String cmt = dark ? "#9BA3AE" : "#6a737d";
+        String num = dark ? "#79C0FF" : "#005cc5";
+        String type = dark ? "#D2A8FF" : "#6f42c1";
+        String bannerBg = dark ? "#3A3222" : "#fff8e1";
+        String bannerBorder = dark ? "#5C4B26" : "#ffe082";
+        String bannerFg = dark ? "#E8C98A" : "#8d6e63";
 
         StringBuilder sb = new StringBuilder(body.length() + 1024);
         sb.append("<!DOCTYPE html><html><head>")
@@ -60,18 +79,18 @@ final class SourcePage {
           .append("body{padding:").append(toolbarInset).append("px 10px 30px 10px;")
           .append("-webkit-box-sizing:border-box;box-sizing:border-box;}")
           .append(".doc-wrap{").append(rotateCss == null ? "" : rotateCss).append("}")
-          .append(".banner{background:#fff8e1;border:1px solid #ffe082;border-radius:6px;")
-          .append("padding:6px 8px;font-size:12px;color:#8d6e63;line-height:1.45;margin-bottom:8px;}")
-          .append("pre{margin:0;font-family:monospace;font-size:13px;line-height:1.45;color:#24292e;")
+          .append(".banner{background:").append(bannerBg).append(";border:1px solid ").append(bannerBorder)
+          .append(";border-radius:6px;padding:6px 8px;font-size:12px;color:").append(bannerFg).append(";line-height:1.45;margin-bottom:8px;}")
+          .append("pre{margin:0;font-family:monospace;font-size:13px;line-height:1.45;color:").append(fg).append(";")
           .append(wrap ? "white-space:pre-wrap;word-wrap:break-word;" : "white-space:pre;")
           .append("}")
-          .append(".tk-kw{color:#d73a49;font-weight:bold;}")
-          .append(".tk-str{color:#032f62;}")
-          .append(".tk-cmt{color:#6a737d;font-style:italic;}")
-          .append(".tk-num{color:#005cc5;}")
-          .append(".tk-type{color:#6f42c1;}")
-          .append(".tk-fn{color:#6f42c1;}")
-          .append(".tk-op{color:#d73a49;}")
+          .append(".tk-kw{color:").append(kw).append(";font-weight:bold;}")
+          .append(".tk-str{color:").append(str).append(";}")
+          .append(".tk-cmt{color:").append(cmt).append(";font-style:italic;}")
+          .append(".tk-num{color:").append(num).append(";}")
+          .append(".tk-type{color:").append(type).append(";}")
+          .append(".tk-fn{color:").append(type).append(";}")
+          .append(".tk-op{color:").append(kw).append(";}")
           .append("</style>")
           .append("<script>var vZoom=1;function viewerZoom(f){")
           .append("if(f===0){vZoom=1;}else{vZoom=Math.min(5,Math.max(0.1,vZoom*f));}")
