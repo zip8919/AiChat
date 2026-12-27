@@ -467,7 +467,9 @@ final class ConversationReader {
      *       查看器按 {@code math} 标记决定是否给「源码」入口）</li>
      *   <li>{@code save:<语言>|<代码正文>} —— 走与聊天页同一个「另存为」流程</li>
      *   <li>{@code att:<消息下标>|<附件下标>} —— 附件卡片，从本页会话数据取正文</li>
-     *   <li>{@code remote:<标题>|<地址>} —— 图片搜索卡片的原图，下载后进图片查看器</li>
+     *   <li>{@code remote:<下标>|<图片数组 JSON>} —— 图片搜索卡片的整组缩略图，进图片查看器可翻页</li>
+     *   <li>{@code remoteimgmenu:<下标>|<图片数组 JSON>} —— 长按缩略图弹操作菜单</li>
+     *   <li>{@code theme:<主题文本>} —— actheme 代码块「预览」，解析后打开主题聊天预览页</li>
      *   <li>{@code code:<语言>|<代码正文>} —— 代码块「预览」，进代码预览器</li>
      *   <li>{@code run:js|<代码正文>} —— 代码块「运行」，进脚本运行器</li>
      * </ul>
@@ -516,12 +518,38 @@ final class ConversationReader {
                 // 这里不再单独弹源码框——那是两套界面，用户点两处会得到两种结果。
                 viewer().showImage(idx, json, tapAt(), web);
             } else if ("remote".equals(kind)) {
-                // 图片搜索卡片的原图：载荷是「标题|地址」，标题只在第一个 | 之前。
-                // 与聊天页 openRemoteImage 同一个出口（下载→转 data URI→图片查看器），
-                // 页面在点击当下已把缩略图换成转圈，查到图后由查看器出画回调收圈。
+                // 图片搜索卡片的缩略图：载荷是「下标|整组图片 JSON」，与聊天页同一个
+                // 出口与格式；查看器按需下载远程图，并支持上一张 / 下一张翻页。
                 int bar = data.indexOf('|');
-                if (bar < 0) return;
-                openRemoteImage(data.substring(0, bar), data.substring(bar + 1));
+                if (bar <= 0) return;
+                String json = data.substring(bar + 1);
+                int idx;
+                try {
+                    idx = Integer.parseInt(data.substring(0, bar).trim());
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                viewer().showImage(idx, json, tapAt(), web);
+            } else if ("remoteimgmenu".equals(kind)) {
+                // 长按缩略图：弹「打开 / 复制图片链接 / 保存图片」菜单
+                int bar = data.indexOf('|');
+                if (bar <= 0) return;
+                final String json = data.substring(bar + 1);
+                int idx;
+                try {
+                    idx = Integer.parseInt(data.substring(0, bar).trim());
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                RemoteImages.showMenu(activity, json, idx, new RemoteImages.OnOpen() {
+                    public void open(int i, String imagesJson) {
+                        if (isGone()) return;
+                        viewer().showImage(i, imagesJson, tapAt(), web);
+                    }
+                });
+            } else if ("theme".equals(kind)) {
+                // actheme 代码块「预览」：解析校验后打开主题聊天预览页，不写偏好、不落盘
+                openThemePreview(data);
             } else if ("code".equals(kind)) {
                 // 代码块「预览」：代码预览窗口（与聊天页 previewCode 同一个查看器）
                 int bar = data.indexOf('|');
@@ -569,64 +597,20 @@ final class ConversationReader {
         }
     }
 
-    /**
-     * 图片搜索卡片的缩略图：下载原图 → 转 data URI → 图片查看器。
-     *
-     * <p>与聊天页 {@code MainActivity.JsBridge.openRemoteImage} 同一个出口。
-     * 页面侧在点击当下把缩略图换成转圈；取图失败要把转圈收掉，否则那张卡片停住。
-     */
-    private void openRemoteImage(final String title, final String url) {
-        if (url == null || url.length() == 0) {
-            releaseOpenBusy();
-            return;
-        }
-        if (url.startsWith("data:image/")) {
-            // 少数结果本身就是 data URI，不必再下载
-            showSingleImage(url, title == null ? "" : title);
-            return;
-        }
-        new Thread(new Runnable() {
-            public void run() {
-                String src = null;
-                String err = null;
-                try {
-                    src = AttachmentFiles.remoteToDataUri(url, 1600);
-                } catch (Exception e) {
-                    err = e.getMessage();
-                } catch (OutOfMemoryError e) {
-                    err = Strings.get(R.string.mainactivity_090);
-                }
-                final String data = src;
-                final String error = err;
-                ui.post(new Runnable() {
-                    public void run() {
-                        if (isGone()) return;
-                        if (data == null) {
-                            AcToast.showLong(activity, Strings.get(R.string.mainactivity_091,
-                                    error == null ? Strings.get(R.string.mainactivity_014) : error));
-                            releaseOpenBusy();
-                            return;
-                        }
-                        showSingleImage(data, title == null ? "" : title);
-                    }
-                });
-            }
-        }, "aichat-reader-remote").start();
-    }
-
-    /** 单张远程图交给图片查看器；页面上的转圈由查看器出画回调（releasePageBusy）收掉。 */
-    private void showSingleImage(String src, String alt) {
+    /** actheme 代码块「预览」：与聊天页 previewTheme 同一个出口。 */
+    private void openThemePreview(String text) {
+        if (text == null || text.trim().length() == 0) return;
         try {
-            JSONArray arr = new JSONArray();
-            JSONObject o = new JSONObject();
-            o.put("src", src);
-            o.put("alt", alt);
-            o.put("type", "raster");
-            arr.put(o);
-            viewer().showImage(0, arr.toString(), tapAt(), web);
+            ThemeValidator.Result vr = ThemeValidator.validate(
+                    text, FontRepository.getInstance().installedIds());
+            if (vr.blocked || vr.theme == null) {
+                AcToast.showLong(activity, Strings.get(R.string.themechatpreviewactivity_002));
+                return;
+            }
+            activity.startActivity(ThemeChatPreviewActivity.newIntent(activity, text));
         } catch (Throwable t) {
-            LogUtil.w(TAG, "showSingleImage failed: %s", t.getMessage());
-            releaseOpenBusy();
+            LogUtil.w(TAG, "openThemePreview failed: %s", t.getMessage());
+            AcToast.showLong(activity, Strings.get(R.string.themechatpreviewactivity_002));
         }
     }
 
