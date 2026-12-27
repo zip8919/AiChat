@@ -497,19 +497,32 @@ final class MarkdownPipeline {
      */
     static String buildPage(String bodyHtml, int olderCount, int pageVersion, int msgListId,
                             boolean readOnly) {
+        // 三段式样式（全局规则 R3）：Chromium 30 不支持 CSS 变量，主题色靠
+        // 「基础 CSS → token 规则 → 用户 CSS」的追加顺序覆盖。后两段带 id，
+        // WebViewRefresher 只替换它们的 textContent 即可即时换肤，不重灌整页。
+        AppearanceManager m = AppearanceManager.getInstance();
+        return buildPage(bodyHtml, olderCount, pageVersion, msgListId, readOnly,
+                ThemeCssBuilder.themeStyleContent(m, m.isDark()),
+                ThemeCssBuilder.fontStyleContent(m), false);
+    }
+
+    /**
+     * 主题聊天预览页：样式按传入主题生成（不改当前外观），交互脚本换成空桥，
+     * 页面结构与正常聊天页完全一致。
+     */
+    static String buildThemePreviewPage(String bodyHtml, String themeCss, String fontCss) {
+        return buildPage(bodyHtml, 0, 0, 0, false, themeCss, fontCss, true);
+    }
+
+    private static String buildPage(String bodyHtml, int olderCount, int pageVersion, int msgListId,
+                                    boolean readOnly, String themeCss, String fontCss,
+                                    boolean preview) {
         // olderCount = 尚未渲染的更早消息条数；>0 时顶部显示上滑提示
         String hint = olderCount > 0
                 ? "<div id=\"older-hint\" onclick=\"loadOlderNow()\">"
                         + Strings.get(R.string.renderer_013).replace("{n}", String.valueOf(olderCount))
                         + "</div>"
                 : "<div id=\"older-hint\" style=\"display:none\"></div>";
-
-        // 三段式样式（全局规则 R3）：Chromium 30 不支持 CSS 变量，主题色靠
-        // 「基础 CSS → token 规则 → 用户 CSS」的追加顺序覆盖。后两段带 id，
-        // WebViewRefresher 只替换它们的 textContent 即可即时换肤，不重灌整页。
-        AppearanceManager m = AppearanceManager.getInstance();
-        String themeCss = ThemeCssBuilder.themeStyleContent(m, m.isDark());
-        String fontCss = ThemeCssBuilder.fontStyleContent(m);
 
         return "<!DOCTYPE html>\n<html>\n<head>\n" +
                "<meta charset=\"utf-8\">\n" +
@@ -530,10 +543,12 @@ final class MarkdownPipeline {
                // MutationObserver、是否把每条记录经 Android.thinkTrace 落到文件。
                "window.__TH_DIAG=" + BuildConfig.DEBUG + ";\n</script>\n" +
                "<div id=\"msgs\">\n" + bodyHtml + "\n</div>\n" +
-               "<script>\n" + RendererAssets.localize(readOnly
-                       ? RendererAssets.STATIC_JS + RendererAssets.JS + RendererAssets.READONLY_JS
-                               + RendererAssets.HOST_FEEDBACK_JS
-                       : RendererAssets.JS) + "\n</script>\n" +
+               "<script>\n" + RendererAssets.localize(preview
+                       ? RendererAssets.PREVIEW_STUB_JS + RendererAssets.JS
+                       : (readOnly
+                               ? RendererAssets.STATIC_JS + RendererAssets.JS
+                                       + RendererAssets.READONLY_JS + RendererAssets.HOST_FEEDBACK_JS
+                               : RendererAssets.JS)) + "\n</script>\n" +
                "</body>\n</html>";
     }
     // ---- AST → HTML visitor ----
