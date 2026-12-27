@@ -41,6 +41,21 @@ final class FileKinds {
         return "";
     }
 
+    /**
+     * 扩展名写明的纯文本（高亮表里没有对应语言）。
+     *
+     * <p>这类文件必须按纯文本对待，不能再拿内容去猜语言：内容嗅探对不是 HTML/SVG
+     * 开头的一律返回 js，会把记事本 txt 高亮成脚本，还会让「查看」把它当成可运行
+     * 文件送去运行器。
+     */
+    static boolean isPlainText(String name) {
+        String ext = extension(name);
+        return ext.equals("txt") || ext.equals("log") || ext.equals("md")
+                || ext.equals("markdown") || ext.equals("mdown") || ext.equals("mkd")
+                || ext.equals("csv") || ext.equals("ini") || ext.equals("cfg")
+                || ext.equals("conf") || ext.equals("yml") || ext.equals("yaml");
+    }
+
     /** 文件查看器是否支持「预览」：能自己渲染的几种。 */
     static boolean isPreviewable(String lang) {
         return "html".equals(lang) || "svg".equals(lang);
