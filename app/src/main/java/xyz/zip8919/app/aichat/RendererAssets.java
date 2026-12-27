@@ -116,6 +116,9 @@ final class RendererAssets {
             "pre .preview-btn{position:absolute;top:4px;right:104px;padding:2px 8px;line-height:16px;" +
             "font-size:11px;background:#e1f5fe;border:1px solid #81d4fa;border-radius:3px;" +
             "color:#0277bd;font-family:Roboto,sans-serif;}" +
+            "pre .theme-preview-btn{position:absolute;top:4px;right:152px;padding:2px 8px;line-height:16px;" +
+            "font-size:11px;background:#e1f5fe;border:1px solid #81d4fa;border-radius:3px;" +
+            "color:#0277bd;font-family:Roboto,sans-serif;}" +
             "pre .run-btn{position:absolute;top:4px;right:104px;padding:2px 8px;line-height:16px;" +
             "font-size:11px;background:#fff3e0;border:1px solid #ffcc80;border-radius:3px;" +
             "color:#e65100;font-family:Roboto,sans-serif;}" +
@@ -371,6 +374,15 @@ final class RendererAssets {
             "ibtn.textContent='@@L_IMPORTED@@';" +
             "setTimeout(function(){ibtn.textContent='@@L_IMPORT@@';},2000);};" +
             "pre.appendChild(ibtn);}" +
+            "if(lang==='actheme'&&!pre.querySelector('.theme-preview-btn')){" +
+            "var tbtn=document.createElement('button');" +
+            "tbtn.className='theme-preview-btn';tbtn.textContent='@@L_PREVIEW@@';" +
+            "if(narrow)tbtn.style.right='104px';" +
+            "tbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "var code=pre.querySelector('code');" +
+            "var text=code?code.textContent:'';" +
+            "if(window.Android&&Android.previewTheme)Android.previewTheme(text);};" +
+            "pre.appendChild(tbtn);}" +
             "if(langTag){" +
             "if((lang==='js'||lang==='javascript')&&!pre.querySelector('.run-btn')){" +
             "var rbtn=document.createElement('button');" +
@@ -427,10 +439,51 @@ final class RendererAssets {
             "else if(kind==='continue')Android.continueGeneration(i);" +
             "else if(kind==='retryAssistant')Android.retryFailedAssistant(i);" +
             "else if(kind==='retryInterrupted')Android.retryInterrupted(i);};" +
+            // 图片搜索卡片里的缩略图：短按打开整组图片（可翻页），长按弹操作菜单。
+            // 长按入口必须放在消息长按之前拦截，否则长按缩略图会弹出消息菜单。
+            "window.__remoteThumbOf=function(el){" +
+            "var n=el;" +
+            "while(n&&n.nodeType===1&&n!==document.body){" +
+            "var cn=(' '+((n.className&&n.className.baseVal)||n.className||'')+' ');" +
+            "if(cn.indexOf(' tool-img-thumb ')>=0)return n;" +
+            "n=n.parentElement;}" +
+            "return null;};" +
+            "window.__remoteImgsOf=function(el){" +
+            "var box=el?el.parentNode:null;" +
+            "while(box&&box.nodeType===1&&box!==document.body){" +
+            "if((' '+(box.className||'')+' ').indexOf(' tool-imgs ')>=0)break;" +
+            "box=box.parentNode;}" +
+            "if(!box||box===document.body||box.nodeType!==1)box=el?el.parentNode:null;" +
+            "var list=box?box.querySelectorAll('.tool-img-thumb'):[];" +
+            "var all=[],idx=-1;" +
+            "for(var i=0;i<list.length;i++){" +
+            "var it=list[i];" +
+            "var u=it.getAttribute('data-url')||'';" +
+            "if(!u){" +
+            "var bg=it.style&&it.style.backgroundImage?it.style.backgroundImage:'';" +
+            "var m=/url\\(([^)]+)\\)/.exec(bg);" +
+            "if(m){" +
+            "u=m[1];" +
+            "if(u.length>2&&(u.charCodeAt(0)===39||u.charCodeAt(0)===34)){" +
+            "u=u.substring(1,u.length-1);}}}" +
+            "if(!u)continue;" +
+            "if(it===el)idx=all.length;" +
+            "all.push({src:u,alt:it.getAttribute('data-title')||'',type:'raster',remote:true});}" +
+            "if(idx<0)idx=0;" +
+            "return {index:idx,json:JSON.stringify(all)};};" +
+            "window.__openRemoteImg=function(el){" +
+            // 长按弹菜单后抬手会补发一次 click，这里同样丢弃
+            "if(window.__suppressClickUntil&&Date.now()<window.__suppressClickUntil)return false;" +
+            "var thumb=window.__remoteThumbOf(el);" +
+            "if(!thumb)return false;" +
+            "var d=window.__remoteImgsOf(thumb);" +
+            "if(!d||!d.json||d.json==='[]')return false;" +
+            "if(window.Android&&Android.openRemoteImages)Android.openRemoteImages(''+d.index,d.json);" +
+            "return false;};" +
             // 长按目标必须在 touchstart 时就把 data-idx 解析出来：流式期间 tail
             // 每 200ms 整段重建，700ms 后原节点早已脱离文档，parentElement 链断掉，
             // 再向上找 data-idx 只会走到 null —— 菜单永远不弹。
-            "var lpTimer=null,lpStartX=0,lpStartY=0,lpIdx=null;" +
+            "var lpTimer=null,lpStartX=0,lpStartY=0,lpIdx=null,lpThumb=null,lpThumbIdx=0,lpThumbJson=null;" +
             // 长按判定 900ms、位移容差 6px。
             // 原来 700ms / 10px：词典笔屏幕小、手指落点抖动大，正常滑动阅读时
             // 很容易在滚动开始前就攒满 700ms，菜单莫名其妙弹出来。900ms 仍短于
@@ -439,10 +492,23 @@ final class RendererAssets {
             "if(!e.touches||e.touches.length!==1)return;" +
             "var t=e.touches[0];" +
             "lpStartX=t.clientX;lpStartY=t.clientY;" +
+            // 缩略图长按优先：它要弹的是图片操作菜单，不是消息菜单
+            "lpThumb=window.__remoteThumbOf?window.__remoteThumbOf(e.target):null;" +
+            "lpIdx=null;" +
+            "if(lpThumb){" +
+            "var rd=window.__remoteImgsOf?window.__remoteImgsOf(lpThumb):null;" +
+            "if(rd){lpThumbIdx=rd.index;lpThumbJson=rd.json;}" +
+            "else lpThumb=null;}" +
+            "if(!lpThumb){" +
             "lpIdx=window.__msgIdxOf(e.target);" +
-            "if(lpIdx===null)return;" +
+            "if(lpIdx===null)return;}" +
             "if(lpTimer)clearTimeout(lpTimer);" +
             "lpTimer=setTimeout(function(){lpTimer=null;" +
+            "if(lpThumb){" +
+            "window.__suppressClickUntil=Date.now()+700;" +
+            "if(window.Android&&Android.remoteImageMenu){" +
+            "Android.remoteImageMenu(''+lpThumbIdx,lpThumbJson);}" +
+            "return;}" +
             "if(lpIdx===null)return;" +
             "window.__suppressClickUntil=Date.now()+700;" +
             "if(window.Android)Android.messageLongPress(lpIdx);},900);});" +
@@ -3029,9 +3095,10 @@ final class RendererAssets {
             // 地址作为兜底保留。
             "if(window.AcReadonly&&AcReadonly.view){" +
             "var i=qs.indexOf(':');" +
-            // 载荷先按地址解码：桥拿到的是原文，与走地址时 handleViewerUrl 解出来的完全一致
+            // 桥拿到的是调用方拼好的原文，不再解码：主题 CSS、代码正文、图片地址里
+            // 常带 %（如 100%、%20），二次解码会把内容改坏甚至抛 URIError。
+            // 只有兜底的 aichat-view: 地址走 encodeURIComponent，那边会在宿主解一次。
             "if(i>0){var k=qs.substring(0,i),pl=qs.substring(i+1);" +
-            "try{pl=decodeURIComponent(pl);}catch(e1){}" +
             "try{AcReadonly.view(k,pl);return;}catch(e2){}}}" +
             "window.location.href='aichat-view:'+encodeURIComponent(qs);}" +
             // 打开查看器的等待反馈与聊天页同一套（见聊天页 __acOpenBusy）：点击当下
@@ -3105,6 +3172,18 @@ final class RendererAssets {
             "if(ibtn&&ibtn.parentNode)ibtn.parentNode.removeChild(ibtn);" +
             "if(sbtn&&preLang(pre)==='actheme'){sbtn.style.right='56px';sbtn.style.display='';}" +
             "}" +
+            // actheme 主题预览：只读页没有 Android 桥，点预览同样交回宿主解析主题后展示
+            "var tbtn=pre.querySelector('.theme-preview-btn');" +
+            "if(!tbtn&&preLang(pre)==='actheme'){" +
+            "tbtn=document.createElement('button');" +
+            "tbtn.className='theme-preview-btn';tbtn.textContent='@@L_PREVIEW@@';" +
+            "pre.appendChild(tbtn);}" +
+            "if(tbtn&&preLang(pre)==='actheme'){" +
+            "tbtn.style.right='104px';" +
+            "if(tbtn.getAttribute('data-ac-ro')!=='1'){" +
+            "tbtn.setAttribute('data-ac-ro','1');" +
+            "tbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
+            "toView('theme:'+preText(pre));};}}" +
             // HTML / SVG 代码块的「预览」与 JS 的「运行」：聊天页这两颗按钮的 onclick 调
             // window.Android.previewCode / runJs，只读页没有桥，原样留着点了没反应。
             // 这里只在原按钮上接管 onclick，用 data-ac-ro 记「已接管」，防止重复绑定。
@@ -3134,6 +3213,7 @@ final class RendererAssets {
             "if(pending)return;pending=true;" +
             "setTimeout(function(){pending=false;try{addCopy();}catch(e){}},120);}" +
             "document.addEventListener('click',function(e){" +
+            "if(window.__suppressClickUntil&&Date.now()<window.__suppressClickUntil)return;" +
             "var t=e.target,imgEl=null,tableEl=null,linkEl=null,attachEl=null,remoteEl=null,isBtn=false;" +
             "while(t&&t!==document.body){" +
             // SVG 元素（公式矢量图、图标）没有 tagName，只有 nodeName；直接读
@@ -3148,8 +3228,7 @@ final class RendererAssets {
             // 不在这里接住就是「点了没有任何反应」。序号按同类卡片的先后取。
             "if(!attachEl&&(''+t.className).indexOf('attach-item')>=0)attachEl=t;" +
             // 图片搜索卡片：缩略图是 background-image 的 div，不是 <img>。
-            // 聊天页的 onclick 调 Android.openRemoteImage，只读页没有桥，点下去没反应；
-            // 这里认出它并把原图地址交给宿主去下载、放大。
+            // 这里认出它，把同组缩略图一起交给宿主打开查看器（可翻页）。
             "if(!remoteEl&&(''+t.className).indexOf('tool-img-thumb')>=0)remoteEl=t;" +
             // 块级公式整行居中，图只占中间一小块，两侧留白也算这一块的一部分。
             // 点在留白上找不到 img，会让人以为「这块点不动」，所以往上找时
@@ -3189,16 +3268,9 @@ final class RendererAssets {
             "if(html){busy(tableEl);toView('table:'+html);}return false;}" +
             "if(remoteEl){" +
             "e.preventDefault();e.stopPropagation();" +
-            // 原图地址先在行内 style 的 background-image:url('...') 里找；
-            // 找不到再退回卡片 onclick 参数里的 Android.openRemoteImage('url','title')。
-            "var bg=remoteEl.style&&remoteEl.style.backgroundImage?remoteEl.style.backgroundImage:'';" +
-            "var m=/url\\(['\"]?([^'\")]+)['\"]?\\)/.exec(bg);" +
-            "var u=m?m[1]:'';" +
-            "var title='';" +
-            "if(!u&&remoteEl.getAttribute('onclick')){" +
-            "var om=/openRemoteImage\\('([^']*)'\\s*,\\s*'([^']*)'\\)/.exec(remoteEl.getAttribute('onclick'));" +
-            "if(om){u=om[1];title=om[2];}}" +
-            "if(u){busy(remoteEl);toView('remote:'+title+'|'+u);}" +
+            // 整组缩略图一起交给查看器，翻页可看上一张 / 下一张
+            "var rd=window.__remoteImgsOf?window.__remoteImgsOf(remoteEl):null;" +
+            "if(rd&&rd.json&&rd.json!=='[]'){busy(remoteEl);toView('remote:'+rd.index+'|'+rd.json);}" +
             "return false;}" +
             "if(imgEl){" +
             "e.preventDefault();e.stopPropagation();" +
@@ -3258,6 +3330,33 @@ final class RendererAssets {
             "try{var oh=document.getElementById('older-hint');" +
             "if(oh&&oh.parentNode)oh.parentNode.removeChild(oh);}catch(e){}" +
             // 点开查看器的等待反馈与复原动作由 HOST_FEEDBACK_JS 补上（本段之后执行）。
+            // 图片搜索缩略图长按：弹「打开 / 复制图片链接 / 保存图片」菜单。
+            "var rlpTimer=null,rlpX=0,rlpY=0,rlpIdx=0,rlpJson=null;" +
+            "document.addEventListener('touchstart',function(e){" +
+            "if(!e.touches||e.touches.length!==1)return;" +
+            "var t=e.touches[0];rlpX=t.clientX;rlpY=t.clientY;" +
+            "var thumb=null,n=e.target;" +
+            "while(n&&n.nodeType===1&&n!==document.body){" +
+            "if((' '+((n.className&&n.className.baseVal)||n.className||'')+' ').indexOf(' tool-img-thumb ')>=0){" +
+            "thumb=n;break;}" +
+            "n=n.parentElement;}" +
+            "if(!thumb)return;" +
+            "var d=window.__remoteImgsOf?window.__remoteImgsOf(thumb):null;" +
+            "if(!d||!d.json||d.json==='[]')return;" +
+            "rlpIdx=d.index;rlpJson=d.json;" +
+            "if(rlpTimer)clearTimeout(rlpTimer);" +
+            "rlpTimer=setTimeout(function(){rlpTimer=null;" +
+            "window.__suppressClickUntil=Date.now()+700;" +
+            "toView('remoteimgmenu:'+rlpIdx+'|'+rlpJson);},900);});" +
+            "document.addEventListener('touchmove',function(e){" +
+            "if(!rlpTimer||!e.touches||e.touches.length!==1)return;" +
+            "var t=e.touches[0];" +
+            "if(Math.abs(t.clientX-rlpX)>6||Math.abs(t.clientY-rlpY)>6)" +
+            "{clearTimeout(rlpTimer);rlpTimer=null;}});" +
+            "document.addEventListener('touchend',function(){" +
+            "if(rlpTimer){clearTimeout(rlpTimer);rlpTimer=null;}});" +
+            "document.addEventListener('touchcancel',function(){" +
+            "if(rlpTimer){clearTimeout(rlpTimer);rlpTimer=null;}});" +
             "window.__acAddCopy=addCopy;" +
             "addCopy();" +
             "window.addEventListener('load',function(){addCopy();});" +
@@ -3303,4 +3402,22 @@ final class RendererAssets {
 
     /** 页面脚本：复制 / 保存按钮、工具卡片折叠、流式更新、图片预览桥接。 */
     static final String JS = jsPack(JS_PART_1, JS_PART_2);
+
+    /**
+     * 主题聊天预览页用的空桥：页面里的按钮点击都交回 Android，预览页不接真的宿主，
+     * 用一份什么都不做的空实现兜住，免得点了报错或跳出页面。不碰数据。
+     */
+    static final String PREVIEW_STUB_JS =
+            "window.Android=window.Android||{" +
+            "copyCode:function(){},saveCode:function(){},importTheme:function(){}," +
+            "previewCode:function(){},previewTheme:function(){},runJs:function(){}," +
+            "openUrl:function(){},openRemoteImages:function(){},remoteImageMenu:function(){}," +
+            "messageMenu:function(){},messageLongPress:function(){},showErrorDetail:function(){}," +
+            "retryNow:function(){},retryFailedUserMessage:function(){},retryFailedAssistant:function(){}," +
+            "retryInterrupted:function(){},continueGeneration:function(){},loadOlderMessages:function(){}," +
+            "setScrollBubble:function(){}," +
+            // 点图片 / 表格 / 附件时页面已经先换成转圈；预览页不弹查看器，立即复原
+            "showImageViewer:function(){if(window.__acOpenBail)window.__acOpenBail();}," +
+            "showTableViewer:function(){if(window.__acOpenBail)window.__acOpenBail();}," +
+            "openAttachment:function(){if(window.__acOpenBail)window.__acOpenBail();}};\n";
 }
