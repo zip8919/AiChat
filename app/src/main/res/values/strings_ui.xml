@@ -1905,6 +1905,7 @@
     <string name="activity_appearance_020">重置</string>
     <string name="activity_appearance_021">仅本次生效</string>
     <string name="activity_appearance_022">永久保存</string>
+    <string name="activity_appearance_023">预览</string>
     <string name="activity_conversation_manager_001">历史</string>
     <string name="activity_conversation_manager_002">小工具</string>
     <string name="activity_conversation_manager_003">新建</string>
