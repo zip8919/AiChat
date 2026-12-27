@@ -5705,54 +5705,56 @@ public class MainActivity extends ThemedActivity {
         }
 
         /**
-         * 图片搜索结果点开：下载 → 采样 → data URI → 交给图片查看器。
+         * 图片搜索卡片点开：整组图片交给查看器，支持上一张 / 下一张翻页。
          *
-         * <p>不把远端 URL 直接喂给 WebView：查看器用的是 {@code loadDataWithBaseURL(null,…)}，
-         * 页面 origin 是 null，加载外链图片会被当跨源资源拦掉，表现为「点开一片空白」。
+         * <p>远程图由查看器自己按需下载并转 data URI（见 ViewerController），页面上
+         * 被点的缩略图已换成转圈，查看器出画后回调页面恢复。
          */
         @JavascriptInterface
-        public void openRemoteImage(final String url, final String title) {
-            if (url == null || url.length() == 0) return;
-            LogUtil.d(TAG, "JsBridge.openRemoteImage: %s", LogUtil.preview(url, 120));
+        public void openRemoteImages(final String indexStr, final String imagesJson) {
+            LogUtil.d(TAG, "JsBridge.openRemoteImages: idx=%s jsonLen=%s",
+                    indexStr, imagesJson == null ? -1 : imagesJson.length());
             handler.post(new Runnable() {
                 public void run() {
-                    AcToast.show(MainActivity.this, Strings.get(R.string.mainactivity_089));
-                    new Thread(new Runnable() {
-                        public void run() {
-                            String src = null;
-                            String err = null;
-                            try {
-                                src = AttachmentFiles.remoteToDataUri(url, 1600);
-                            } catch (Exception e) {
-                                err = e.getMessage();
-                            } catch (OutOfMemoryError e) {
-                                err = Strings.get(R.string.mainactivity_090);
+                    if (viewer == null) return;
+                    try {
+                        final int idx = Integer.parseInt(indexStr);
+                        readOpenAt(new ViewerController.TapAt() {
+                            public void onAt(long at) {
+                                if (viewer == null) return;
+                                viewer.showImage(idx, imagesJson, at, conversationWebView);
                             }
-                            final String data = src;
-                            final String error = err;
-                            runOnUiThread(new Runnable() {
-                                public void run() {
-                                    if (viewer == null) return;
-                                    if (data == null) {
-                                        AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_091,
-                                            error == null ? Strings.get(R.string.mainactivity_014) : error));
-                                        return;
+                        });
+                    } catch (Exception e) {
+                        AcToast.show(MainActivity.this, Strings.get(R.string.mainactivity_093));
+                        evalOpenDone();
+                    }
+                }
+            });
+        }
+
+        /** 长按图片搜索缩略图：弹「打开 / 复制图片链接 / 保存图片」。 */
+        @JavascriptInterface
+        public void remoteImageMenu(final String indexStr, final String imagesJson) {
+            handler.post(new Runnable() {
+                public void run() {
+                    try {
+                        final int idx = Integer.parseInt(indexStr);
+                        RemoteImages.showMenu(MainActivity.this, imagesJson, idx,
+                                new RemoteImages.OnOpen() {
+                                    public void open(int i, String json) {
+                                        if (viewer == null) return;
+                                        readOpenAt(new ViewerController.TapAt() {
+                                            public void onAt(long at) {
+                                                if (viewer == null) return;
+                                                viewer.showImage(i, json, at, conversationWebView);
+                                            }
+                                        });
                                     }
-                                    try {
-                                        JSONArray arr = new JSONArray();
-                                        JSONObject o = new JSONObject();
-                                        o.put("src", data);
-                                        o.put("alt", title == null ? "" : title);
-                                        o.put("type", "raster");
-                                        arr.put(o);
-                                        viewer.showImage(0, arr.toString());
-                                    } catch (Exception e) {
-                                        LogUtil.w(TAG, "openRemoteImage render failed: %s", e.getMessage());
-                                    }
-                                }
-                            });
-                        }
-                    }, "aichat-open-remote").start();
+                                });
+                    } catch (Exception e) {
+                        LogUtil.w(TAG, "remoteImageMenu failed: %s", e.getMessage());
+                    }
                 }
             });
         }
@@ -5861,6 +5863,32 @@ public class MainActivity extends ThemedActivity {
                     } catch (Throwable e) {
                         LogUtil.w(TAG, "importTheme failed: %s", e.getMessage());
                         AcToast.showLong(MainActivity.this, Strings.get(R.string.mainactivity_101, e.getMessage()));
+                    }
+                }
+            });
+        }
+
+        /** actheme 代码块「预览」：校验后打开主题聊天预览页（不改当前外观）。 */
+        @JavascriptInterface
+        public void previewTheme(final String text) {
+            LogUtil.d(TAG, "JsBridge.previewTheme: len=%s",
+                    text == null ? "null" : text.length());
+            handler.post(new Runnable() {
+                public void run() {
+                    if (text == null || text.trim().length() == 0) return;
+                    try {
+                        ThemeValidator.Result vr = ThemeValidator.validate(
+                                text, FontRepository.getInstance().installedIds());
+                        if (vr.blocked || vr.theme == null) {
+                            AcToast.showLong(MainActivity.this,
+                                    Strings.get(R.string.themechatpreviewactivity_002));
+                            return;
+                        }
+                        startActivity(ThemeChatPreviewActivity.newIntent(MainActivity.this, text));
+                    } catch (Throwable e) {
+                        LogUtil.w(TAG, "previewTheme failed: %s", e.getMessage());
+                        AcToast.showLong(MainActivity.this,
+                                Strings.get(R.string.themechatpreviewactivity_002));
                     }
                 }
             });
