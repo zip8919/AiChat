@@ -660,6 +660,16 @@ final class AttachmentFiles {
             };
 
     /**
+     * 下载远程图片的原始字节（图片搜索卡片「保存图片」用）。
+     *
+     * <p>与查看器下载走同一套校验：只接受 http/https、Content-Type 必须是
+     * image/、有大小上限，避免把网页或超大文件当图片存下来。
+     */
+    static byte[] downloadRemoteImage(String urlStr) throws Exception {
+        return downloadBytes(urlStr);
+    }
+
+    /**
      * 远程图片 → data URI（图片搜索卡片查看、视觉注入）。
      *
      * <p>刻意不落盘：搜索结果图是「看一眼就走」的，落盘就得配一套回收逻辑，
