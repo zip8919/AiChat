@@ -3039,6 +3039,9 @@ final class RendererAssets {
             // 只读页只改本地 DOM，不动任何数据。
             "function busy(el){" +
             "try{if(!el||!el.parentNode)return;" +
+            // 已经挂着转圈就不重复换：重复换会把 data-ac-busy-html 里的原内容覆盖成转圈，
+            // 之后 __acOpenDone 恢复出来的还是转圈，看起来就是「一直转圈」
+            "if(el.getAttribute&&el.getAttribute('data-ac-busy')==='1')return;" +
             "el.setAttribute('data-ac-busy','1');" +
             "el.setAttribute('data-ac-busy-at',''+(new Date().getTime()));" +
             // 同时记到 window 上：宿主复原时先按它找元素，找不到再退到选择器
@@ -3229,6 +3232,27 @@ final class RendererAssets {
             "toView('image:'+ci+'|'+JSON.stringify(all));}" +
             "return false;}" +
             "},false);" +
+            // 附件卡片自带聊天页的 onclick（__acOpenBusy + __openAttach）并在最后
+            // 调 event.stopPropagation()，只读页里 __openAttach 没有 Android 桥什么都不做，
+            // 事件又到不了上面的 document 监听：点上传的文件只会把卡片换成转圈，
+            // 查看器永远打不开——表现就是「查看上传的文件一直转圈」。
+            // 这里在捕获阶段先把附件接住：换转圈并把「消息下标|附件下标」交回宿主，
+            // 再停止传播，聊天页那套 onclick 就不会跑第二遍。
+            "document.addEventListener('click',function(e){" +
+            "var t=e.target;if(t&&t.nodeType!==1)t=t.parentNode;" +
+            "var el=null;" +
+            "while(t&&t!==document.body){" +
+            "if((''+t.className).indexOf('attach-item')>=0){el=t;break;}" +
+            "t=t.parentElement;}" +
+            "if(!el)return;" +
+            "e.preventDefault();e.stopPropagation();" +
+            "var ai=-1,box=el.parentNode;" +
+            "if(box){var sib=box.querySelectorAll('.attach-item');" +
+            "for(var q=0;q<sib.length;q++){if(sib[q]===el){ai=q;break;}}}" +
+            "var mi=window.__msgIdxOf?window.__msgIdxOf(el):null;" +
+            "if(ai>=0&&mi!==null&&mi!==undefined){busy(el);" +
+            "toView('att:'+mi+'|'+ai);}" +
+            "},true);" +
             // 更早的消息：只读页只画最近一段，顶部的「上滑查看更早」在只读页里点了没反应
             // （那个函数在 STATIC_JS 里被清空）。留着等于给用户一个死按钮，直接收掉。
             "try{var oh=document.getElementById('older-hint');" +
