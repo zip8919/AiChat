@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.AdapterView;
@@ -70,6 +71,8 @@ public class ProviderEditActivity extends ThemedActivity {
     private LinearLayout modelsBox, probeDetail;
     private ScrollView rootScroll;
     private TextView probeTotalTv;
+    /** 详情区底部的「重试未通过项」按钮：测试结束后出现，点一下把所有可重试项串行重跑。 */
+    private TextView retryAllBtn;
     private ProbeDetailView probeView;
     private Button testBtn, fetchBtn, addModelBtn, saveBtn, deleteBtn;
     /** 用户在名称框里手动改过之后，不再用域名覆盖（尊重手输，只在空值时自动填）。 */
@@ -145,6 +148,16 @@ public class ProviderEditActivity extends ThemedActivity {
                 }
             }
         });
+        retryAllBtn = new TextView(this);
+        retryAllBtn.setTextSize(13);
+        retryAllBtn.setGravity(Gravity.CENTER);
+        retryAllBtn.setPadding(0, dp(10), 0, dp(10));
+        retryAllBtn.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_PRIMARY));
+        retryAllBtn.setVisibility(View.GONE);
+        retryAllBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { retryFailedAdded(); }
+        });
+        probeDetail.addView(retryAllBtn);
         testBtn = (Button) findViewById(R.id.pe_test);
         fetchBtn = (Button) findViewById(R.id.pe_fetch_models);
         addModelBtn = (Button) findViewById(R.id.pe_add_model);
@@ -710,6 +723,7 @@ public class ProviderEditActivity extends ThemedActivity {
         showAddedProgress(0, keys.size());
         probeDetail.setVisibility(View.VISIBLE);
         probeView.clear();
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
         final List<ProbeDetailView.Block> blocks = new ArrayList<ProbeDetailView.Block>();
         for (int i = 0; i < keys.size(); i++) {
             ModelInfo fm = cfg.findModel(keys.get(i));
@@ -803,8 +817,10 @@ public class ProviderEditActivity extends ThemedActivity {
                         testResult.setText(Strings.get(R.string.providereditactivity_072, keys.size(), failFinal));
                         testResult.setTextColor(failFinal > 0 ? 0xFFC62828 : 0xFF2E7D32);
                         probeView.finishRun();
+                        probeView.refreshRetryButtons();
                         updateAddedTotals();
                         refreshModels();
+                        updateRetryAll();
                         showAddedProbeSummary(rows, keys.size(), failFinal, stopped);
                     }
                 });
@@ -839,6 +855,18 @@ public class ProviderEditActivity extends ThemedActivity {
         probeTotalTv.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
+    /** 按详情里当前可重试的项数刷新底部按钮：0 个就收起，测试中不显示。 */
+    private void updateRetryAll() {
+        if (retryAllBtn == null) return;
+        int n = (probeView == null || probingAdded || busy) ? 0 : probeView.retryableItems().size();
+        if (n <= 0) {
+            retryAllBtn.setVisibility(View.GONE);
+        } else {
+            retryAllBtn.setText(Strings.get(R.string.capabilityprobe_087, n));
+            retryAllBtn.setVisibility(View.VISIBLE);
+        }
+    }
+
     /** 单项重试：只重发该模型该项请求；结束后写回模型并刷新列表徽标。 */
     private void retryAddedItem(final String key, final int index) {
         if (busy) {
@@ -861,6 +889,7 @@ public class ProviderEditActivity extends ThemedActivity {
         final ProviderInfo snap = cur.copy();
         busy = true;
         probingAdded = true;
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
         setProbeBusy(true);
         probeView.reset(blk, index);
         updateAddedTotals();
@@ -925,7 +954,9 @@ public class ProviderEditActivity extends ThemedActivity {
                         if (isFinishing()) return;
                         setProbeBusy(false);
                         probeView.finishRun();
+                        probeView.refreshRetryButtons();
                         updateAddedTotals();
+                        updateRetryAll();
                         refreshModels();
                         if (first != null && first.pass == null && first.note != null
                                 && first.note.length() > 0) {
@@ -944,20 +975,141 @@ public class ProviderEditActivity extends ThemedActivity {
                 + Strings.get(R.string.capabilityprobe_075, total, fail);
         String tokenLine = CapabilityProbe.totalTokenText(probeView.totalTokens(),
                 probeView.promptTokens(), probeView.completionTokens());
-        AcDialog.builder(this)
+        final int retryCount = probeView.retryableItems().size();
+        AlertDialog.Builder builder = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.providereditactivity_071))
-                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, rows))
-                .setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
+                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, rows));
+        if (retryCount > 0 && !busy) {
+            builder.setNeutralButton(Strings.get(R.string.capabilityprobe_087, retryCount),
+                    new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { retryFailedAdded(); }
+                    });
+        }
+        builder.setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
                 .setPositiveButton(Strings.get(R.string.providereditactivity_034),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
                                 // 关闭结果页时连同页面里的测试详情一起收起，页面回到干净状态
                                 probeView.clear();
+                                if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
                                 probeDetail.setVisibility(View.GONE);
                                 probeTotalTv.setVisibility(View.GONE);
                             }
                         })
                 .show();
+    }
+
+    /**
+     * 批量重试页内测试里所有可重试的项（未通过 / 未判定 / 已停止 / 未配置 Key），
+     * 按界面顺序串行重跑；中途点测试按钮（已变成「停止」）随时可停。
+     */
+    private void retryFailedAdded() {
+        if (busy) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
+        final List<ProbeDetailView.Pending> pending = probeView.retryableItems();
+        if (pending.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_088));
+            return;
+        }
+        busy = true;
+        probingAdded = true;
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
+        setProbeBusy(true);
+        new Thread(new Runnable() {
+            public void run() {
+                for (int n = 0; n < pending.size(); n++) {
+                    if (!probingAdded || isFinishing()) break;
+                    final ProbeDetailView.Pending pd = pending.get(n);
+                    final ModelInfo m = cfg.findModel(pd.key);
+                    if (m == null) continue;
+                    final ProbeDetailView.Block blk = probeView.find(pd.key);
+                    if (blk == null) continue;
+                    ProviderInfo cur = cfg.getProvider(m.provider);
+                    if (cur == null) continue;
+                    final int index = pd.index;
+                    final boolean[] follow = new boolean[CapabilityProbe.ITEM_COUNT];
+                    if (index == CapabilityProbe.ITEM_BASIC) {
+                        for (int j = CapabilityProbe.ITEM_BASIC + 1; j < CapabilityProbe.ITEM_COUNT; j++) {
+                            follow[j] = blk.items[j] == null || blk.items[j].skipped;
+                        }
+                    }
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (isFinishing()) return;
+                            probeView.reset(blk, index);
+                            updateAddedTotals();
+                        }
+                    });
+                    final ProviderInfo snap = cur.copy();
+                    final List<CapabilityProbe.Item> results = CapabilityProbe.probeItemAndFollow(
+                            snap, m.name, index, follow,
+                            new CapabilityProbe.Listener() {
+                                public void onItemStart(final int i) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            probeView.reset(blk, i);
+                                            updateAddedTotals();
+                                        }
+                                    });
+                                }
+
+                                public void onItemReply(final int i, final String reply) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            probeView.reply(blk, i, reply);
+                                        }
+                                    });
+                                }
+
+                                public void onItemDone(final int i, final CapabilityProbe.Item it) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            probeView.done(blk, i, it);
+                                            updateAddedTotals();
+                                        }
+                                    });
+                                }
+
+                                public void onItemRetryWait(final int i, final int code,
+                                        final int retry, final int max, final long delayMs) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing()) return;
+                                            probeView.waiting(blk, i,
+                                                    CapabilityProbe.retryWaitText(code, retry, max, delayMs));
+                                        }
+                                    });
+                                }
+                            }, new CapabilityProbe.Stop() {
+                                public boolean stopped() { return !probingAdded; }
+                            });
+                    for (int k = 0; k < results.size(); k++) {
+                        CapabilityProbe.Item item = results.get(k);
+                        if (item.pass != null) CapabilityProbe.applyItem(m, item);
+                    }
+                    cfg.bumpProbeRevision();
+                    cfg.save();
+                }
+                probingAdded = false;
+                ui.post(new Runnable() {
+                    public void run() {
+                        busy = false;
+                        if (isFinishing()) return;
+                        setProbeBusy(false);
+                        probeView.finishRun();
+                        probeView.refreshRetryButtons();
+                        updateAddedTotals();
+                        updateRetryAll();
+                        refreshModels();
+                    }
+                });
+            }
+        }, "aichat-probe-retry-added-all").start();
     }
 
     // ---- 页内模型列表 ----
