@@ -199,6 +199,13 @@ final class CapabilityProbe {
             for (int i = 0; i < ITEM_COUNT; i++) n += items[i].totalTokens;
             return n;
         }
+
+        /** 四项累计耗时（毫秒）：汇总表用量列里与 token 数一起展示。 */
+        long totalMs() {
+            long n = 0;
+            for (int i = 0; i < ITEM_COUNT; i++) n += items[i].ms;
+            return n;
+        }
     }
 
     /** 测试过程回调：开始、实时回复、单项完成；全部在工作线程上调用。 */
@@ -1508,10 +1515,33 @@ final class CapabilityProbe {
                 item.promptTokens, item.completionTokens, item.totalTokens);
     }
 
-    /** 表格「用量」列：只放本次合计 token 数；没拿到用量时给横线占位，保持列对齐。 */
+    /**
+     * 表格「用量」列：本次合计 token 数 + 该项测试耗时（如「128 tokens · 1.2 s」）。
+     * 两者一起看才知道「快不快、贵不贵」；没拿到用量时给横线占位，保持列对齐。
+     * 耗时同样取不到（0）就只显示 token，不拖一个空尾巴。
+     */
     static String usageText(Item item) {
         if (item == null || item.totalTokens <= 0) return "—";
-        return String.valueOf(item.totalTokens);
+        if (item.ms <= 0) return String.valueOf(item.totalTokens);
+        return Strings.get(R.string.capabilityprobe_085, item.totalTokens, durationText(item.ms));
+    }
+
+    /**
+     * 汇总表「用量」列：整份报告（四个模型项相加）的 token 数 + 总耗时。
+     * 与单项 {@link #usageText(Item)} 同一格式，列宽也对齐。
+     */
+    static String usageText(Report rep) {
+        if (rep == null || rep.totalTokens() <= 0) return "—";
+        long ms = rep.totalMs();
+        if (ms <= 0) return String.valueOf(rep.totalTokens());
+        return Strings.get(R.string.capabilityprobe_085, rep.totalTokens(), durationText(ms));
+    }
+
+    /** 测试耗时的短文案：不足 1 秒给毫秒，1 秒及以上给一位小数的秒。 */
+    static String durationText(long ms) {
+        if (ms < 1000) return ms + " ms";
+        long tenths = (ms + 50) / 100;
+        return (tenths / 10) + "." + (tenths % 10) + " s";
     }
 
     /** 合计消耗文案；没有用量时为空串。 */
