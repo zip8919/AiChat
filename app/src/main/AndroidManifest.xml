@@ -243,12 +243,6 @@
 
         <activity
             android:label="主题预览"
-            android:name="xyz.zip8919.app.aichat.ThemePreviewActivity"
-            android:exported="false"
-            android:configChanges="screenSize|orientation|keyboardHidden"/>
-
-        <activity
-            android:label="主题预览"
             android:name="xyz.zip8919.app.aichat.ThemeChatPreviewActivity"
             android:exported="false"
             android:configChanges="screenSize|orientation|keyboardHidden"/>
