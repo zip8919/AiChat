@@ -4,6 +4,7 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.AdapterView;
@@ -56,6 +57,10 @@ public class ModelEditActivity extends ThemedActivity {
     private LinearLayout testItems;
     /** 本次测试的 Token 合计（四项相加）；没有用量时隐藏。 */
     private TextView tokenTotal;
+    /** 四项表格下方的「重试未通过项」：四项里有多个失败时一次排队重测，不用逐项点。 */
+    private TextView retryAllBtn;
+    /** 批量重试队列：待重测的项下标，串行消费。 */
+    private final ArrayList<Integer> retryQueue = new ArrayList<Integer>();
 
     /** 一项测试对应的界面控件与最近一次结论的 Token。 */
     private static final class TestRow {
@@ -149,6 +154,7 @@ public class ModelEditActivity extends ThemedActivity {
                 if (busy) {
                     // 测试进行中（包括自动重试等待）再点一次 = 停止
                     running = false;
+                    retryQueue.clear();
                     testBtn.setText(Strings.get(R.string.capabilityprobe_058));
                 } else {
                     runTest();
@@ -177,6 +183,10 @@ public class ModelEditActivity extends ThemedActivity {
         }
     }
 
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
     /** 设置某一行尾的动作按钮（无 / 测试 / 重试 / 停止）的文案与显隐。 */
     private void setRowAction(int index, int action) {
         if (index < 0 || index >= rows.length) return;
@@ -186,6 +196,7 @@ public class ModelEditActivity extends ThemedActivity {
         String text = CapabilityProbe.actionText(action);
         r.retry.setText(text);
         r.retry.setVisibility(action == CapabilityProbe.ACTION_NONE ? View.GONE : View.VISIBLE);
+        if (!busy) updateRetryAll();
     }
 
     /** 把四项测试的结果行放进页面，初始状态都是「等待测试」。 */
@@ -223,8 +234,9 @@ public class ModelEditActivity extends ThemedActivity {
                     TestRow r = rows[idx];
                     if (r == null) return;
                     if (r.action == CapabilityProbe.ACTION_STOP) {
-                        // 正在测试/429 重试等待中：点一下立即停止
+                        // 正在测试/429 重试等待中：点一下立即停止（队列里的也一并停掉）
                         running = false;
+                        retryQueue.clear();
                         testBtn.setText(Strings.get(R.string.capabilityprobe_058));
                     } else if (r.action != CapabilityProbe.ACTION_NONE) {
                         retestItem(idx);
@@ -234,6 +246,16 @@ public class ModelEditActivity extends ThemedActivity {
             rows[i] = h;
             testItems.addView(row);
         }
+        retryAllBtn = new TextView(this);
+        retryAllBtn.setTextSize(13);
+        retryAllBtn.setGravity(Gravity.CENTER);
+        retryAllBtn.setPadding(0, dp(10), 0, dp(10));
+        retryAllBtn.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_PRIMARY));
+        retryAllBtn.setVisibility(View.GONE);
+        retryAllBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { retestFailed(); }
+        });
+        testItems.addView(retryAllBtn);
     }
 
     private void buildProviderSpinner() {
@@ -334,6 +356,75 @@ public class ModelEditActivity extends ThemedActivity {
             r.totalTokens = 0;
         }
         if (tokenTotal != null) tokenTotal.setVisibility(View.GONE);
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
+    }
+
+    /** 当前有几项还能重试（按行尾动作算）。 */
+    private int retryableCount() {
+        int n = 0;
+        for (int i = 0; i < rows.length; i++) {
+            TestRow r = rows[i];
+            if (r != null && r.action == CapabilityProbe.ACTION_RETRY) n++;
+        }
+        return n;
+    }
+
+    /** 刷新「重试未通过项」按钮：没有可重试的项就收起，测试中不显示。 */
+    private void updateRetryAll() {
+        if (retryAllBtn == null) return;
+        int n = (busy || running) ? 0 : retryableCount();
+        if (n <= 0) {
+            retryAllBtn.setVisibility(View.GONE);
+        } else {
+            retryAllBtn.setText(Strings.get(R.string.capabilityprobe_087, n));
+            retryAllBtn.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /**
+     * 一次重试所有还能重试的项（未通过 / 未判定 / 已停止 / 未配置 Key）：
+     * 逐项串行重测，跑完一项再接下一项（中途点测试按钮变成的「停止」随时可停）。
+     */
+    private void retestFailed() {
+        if (busy) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
+        final ArrayList<Integer> pending = new ArrayList<Integer>();
+        for (int i = 0; i < rows.length; i++) {
+            TestRow r = rows[i];
+            if (r != null && r.action == CapabilityProbe.ACTION_RETRY) pending.add(Integer.valueOf(i));
+        }
+        if (pending.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_088));
+            return;
+        }
+        retryQueue.clear();
+        retryQueue.addAll(pending);
+        retryNextQueued();
+    }
+
+    /** 取队列里下一项去重测；跑完后由 {@link #onRetestQueueIdle()} 接着走。 */
+    private void retryNextQueued() {
+        if (isFinishing() || retryQueue.isEmpty()) return;
+        if (busy) return;
+        int index = retryQueue.remove(0).intValue();
+        TestRow r = rows[index];
+        if (r == null) {
+            retryNextQueued();
+            return;
+        }
+        retestItem(index);
+    }
+
+    /** 单次重测结束（busy 已归 false）：队列里还有就接着跑下一项。 */
+    private void onRetestQueueIdle() {
+        if (retryQueue.isEmpty()) {
+            updateRetryAll();
+            return;
+        }
+        // 已经跑完的项从「可重试」转成结论；队列里已排好的照旧跑，不必重算
+        retryNextQueued();
     }
 
     /** 测试前的输入校验；通过返回提供商当前配置快照，否则提示并返回 null。 */
@@ -471,6 +562,7 @@ public class ModelEditActivity extends ThemedActivity {
                         applyTestResults(rep, modelId);
                         updateTokenTotal();
                         updateDefaultButton();
+                        updateRetryAll();
                     }
                 });
             }
@@ -493,14 +585,10 @@ public class ModelEditActivity extends ThemedActivity {
         } else {
             r.reply.setVisibility(View.GONE);
         }
-        StringBuilder note = new StringBuilder();
-        if (item.note != null && item.note.length() > 0) note.append(item.note);
-        if (item.ms > 0) {
-            if (note.length() > 0) note.append(" · ");
-            note.append(item.ms).append(" ms");
-        }
+        // 耗时已经进了用量列（usageText 带 ms/s），原因行不再重复显示它。
+        String note = item.note == null ? "" : item.note;
         if (note.length() > 0) {
-            r.note.setText(note.toString());
+            r.note.setText(note);
             r.note.setVisibility(View.VISIBLE);
         } else {
             r.note.setVisibility(View.GONE);
@@ -516,7 +604,11 @@ public class ModelEditActivity extends ThemedActivity {
 
     /** 单项重试：只重发这一项的请求，完成后把结论写回开关与已保存配置。 */
     private void retestItem(final int index) {
-        if (busy) return;
+        if (busy) {
+            // 正在测这一项时点别项的「重试」：明确告诉用户为什么没反应，别像按钮坏了
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
         final String model = nameEt.getText().toString().trim();
         final ProviderInfo p = readyProvider(model);
         if (p == null) return;
@@ -631,6 +723,7 @@ public class ModelEditActivity extends ThemedActivity {
                         }
                         updateTokenTotal();
                         updateDefaultButton();
+                        onRetestQueueIdle();
                     }
                 });
             }
