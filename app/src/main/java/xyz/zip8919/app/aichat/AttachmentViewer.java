@@ -561,13 +561,12 @@ final class AttachmentViewer {
             if (onFallback != null) onFallback.openWithSystem(it.url);
             return;
         }
-        Intent i = new Intent(activity, ThemePreviewActivity.class);
-        i.putExtra("theme_id", theme.id);
+        Intent i = ThemeChatPreviewActivity.newIntentForTheme(activity, theme.id);
         // 只读：这里的「应用」会把别人的主题装到本机，反馈页里不该给这个入口
-        i.putExtra(ThemePreviewActivity.EXTRA_READ_ONLY, true);
+        i.putExtra(ThemeChatPreviewActivity.EXTRA_READ_ONLY, true);
         // 主题名与简介写进预览页：进来先看到「这是哪一套、干什么用的」，再看配色
         String name = theme.name == null ? "" : theme.name.trim();
-        if (name.length() > 0) i.putExtra(ThemePreviewActivity.EXTRA_TITLE, name);
+        if (name.length() > 0) i.putExtra(ThemeChatPreviewActivity.EXTRA_TITLE, name);
         StringBuilder intro = new StringBuilder();
         String desc = theme.description == null ? "" : theme.description.trim();
         if (desc.length() > 0) intro.append(desc);
@@ -576,7 +575,7 @@ final class AttachmentViewer {
             if (intro.length() > 0) intro.append('\n');
             intro.append(Strings.get(R.string.feedbackdetailactivity_029, author));
         }
-        if (intro.length() > 0) i.putExtra(ThemePreviewActivity.EXTRA_DESCRIPTION, intro.toString());
+        if (intro.length() > 0) i.putExtra(ThemeChatPreviewActivity.EXTRA_DESCRIPTION, intro.toString());
         activity.startActivity(i);
     }
 
