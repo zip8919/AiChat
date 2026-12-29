@@ -277,9 +277,7 @@ public class ThemeManagerActivity extends ThemedActivity {
     }
 
     private void openPreview(Theme t) {
-        Intent i = new Intent(this, ThemePreviewActivity.class);
-        i.putExtra("theme_id", t.id);
-        startActivity(i);
+        startActivity(ThemeChatPreviewActivity.newIntentForTheme(this, t.id));
     }
 
     private void confirmDeleteOne(final Theme t) {
