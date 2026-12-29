@@ -24,10 +24,14 @@ import java.util.List;
 /**
  * 主题聊天预览页：用一套主题把聊天页里的各类控件按正常对话排一遍。
  *
- * <p>入口是 actheme 代码块右上角的「预览」：主题还没导入也能先看效果。页面结构与
- * 正常聊天页完全一致（{@link MessageHtmlRenderer#renderMessagesHtml} 渲染，
+ * <p>所有主题预览入口统一走这里：actheme 代码块右上角「预览」、外观页「预览」与
+ * 「预览效果」、主题管理里的「预览」、反馈附件里的主题只读预览。页面结构与正常
+ * 聊天页完全一致（{@link MessageHtmlRenderer#renderMessagesHtml} 渲染，
  * {@link MarkdownPipeline#buildThemePreviewPage} 拼页），只是样式换成这份主题，
  * 交互脚本换成空桥（{@link RendererAssets#PREVIEW_STUB_JS}），点了不写任何数据。
+ *
+ * <p>预览页保留原预览页的交互：浅色 / 深色切换、当前主题 ↔ 内置默认对照、按传入
+ * 显示比例渲染、只读模式下不出现「应用此主题」、标题与说明行。
  *
  * <p>不改当前外观、不落盘主题文件：纯预览，退出即结束。
  */
@@ -35,6 +39,14 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
 
     static final String EXTRA_THEME_TEXT = "theme_text";
     static final String EXTRA_THEME_ID = "theme_id";
+    /** 只读预览（反馈附件里的主题）：不提供「应用此主题」，看完即走。 */
+    static final String EXTRA_READ_ONLY = "read_only";
+    /** 预览页标题（主题名）。不传时用主题自己的名字。 */
+    static final String EXTRA_TITLE = "theme_title";
+    /** 标题下方的一行说明（主题简介、作者）。 */
+    static final String EXTRA_DESCRIPTION = "theme_description";
+    /** 显示比例：仅用于「预览效果」入口，按该比例渲染字号，不改全局设置。 */
+    static final String EXTRA_PERCENT = "percent";
 
     /** 打开预览页：主题文本走 {@link CodePayload}，大主题不会撑爆 Intent 事务。 */
     static Intent newIntent(Context ctx, String themeText) {
@@ -43,7 +55,7 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
         return it;
     }
 
-    /** 按主题 id 打开预览页（外观页「预览」入口）：含内置主题与已保存的自定义主题。 */
+    /** 按主题 id 打开预览页（外观页「预览」/ 主题管理等入口）：含内置与已保存的自定义主题。 */
     static Intent newIntentForTheme(Context ctx, String themeId) {
         Intent it = new Intent(ctx, ThemeChatPreviewActivity.class);
         it.putExtra(EXTRA_THEME_ID, themeId == null ? "" : themeId);
@@ -56,20 +68,34 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
     private boolean darkMode;
     private WebView web;
     private TextView titleView;
+    private TextView descView;
     private Button modeBtn;
+    private Button sourceBtn;
+    private Button applyBtn;
     private String sampleImage;
+    private boolean readOnly;
+    /** 「当前主题 ↔ 内置默认」对照：旧预览页就有，用来判断这套主题相对默认改了什么。 */
+    private boolean useTheme = true;
+    private int percent = 100;
+    private String customTitle;
+    private String customDesc;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_theme_chat_preview);
         String text = CodePayload.read(getIntent(), EXTRA_THEME_TEXT);
-        // 入口二：外观页按主题 id 打开，直接取仓库里已解析好的主题（内置与已保存的都算）
+        // 入口二：按主题 id 打开（外观页预览 / 主题管理 / 反馈只读）。
+        // id 为空（外观页显示「内置默认外观」）或该主题已丢失时回退到内置默认，
+        // 不能因为没选主题就弹「无法打开主题预览」把用户挡在门外。
         Theme fromId = null;
         if (text == null || text.trim().length() == 0) {
             String themeId = getIntent().getStringExtra(EXTRA_THEME_ID);
             if (themeId != null && themeId.length() > 0) {
                 fromId = ThemeRepository.getInstance().active(themeId);
+            }
+            if (fromId == null) {
+                fromId = ThemeRepository.getInstance().find(BuiltinThemes.ID_DEFAULT);
             }
         }
         ThemeValidator.Result vr = null;
@@ -86,6 +112,10 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
             return;
         }
         theme = fromId != null ? fromId : vr.theme;
+        readOnly = getIntent().getBooleanExtra(EXTRA_READ_ONLY, false);
+        percent = AppearanceState.clampPercent(getIntent().getIntExtra(EXTRA_PERCENT, 100));
+        customTitle = getIntent().getStringExtra(EXTRA_TITLE);
+        customDesc = getIntent().getStringExtra(EXTRA_DESCRIPTION);
         boolean appDark = false;
         try {
             appDark = AppearanceManager.getInstance(this).isDark();
@@ -95,12 +125,28 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
         darkMode = appDark ? theme.hasDark : !theme.hasLight;
 
         titleView = (TextView) findViewById(R.id.tcp_title);
+        descView = (TextView) findViewById(R.id.tcp_desc);
         modeBtn = (Button) findViewById(R.id.tcp_mode);
+        sourceBtn = (Button) findViewById(R.id.tcp_source);
+        applyBtn = (Button) findViewById(R.id.tcp_apply);
         Button back = (Button) findViewById(R.id.tcp_back);
         web = (WebView) findViewById(R.id.tcp_webview);
-        if (theme.name != null && theme.name.trim().length() > 0) {
+        if (customTitle != null && customTitle.trim().length() > 0) {
+            titleView.setText(customTitle.trim());
+        } else if (theme.name != null && theme.name.trim().length() > 0) {
             titleView.setText(theme.name.trim());
         }
+        if (percent != 100) {
+            titleView.setText(Strings.get(R.string.themepreviewactivity_002, percent));
+        }
+        if (customDesc != null && customDesc.trim().length() > 0) {
+            descView.setText(customDesc.trim());
+            descView.setVisibility(View.VISIBLE);
+        }
+        // 应用按钮只在「按主题 id 打开、且不是只读」时出现：
+        // 代码块里的主题还没保存成文件（没有 id），反馈里的只读预览不该改本机主题
+        boolean canApply = !readOnly && theme.id != null && theme.id.length() > 0;
+        if (!canApply) applyBtn.setVisibility(View.GONE);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
@@ -110,6 +156,17 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
             public void onClick(View v) {
                 darkMode = !darkMode;
                 render();
+            }
+        });
+        sourceBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                useTheme = !useTheme;
+                render();
+            }
+        });
+        applyBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                applyTheme();
             }
         });
 
@@ -124,6 +181,8 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
         st.setSupportZoom(false);
         st.setLoadWithOverviewMode(true);
         st.setUseWideViewPort(true);
+        // 显示比例跟随传入的 percent：与聊天页同一个 setTextZoom 口径
+        WebViewRefresher.applyInitialZoom(web, percent);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -134,34 +193,57 @@ public class ThemeChatPreviewActivity extends ThemedActivity {
         render();
     }
 
+    /** 「应用此主题」：只改当前选中的主题，不改全局其它外观项。 */
+    private void applyTheme() {
+        if (theme == null || theme.id == null || theme.id.length() == 0) {
+            AcToast.show(this, Strings.get(R.string.themepreviewactivity_003));
+            return;
+        }
+        AppearanceManager am = AppearanceManager.getInstance(this);
+        am.setThemeId(theme.id);
+        AcToast.show(this, Strings.get(R.string.themepreviewactivity_004));
+        finish();
+    }
+
     private void render() {
         if (theme == null || web == null) return;
         modeBtn.setText(darkMode
                 ? Strings.get(R.string.themepreviewactivity_005)
                 : Strings.get(R.string.themepreviewactivity_006));
+        sourceBtn.setText(useTheme
+                ? Strings.get(R.string.themepreviewactivity_007)
+                : Strings.get(R.string.themepreviewactivity_008));
+        Theme shown = activeTheme();
         try {
-            web.setBackgroundColor(tokenColor(ThemeTokens.AC_BG));
+            web.setBackgroundColor(tokenColor(shown, ThemeTokens.AC_BG));
         } catch (Throwable ignored) {
         }
-        String body = MessageHtmlRenderer.renderMessagesHtml(buildMessages(), 0, this);
-        String css = ThemeCssBuilder.themeStyleContent(theme, darkMode);
-        String fontCss = ThemeCssBuilder.fontStyleContent(theme);
+        String body = MessageHtmlRenderer.renderMessagesHtml(buildMessages(shown), 0, this);
+        String css = ThemeCssBuilder.themeStyleContent(shown, darkMode);
+        String fontCss = ThemeCssBuilder.fontStyleContent(shown);
         String page = MarkdownPipeline.buildThemePreviewPage(body, css, fontCss);
         web.loadDataWithBaseURL(null, page, "text/html", "UTF-8", null);
     }
 
+    /** 当前实际用于渲染的主题：对照「内置默认」时换回内置默认那套。 */
+    private Theme activeTheme() {
+        if (useTheme) return theme;
+        Theme def = ThemeRepository.getInstance().find(BuiltinThemes.ID_DEFAULT);
+        return def != null ? def : theme;
+    }
+
     /** 与 {@link ThemeCssBuilder} 同一口径取主题色，给原生背景用。 */
-    private int tokenColor(String token) {
-        String v = theme.hasMode(darkMode) ? theme.valueFor(token, darkMode) : null;
+    private int tokenColor(Theme t, String token) {
+        String v = t != null && t.hasMode(darkMode) ? t.valueFor(token, darkMode) : null;
         if (v == null || v.length() == 0) v = ThemeResolver.builtinValue(token, darkMode);
         Integer c = ThemeTokens.parseColor(v);
         return c == null ? ThemeTokens.defaultColor(token, darkMode) : c.intValue();
     }
 
     /** 造一小组示例消息：气泡、附件、思考块、各类工具卡片、表格、列表、代码块、错误卡。 */
-    private List<Message> buildMessages() {
+    private List<Message> buildMessages(Theme t) {
         List<Message> list = new ArrayList<Message>();
-        sampleImage = makeSamplePng(tokenColor(ThemeTokens.AC_ACCENT));
+        sampleImage = makeSamplePng(tokenColor(t, ThemeTokens.AC_ACCENT));
 
         // 1) 用户消息 + 文本附件 + 图片附件
         Message user = new Message();
