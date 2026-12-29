@@ -2190,7 +2190,7 @@
     <string name="renderer_001">复制</string>
     <string name="renderer_002">已复制</string>
     <string name="renderer_003">保存</string>
-    <string name="renderer_004">导入主题</string>
+    <string name="renderer_004">导入</string>
     <string name="renderer_005">已导入</string>
     <string name="renderer_006">运行</string>
     <string name="renderer_007">预览</string>
@@ -2581,6 +2581,10 @@
     <string name="capabilityprobe_082">模型没有思考内容，无需关闭</string>
     <string name="capabilityprobe_083">模型没有思考内容，关闭字段被端点拒绝也不影响使用</string>
     <string name="capabilityprobe_084">未配置 Key，请在提供商设置里补上</string>
+    <string name="capabilityprobe_085">%1$d tok · %2$s</string>
+    <string name="capabilityprobe_086">—</string>
+    <string name="capabilityprobe_087">重试未通过项（%1$d 个）</string>
+    <string name="capabilityprobe_088">没有需要重试的项目</string>
     <string name="modeleditactivity_048">还未测试连通性</string>
     <string name="modeleditactivity_049">可以先测试连通性，确认基础对话、工具调用、视觉与关闭思考是否可用；也可以跳过并保存。</string>
     <string name="modeleditactivity_050">跳过并保存</string>
