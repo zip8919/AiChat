@@ -49,7 +49,8 @@ final class ProbeResultTable {
 
     private static final int COL_MODEL_DP = 108;
     private static final int COL_ITEM_DP = 30;
-    private static final int COL_USAGE_DP = 62;
+    /** 用量列：token 数 + 耗时（如「128 tok · 1.2s」），比原来只放数字宽一档。 */
+    private static final int COL_USAGE_DP = 96;
 
     private ProbeResultTable() {
     }
@@ -125,8 +126,7 @@ final class ProbeResultTable {
                 }
                 line.addView(cell(ctx, icon, COL_ITEM_DP, color, Gravity.CENTER, true));
             }
-            String usage = ok && row.rep.totalTokens() > 0
-                    ? String.valueOf(row.rep.totalTokens()) : "—";
+            String usage = ok ? CapabilityProbe.usageText(row.rep) : "—";
             line.addView(cell(ctx, usage, COL_USAGE_DP, secondary, Gravity.RIGHT, false));
             table.addView(line);
             if (r < rows.size() - 1) {
