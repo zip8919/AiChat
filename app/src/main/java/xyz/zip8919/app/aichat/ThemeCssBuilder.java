@@ -221,8 +221,13 @@ final class ThemeCssBuilder {
         // --- 代码块与代码块按钮 ---
         s.append("pre{background:").append(codeBg).append(";border-color:").append(border).append(";}");
         s.append("pre code,code{color:").append(codeText).append(";background:transparent;}");
+        // 代码块右上角的按钮（复制 / 保存 / 导入 / 预览 / 运行）底色不能写 codeBg：
+        // 它们绝对定位在 pre 里，底色与 pre 一模一样时按钮就「融进背景」看不见了
+        // （用户报的「主题的代码块预览按钮没有主题样式」就是这个）。改用 surface
+        // ——深色下比 codeBg 亮一档、浅色下是白，与 codeBg（浅灰）都有明确区分。
+        // 只用 background 不改 border-radius/padding：主题用户 CSS 仍可在其后覆盖。
         s.append("pre .lang-tag,pre .copy-btn,pre .save-btn,pre .import-btn,")
-         .append("pre .preview-btn,pre .theme-preview-btn,pre .run-btn{background:").append(codeBg)
+         .append("pre .preview-btn,pre .theme-preview-btn,pre .run-btn{background:").append(surface)
          .append(";border-color:").append(border).append(";color:").append(text2).append(";}");
         // 深色下语法高亮原色（多为深蓝/深红）在深底上不可读，统一按 token 提亮
         s.append(".tk-kw,.tk-op{color:").append(danger).append(";}");
