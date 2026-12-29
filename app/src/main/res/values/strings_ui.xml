@@ -1571,7 +1571,6 @@
     <string name="thememanageractivity_070">确定</string>
     <string name="thememanageractivity_071">请先填一个名称</string>
     <string name="thememanageractivity_072">取消</string>
-    <string name="themepreviewactivity_001">Spinner 选中态</string>
     <string name="themepreviewactivity_002">主题预览 · 显示 %1$d%%</string>
     <string name="themepreviewactivity_003">当前没有自定义主题可应用</string>
     <string name="themepreviewactivity_004">已应用，返回外观页后点保存才会写盘</string>
@@ -1579,9 +1578,6 @@
     <string name="themepreviewactivity_006">浅色 ⇄</string>
     <string name="themepreviewactivity_007">当前主题 ⇄</string>
     <string name="themepreviewactivity_008">内置默认 ⇄</string>
-    <string name="themepreviewactivity_009">&lt;div class=\'b\'&gt;用户：消息气泡在 WebView 里的样子&lt;/div&gt;</string>
-    <string name="themepreviewactivity_010">&lt;div&gt;AI：这是一段回复，含 &lt;a href=\'#\'&gt;链接&lt;/a&gt; 与代码块。&lt;/div&gt;</string>
-    <string name="themepreviewactivity_011">&lt;pre&gt;val x = 1  // 代码块样例&lt;/pre&gt;</string>
     <string name="themeprompttemplateactivity_001">主题生成提示词</string>
     <string name="themeprompttemplateactivity_003">已保存。模板没有 {desc}，需求会自动追加到末尾</string>
     <string name="themeprompttemplateactivity_004">已保存预设</string>
@@ -2122,19 +2118,6 @@
     <string name="activity_theme_edit_013">另存为</string>
     <string name="activity_theme_edit_014">生成提示词</string>
     <string name="activity_theme_edit_015">保存主题</string>
-    <string name="activity_theme_preview_001">浅色</string>
-    <string name="activity_theme_preview_002">当前主题</string>
-    <string name="activity_theme_preview_003">主题预览</string>
-    <string name="activity_theme_preview_004">组标题卡片</string>
-    <string name="activity_theme_preview_005">普通说明文字，用于观察次要文字颜色</string>
-    <string name="activity_theme_preview_006">普通按钮</string>
-    <string name="activity_theme_preview_007">主色按钮</string>
-    <string name="activity_theme_preview_008">输入框示例</string>
-    <string name="activity_theme_preview_009">开关示例</string>
-    <string name="activity_theme_preview_010">用户气泡：这是一条用户发出的消息</string>
-    <string name="activity_theme_preview_011">AI 气泡：这是一段回复，包含链接与代码块</string>
-    <string name="activity_theme_preview_012">val x = 1  // 代码块样例</string>
-    <string name="activity_theme_preview_013">ⓘ 说明行：主题只覆盖颜色与字体，不改布局</string>
     <string name="activity_theme_preview_014">应用此主题</string>
     <string name="activity_theme_preview_015">返回</string>
     <string name="activity_theme_prompt_001">占位符（生成时替换，共 19 个）：\n{desc} —— 你的主题需求，必填；模板里没写会自动追加到末尾。\n设备：{android} 系统版本 · {api} API 级别 · {model} 机型 · {brand} 厂商 · {cpu_abi} CPU 架构 · {app_version} 应用版本 · {app_package} 包名 · {locale} 语言 · {ua} User-Agent · {webview} WebView 版本\n屏幕：{screen} 分辨率 · {density} 屏幕密度\n时间：{date} 日期 · {time} 时间 · {datetime} 日期+时间 · {weekday} 星期 · {timezone} 时区\n存储：{free_storage} 可用空间\n\n改坏了不影响已有主题。</string>
