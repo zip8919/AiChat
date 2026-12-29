@@ -36,12 +36,13 @@
             android:textColor="@color/text_secondary"
             android:text="" />
 
-        <!-- 表格的「用量」列：本次该项合计 token 数 -->
+        <!-- 表格的「用量」列：token 数 + 该项耗时（如「128 tok · 1.2s」）。
+             权重 3 才放得下；与表头 tableHead 的 4:3:3 对应 -->
         <TextView
             android:id="@+id/mt_usage"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="2"
+            android:layout_weight="3"
             android:gravity="right"
             android:singleLine="true"
             android:ellipsize="end"
