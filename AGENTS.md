@@ -301,7 +301,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 
 | 想改的东西 | 打开 |
 |---|---|
-| 查看器 / 主题预览「点了之后多久才有反应」 | `ViewerController.showOpening` / `pageBusy` + `RendererAssets` 的 `__acOpen*`（页面侧转圈）+ `ThemePreviewActivity.beginDemo` + `PressFeedback` |
+| 查看器 / 主题预览「点了之后多久才有反应」 | `ViewerController.showOpening` / `pageBusy` + `RendererAssets` 的 `__acOpen*`（页面侧转圈）+ `ThemeChatPreviewActivity` 首帧结构 + `PressFeedback` |
 | 请求体字段 / 参数 | `ChatTransport.buildRequestBody` |
 | 支持新的流式事件格式 | `SseRound` |
 | 工具执行策略、上限、失败占位 | `ToolExecutor` |
@@ -356,7 +356,7 @@ Android/data/xyz.zip8919.app.aichat/files/
 | 在非聊天界面查看某条对话 | `ConversationManagerActivity` 带 `EXTRA_VIEW_ONLY` 进入只查看模式，内容由 `ConversationReader` 画在原页（`buildConversationHtml(..., readOnly=true)` 生成的只读页面，明暗切换时整块重建，改字号只走 textZoom）；不要改回「切到主界面」，主界面是栈底页面，返回键会直接退出应用。`ConversationReader.create()` 只搭控件、不挂父容器，挂载与 `LayoutParams` 由调用页负责——两边各 `addView` 一次会让同一个 View 有两个父容器，`onCreate` 直接抛 `IllegalStateException`，表现为「点开就闪退」 |
 | 反馈详情里的 `.actheme` | 标题与简介取「附件原文 → 本机同名主题 → 反馈正文里的主题全文 → 正文文字里的名字/作者/说明」，四步都取不到才只显示文件名；预览页接收 `EXTRA_TITLE` / `EXTRA_DESCRIPTION`，进来先看到是哪一套 |
 | 从只查看页回主界面 | 标题栏「在主页面打开」→ `MainActivity` 带 `CLEAR_TOP \| SINGLE_TOP` + `EXTRA_CLOSE_UPPER`，`closeUpperScreens()` 收尾。不要用 `REORDER_TO_FRONT`：中间页会全留在栈里，返回又一层层弹回来 |
-| 反馈详情里的 `.actheme` 附件 | 不按文本预览（直链是二进制、`/api/preview` 对 `.actheme` 返回空 text）；`AttachmentViewer.openTheme` 下载后按 `ThemeValidator` 解析，临时落盘到主题目录再用 `ThemePreviewActivity` 只读预览，退出即删 |
+| 反馈详情里的 `.actheme` 附件 | 不按文本预览（直链是二进制、`/api/preview` 对 `.actheme` 返回空 text）；`AttachmentViewer.openTheme` 下载后按 `ThemeValidator` 解析，临时落盘到主题目录再用 `ThemeChatPreviewActivity` 只读预览，退出即删 |
 
 ## 11. 开发规范
 
