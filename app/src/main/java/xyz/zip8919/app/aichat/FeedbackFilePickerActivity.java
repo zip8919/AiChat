@@ -45,7 +45,7 @@ import java.util.List;
  * 要先写一份打码副本，放在主线程做会让界面顿一下，放大文件时更明显。
  *
  * <p>两个轻量预览：会话沿用存储页的详情弹窗（条数 / 体积 / 时间，可跳去查看），
- * 主题直接进 {@link ThemePreviewActivity} 的只读模式，不另写一套预览。
+ * 主题直接进 {@link ThemeChatPreviewActivity} 的只读模式，不另写一套预览。
  */
 public class FeedbackFilePickerActivity extends ThemedActivity {
 
@@ -674,9 +674,8 @@ public class FeedbackFilePickerActivity extends ThemedActivity {
             AcToast.show(this, Strings.get(R.string.feedbackfilepickeractivity_033));
             return;
         }
-        Intent i = new Intent(this, ThemePreviewActivity.class);
-        i.putExtra("theme_id", id);
-        i.putExtra(ThemePreviewActivity.EXTRA_READ_ONLY, true);
+        Intent i = ThemeChatPreviewActivity.newIntentForTheme(this, id);
+        i.putExtra(ThemeChatPreviewActivity.EXTRA_READ_ONLY, true);
         startActivity(i);
     }
 
