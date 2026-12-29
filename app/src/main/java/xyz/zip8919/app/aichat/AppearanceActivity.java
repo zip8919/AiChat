@@ -498,8 +498,9 @@ public class AppearanceActivity extends ThemedActivity {
                 PressFeedback.openAfterTap(v, new Runnable() {
                     public void run() {
                         if (isFinishing()) return;
-                        Intent i = new Intent(AppearanceActivity.this, ThemePreviewActivity.class);
-                        i.putExtra("percent", am.getDisplayPercent());
+                        Intent i = ThemeChatPreviewActivity.newIntentForTheme(
+                                AppearanceActivity.this, am.getThemeId());
+                        i.putExtra(ThemeChatPreviewActivity.EXTRA_PERCENT, am.getDisplayPercent());
                         startActivity(i);
                     }
                 });
