@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -96,6 +97,8 @@ public class ModelConfigActivity extends ThemedActivity {
     private List<ProbeResultTable.Row> probeRows;
     /** 最近一次批量测试的失败/未得出结论计数（测试中查看时取最新值）。 */
     private AtomicInteger probeFail;
+    /** 详情弹窗底部的「重试未通过项」按钮：跑完后出现，点一下把所有可重试项串行重跑。 */
+    private TextView retryAllBtn;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -910,6 +913,7 @@ public class ModelConfigActivity extends ThemedActivity {
     /** 确认之后真正开始：先建详情弹窗，再起线程。 */
     private void runBatchProbe(final List<String> targets, int validTotal) {
         probing.set(true);
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
         probeTotal = validTotal;
         probeDone = 0;
         modelTestAll.setText(Strings.get(R.string.modelconfigactivity_080));
@@ -1041,6 +1045,7 @@ public class ModelConfigActivity extends ThemedActivity {
                             probeView.finishRun();
                             probeView.refreshRetryButtons();
                         }
+                        updateRetryAllButton();
                         if (probeDialog != null && probeDialog.isShowing()) {
                             android.widget.Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
                             if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
@@ -1084,6 +1089,19 @@ public class ModelConfigActivity extends ThemedActivity {
             ModelInfo m = cfg.findModel(key);
             blocks.add(probeView.addBlock(key, m == null ? key : m.label()));
         }
+        // 详情底部常驻「重试未通过项」：测试结束后不必先进结果页，详情里就能把所有
+        // 未通过 / 未判定 / 已停止的项排队重跑一遍（也可以继续点单行的「重试」）。
+        // 测试进行中隐藏，免得跟正在跑的批量抢同一条线程。
+        retryAllBtn = new TextView(this);
+        retryAllBtn.setTextSize(13);
+        retryAllBtn.setGravity(Gravity.CENTER);
+        retryAllBtn.setPadding(0, dp(10), 0, dp(10));
+        retryAllBtn.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_PRIMARY));
+        retryAllBtn.setVisibility(View.GONE);
+        retryAllBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { retryFailedBatch(); }
+        });
+        box.addView(retryAllBtn);
         final AlertDialog d = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.modelconfigactivity_110))
                 .setView(sv)
@@ -1147,6 +1165,7 @@ public class ModelConfigActivity extends ThemedActivity {
             }
         }
         probing.set(true);
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
         if (probeDialog != null && probeDialog.isShowing()) {
             Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
             if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_097));
@@ -1214,11 +1233,176 @@ public class ModelConfigActivity extends ThemedActivity {
                             Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
                             if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
                         }
+                        updateRetryAllButton();
                         reloadModels();
                     }
                 });
             }
         }, "aichat-retry-batch-item").start();
+    }
+
+    /**
+     * 批量重试所有「可重试」的项：把详情里判定为未通过 / 未判定 / 已停止 / 未配置 Key 的项
+     * 排队，按界面顺序串行重跑。以前只能逐项点「重试」，弹窗里错几次就得点几次、还一次
+     * 只允许跑一项；现在一个入口把剩下的全部跑完，中途点「停止」同样会立刻收手。
+     *
+     * <p>串行而不是并发：4.4 上几个 HTTPS 握手同时跑就卡，也更容易撞 429。
+     */
+    private void retryFailedBatch() {
+        if (probing.get()) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_053));
+            return;
+        }
+        if (probeView == null) return;
+        final List<ProbeDetailView.Pending> pending = probeView.retryableItems();
+        if (pending.isEmpty()) {
+            AcToast.show(this, Strings.get(R.string.capabilityprobe_088));
+            return;
+        }
+        probing.set(true);
+        if (retryAllBtn != null) retryAllBtn.setVisibility(View.GONE);
+        if (probeDialog != null && probeDialog.isShowing()) {
+            Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_097));
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                for (int n = 0; n < pending.size(); n++) {
+                    if (!probing.get() || isFinishing()) break;
+                    final ProbeDetailView.Pending pd = pending.get(n);
+                    final ModelInfo m = cfg.findModel(pd.key);
+                    if (m == null) continue;
+                    final ProbeDetailView.Block blk = probeView == null ? null : probeView.find(pd.key);
+                    if (blk == null) continue;
+                    final ProviderInfo p = cfg.getProvider(m.provider);
+                    if (p == null) continue;
+                    final int index = pd.index;
+                    final boolean[] follow = new boolean[CapabilityProbe.ITEM_COUNT];
+                    if (index == CapabilityProbe.ITEM_BASIC) {
+                        for (int j = CapabilityProbe.ITEM_BASIC + 1; j < CapabilityProbe.ITEM_COUNT; j++) {
+                            follow[j] = blk.items[j] == null || blk.items[j].skipped;
+                        }
+                    }
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (isFinishing() || probeView == null) return;
+                            probeView.reset(blk, index);
+                        }
+                    });
+                    final ProviderInfo snap = p.copy();
+                    final List<CapabilityProbe.Item> results;
+                    results = CapabilityProbe.probeItemAndFollow(snap, m.name, index, follow,
+                            new CapabilityProbe.Listener() {
+                                public void onItemStart(final int i) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing() || probeView == null) return;
+                                            probeView.reset(blk, i);
+                                        }
+                                    });
+                                }
+
+                                public void onItemReply(final int i, final String reply) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing() || probeView == null) return;
+                                            probeView.reply(blk, i, reply);
+                                        }
+                                    });
+                                }
+
+                                public void onItemDone(final int i, final CapabilityProbe.Item it) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing() || probeView == null) return;
+                                            probeView.done(blk, i, it);
+                                        }
+                                    });
+                                }
+
+                                public void onItemRetryWait(final int i, final int code,
+                                        final int retry, final int max, final long delayMs) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (isFinishing() || probeView == null) return;
+                                            probeView.waiting(blk, i,
+                                                    CapabilityProbe.retryWaitText(code, retry, max, delayMs));
+                                        }
+                                    });
+                                }
+                            }, new CapabilityProbe.Stop() {
+                                public boolean stopped() { return !probing.get(); }
+                            });
+                    for (int k = 0; k < results.size(); k++) {
+                        CapabilityProbe.Item item = results.get(k);
+                        if (item.pass != null) CapabilityProbe.applyItem(m, item);
+                    }
+                    cfg.bumpProbeRevision();
+                    cfg.save();
+                }
+                probing.set(false);
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        if (probeDialog != null && probeDialog.isShowing() && probeView != null) {
+                            probeView.finishRun();
+                            probeView.refreshRetryButtons();
+                            Button pb = probeDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                            if (pb != null) pb.setText(Strings.get(R.string.modelconfigactivity_130));
+                        }
+                        updateRetryAllButton();
+                        reloadModels();
+                        // 重试把某些项从红变绿以后，旧的结果行还停在重试前：重算一次，
+                        // 从「查看结果」再进来的表与汇总行才对得上。
+                        refreshProbeRowsAfterRetry();
+                    }
+                });
+            }
+        }, "aichat-retry-batch-all").start();
+    }
+
+    /**
+     * 批量重试结束：按详情里最新的每项结论回填 {@link #probeRows} 的对应行并重算失败数，
+     * 这样「查看结果」重开的表与列表进度行显示的是重试后的结论。
+     */
+    private void refreshProbeRowsAfterRetry() {
+        if (probeRows == null || probeView == null) return;
+        List<ProbeResultTable.Row> snapshot;
+        synchronized (probeRows) {
+            snapshot = new ArrayList<ProbeResultTable.Row>(probeRows);
+        }
+        int failCount = 0;
+        for (int i = 0; i < snapshot.size(); i++) {
+            ProbeResultTable.Row row = snapshot.get(i);
+            if (row == null || row.rep == null) {
+                failCount++;
+                continue;
+            }
+            CapabilityProbe.Report rep = row.rep;
+            // 结果行与详情块一一对应、同顺序（都按 targets 建）：按序号取块，
+            // 不用显示名去找——两个模型重名时按名字会错配。
+            ProbeDetailView.Block blk = i < probeView.blockCount()
+                    ? probeView.blockAt(i) : null;
+            if (blk != null) {
+                for (int j = 0; j < CapabilityProbe.ITEM_COUNT; j++) {
+                    if (blk.items[j] != null) rep.items[j] = blk.items[j];
+                }
+            }
+            if (CapabilityProbe.failed(rep)) failCount++;
+        }
+        if (probeFail != null) probeFail.set(failCount);
+    }
+
+    /** 按详情里当前可重试的项数刷新底部按钮：0 个就收起，测试中不显示。 */
+    private void updateRetryAllButton() {
+        if (retryAllBtn == null) return;
+        int n = (probeView == null || probing.get()) ? 0 : probeView.retryableItems().size();
+        if (n <= 0) {
+            retryAllBtn.setVisibility(View.GONE);
+        } else {
+            retryAllBtn.setText(Strings.get(R.string.capabilityprobe_087, n));
+            retryAllBtn.setVisibility(View.VISIBLE);
+        }
     }
 
     private int dp(int v) {
@@ -1359,10 +1543,20 @@ public class ModelConfigActivity extends ThemedActivity {
             copy = new ArrayList<ProbeResultTable.Row>(rows);
         }
         final AlertDialog testDialog = probeDialog;
-        AcDialog.builder(this)
+        // 有没有可重试的项，决定是否给「重试未通过项」入口：全部通过就不必多一个按钮
+        final int retryCount = probeView == null ? 0 : probeView.retryableItems().size();
+        AlertDialog.Builder builder = AcDialog.builder(this)
                 .setTitle(Strings.get(R.string.modelconfigactivity_129))
-                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, copy))
-                .setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
+                .setView(ProbeResultTable.build(this, summaryLine, tokenLine, copy));
+        if (retryCount > 0 && !probing.get()) {
+            builder.setNeutralButton(Strings.get(R.string.capabilityprobe_087, retryCount),
+                    new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            retryFailedBatch();
+                        }
+                    });
+        }
+        builder.setNegativeButton(Strings.get(R.string.capabilityprobe_067), null)
                 .setPositiveButton(Strings.get(R.string.modelconfigactivity_130),
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d, int w) {
