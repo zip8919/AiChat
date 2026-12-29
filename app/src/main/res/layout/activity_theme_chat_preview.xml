@@ -48,9 +48,47 @@
             android:text="@string/themepreviewactivity_005" />
     </LinearLayout>
 
+    <!-- 第二行：当前主题 ↔ 内置默认 对照（旧预览页的切换按钮，保留） -->
+    <Button
+        android:id="@+id/tcp_source"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="4dp"
+        android:layout_marginRight="4dp"
+        android:minHeight="44dp"
+        android:padding="4dp"
+        android:singleLine="true"
+        android:textSize="12sp"
+        android:text="@string/themepreviewactivity_007" />
+
+    <!-- 主题说明（反馈附件里的简介、作者）：只有传了才显示 -->
+    <TextView
+        android:id="@+id/tcp_desc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="4dp"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <WebView
         android:id="@+id/tcp_webview"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
+
+    <!-- 应用此主题：只读预览（反馈附件）时隐藏 -->
+    <Button
+        android:id="@+id/tcp_apply"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="8dp"
+        android:minHeight="44dp"
+        android:singleLine="true"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:text="@string/activity_theme_preview_014" />
 </LinearLayout>
