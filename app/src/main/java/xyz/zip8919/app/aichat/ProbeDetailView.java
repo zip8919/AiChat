@@ -120,6 +120,45 @@ final class ProbeDetailView {
         for (int i = 0; i < blocks.size(); i++) showRetryForFailed(blocks.get(i));
     }
 
+    /** 一条「待重试」：哪个模型的哪一项。批量重试按界面顺序逐条排队。 */
+    static final class Pending {
+        final String key;
+        final int index;
+
+        Pending(String key, int index) {
+            this.key = key;
+            this.index = index;
+        }
+    }
+
+    /**
+     * 收集「可以重试」的项（未通过 / 未判定 / 已停止 / 未配置 Key 的项），
+     * 批量重试时一次性把这些项按原来的顺序重新跑一遍。
+     *
+     * <p>没有结论对象（{@code items[i] == null}）但本轮已停止的块也要收进来：
+     * 它在界面上显示的是「已停止 · 重试」，本来就能单条点，批量重试同样要覆盖。
+     *
+     * @return 模型 key 与项下标的配对，按界面顺序；空表示没有可重试的项
+     */
+    List<Pending> retryableItems() {
+        List<Pending> out = new ArrayList<Pending>();
+        for (int i = 0; i < blocks.size(); i++) {
+            Block b = blocks.get(i);
+            if (b.noKey) {
+                // 未配置 Key 的块：四项都标着「未配置 Key」，补好 Key 后批量重试也只重测
+                // 「基础连通」——基础过了后面三项才有意义，逐项全塞进去等于白跑请求
+                out.add(new Pending(b.key, CapabilityProbe.ITEM_BASIC));
+                continue;
+            }
+            for (int j = 0; j < CapabilityProbe.ITEM_COUNT; j++) {
+                if (b.action[j] == CapabilityProbe.ACTION_RETRY) {
+                    out.add(new Pending(b.key, j));
+                }
+            }
+        }
+        return out;
+    }
+
     /**
      * 未配置 Key：四个子项直接标成「未配置 Key」（不再停在「等待测试」），行尾给「重试」——
      * 用户去补好 Key 后，不必重新批量测试也能在这一行单独重测；不发请求，消耗为 0。
@@ -184,7 +223,7 @@ final class ProbeDetailView {
         int color = ThemeTokens.get(ctx, ThemeTokens.AC_TEXT_SECONDARY);
         row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_060), 4f, color, Gravity.LEFT));
         row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_061), 3f, color, Gravity.LEFT));
-        row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_062), 2f, color, Gravity.RIGHT));
+        row.addView(headCell(ctx, Strings.get(R.string.capabilityprobe_062), 3f, color, Gravity.RIGHT));
         return row;
     }
 
@@ -312,6 +351,14 @@ final class ProbeDetailView {
             if (key.equals(blocks.get(i).key)) return blocks.get(i);
         }
         return null;
+    }
+
+    int blockCount() {
+        return blocks.size();
+    }
+
+    Block blockAt(int i) {
+        return i >= 0 && i < blocks.size() ? blocks.get(i) : null;
     }
 
     private void applyExpanded(Block b) {
@@ -452,14 +499,10 @@ final class ProbeDetailView {
         } else {
             b.reply[index].setVisibility(View.GONE);
         }
-        StringBuilder note = new StringBuilder();
-        if (item.note != null && item.note.length() > 0) note.append(item.note);
-        if (item.ms > 0) {
-            if (note.length() > 0) note.append(" · ");
-            note.append(item.ms).append(" ms");
-        }
+        // 耗时已经进了用量列（usageText 带 ms/s），原因行不再重复显示它。
+        String note = item.note == null ? "" : item.note;
         if (note.length() > 0) {
-            b.note[index].setText(note.toString());
+            b.note[index].setText(note);
             b.note[index].setVisibility(View.VISIBLE);
         } else {
             b.note[index].setVisibility(View.GONE);
