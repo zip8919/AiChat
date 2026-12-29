@@ -110,6 +110,9 @@ final class RendererAssets {
             "pre .save-btn{position:absolute;top:4px;right:56px;padding:2px 8px;line-height:16px;" +
             "font-size:11px;background:#e8f5e9;border:1px solid #a5d6a7;border-radius:3px;" +
             "color:#2e7d32;font-family:Roboto,sans-serif;}" +
+            // 导入按钮默认与保存共用 56px 一槽：两者不同时出现（普通代码块只有保存，
+            // actheme 由脚本把保存挪到 104px 让出这一槽），所以基础层仍写 56px 保持
+            // 老版本行为；actheme 的实际落位由 addCopyBtns 里的 slot() 统一分配。
             "pre .import-btn{position:absolute;top:4px;right:56px;padding:2px 8px;line-height:16px;" +
             "font-size:11px;background:#f3e5f5;border:1px solid #ce93d8;border-radius:3px;" +
             "color:#6a1b9a;font-family:Roboto,sans-serif;}" +
@@ -355,15 +358,23 @@ final class RendererAssets {
             "var langTag=pre.querySelector('.lang-tag');" +
             "var lang=langTag?langTag.textContent.trim().toLowerCase():'';" +
             "var narrow=(window.innerWidth<320);" +
+            // actheme 代码块一行最多四个按钮（复制 / 保存 / 导入 / 预览），都在右上角
+            // 绝对定位。按钮宽窄随文案变（「导入」2 字、「保存」2 字、「预览」2 字），
+            // 以前各写各的 right、互相不知道对方多宽：宽屏下保存（56px）与导入（56px）
+            // 同槽完全重叠，窄屏下预览（104px）与导入（56px，4 字文案）又叠在一起。
+            // 现在统一按固定槽宽从右往左排（复制 8-48），后面依次 56 / 104 / 152，
+            // 槽内按钮宽度不会超过 48px（2 字 11px + 左右 padding 16 + 边框 2 = 40）。
+            // 窄屏（<320）放不下四颗，去掉「保存」：「复制 / 预览 / 导入」三颗，
+            // 顺序与宽屏一致，位置从 104 起排，不会压到语言标签。
             "var sbtn=document.createElement('button');" +
             "sbtn.className='save-btn';sbtn.textContent='@@L_SAVE@@';" +
             "sbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
             "var code=pre.querySelector('code');" +
             "var text=code?code.textContent:pre.textContent;" +
             "if(window.Android)Android.saveCode(lang,text);};" +
-            "if(lang==='actheme'){" +
-            "if(narrow)sbtn.style.display='none';else sbtn.style.right='104px';}" +
             "pre.appendChild(sbtn);" +
+            "if(lang==='actheme'){" +
+            "if(narrow)sbtn.style.display='none';else sbtn.style.right='56px';}" +
             "if(lang==='actheme'&&!pre.querySelector('.import-btn')){" +
             "var ibtn=document.createElement('button');" +
             "ibtn.className='import-btn';ibtn.textContent='@@L_IMPORT@@';" +
@@ -377,12 +388,22 @@ final class RendererAssets {
             "if(lang==='actheme'&&!pre.querySelector('.theme-preview-btn')){" +
             "var tbtn=document.createElement('button');" +
             "tbtn.className='theme-preview-btn';tbtn.textContent='@@L_PREVIEW@@';" +
-            "if(narrow)tbtn.style.right='104px';" +
             "tbtn.onclick=function(e){e.stopPropagation();e.preventDefault();" +
             "var code=pre.querySelector('code');" +
             "var text=code?code.textContent:'';" +
             "if(window.Android&&Android.previewTheme)Android.previewTheme(text);};" +
             "pre.appendChild(tbtn);}" +
+            // 统一排位：actheme 的按钮由 exec order 决定槽位，与上面的宽度推断解耦。
+            "if(lang==='actheme'){" +
+            "var ib=pre.querySelector('.import-btn');" +
+            "var tb=pre.querySelector('.theme-preview-btn');" +
+            "if(narrow){" +
+            "if(tb)tb.style.right='104px';" +
+            "if(ib)ib.style.right='152px';" +
+            "}else{" +
+            "if(ib)ib.style.right='104px';" +
+            "if(tb)tb.style.right='152px';" +
+            "}}" +
             "if(langTag){" +
             "if((lang==='js'||lang==='javascript')&&!pre.querySelector('.run-btn')){" +
             "var rbtn=document.createElement('button');" +
