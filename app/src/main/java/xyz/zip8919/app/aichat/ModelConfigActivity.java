@@ -635,9 +635,11 @@ public class ModelConfigActivity extends ThemedActivity {
                 continue;
             }
             if (q.length() > 0) {
-                String hay = (m.label() + " " + m.name + " " + cfg.providerLabel(m.provider)
-                        + " " + (m.provider == null ? "" : m.provider)).toLowerCase(Locale.US);
-                if (hay.indexOf(q) < 0) continue;
+                // 模糊搜索：按空格拆词，每个词都要命中模型名、显示名或提供商，
+                // 忽略大小写与 - _ . / : 分隔符（gpt4 能搜到 gpt-4o）
+                String hay = m.label() + " " + m.name + " " + cfg.providerLabel(m.provider)
+                        + " " + (m.provider == null ? "" : m.provider);
+                if (!ProviderEditActivity.modelMatches(q, hay)) continue;
             }
             kept.add(m);
         }
