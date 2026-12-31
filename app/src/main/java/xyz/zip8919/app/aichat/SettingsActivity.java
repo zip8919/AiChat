@@ -1123,8 +1123,10 @@ public class SettingsActivity extends ThemedActivity {
         if (!canQueryBalance(provider)) {
             LogUtil.w(TAG, "runBalanceQuery aborted: credentials missing, provider=%s preset=%s",
                     provider.name, provider.balancePreset);
+            boolean qiniu = BalancePresets.byId(provider.balancePreset).qiniu();
             AcToast.show(this, provider.signedBalance()
-                    ? Strings.get(R.string.settingsactivity_080)
+                    ? Strings.get(qiniu ? R.string.settingsactivity_086
+                            : R.string.settingsactivity_080)
                     : Strings.get(R.string.settingsactivity_038));
             return;
         }
@@ -1146,25 +1148,45 @@ public class SettingsActivity extends ThemedActivity {
                 final ApiClient.BalanceResponse resp;
                 final BalancePresets.Result parsed;
                 if (provider.signedBalance()) {
-                    // 腾讯云：账户余额 + TokenHub 用量/计费 + Token Plan 套餐，
-                    // 三组一起查再合并展示——按量付费的钱在账户余额里，
-                    // 用量在 TokenHub 汇总里，套餐是补充，缺任一项都不能算查全
-                    final TencentCloudApi.Result all = TencentCloudApi.collect(
-                            provider.secretId, provider.secretKey, diagnostic);
                     resp = new ApiClient.BalanceResponse();
-                    resp.code = all.code;
-                    resp.url = all.url;
-                    resp.body = all.body;
-                    resp.diagnostic = diagnostic ? TencentCloudApi.diagnosticText(all) : null;
-                    if (all.error != null) resp.error = all.error;
                     parsed = new BalancePresets.Result();
-                    parsed.fields.addAll(all.fields);
-                    parsed.raw = all.body;
-                    parsed.ok = !parsed.fields.isEmpty();
-                    if (!parsed.ok) {
-                        parsed.error = all.error;
+                    if (BalancePresets.byId(provider.balancePreset).qiniu()) {
+                        // 七牛云：账户余额 + 资源包 + 近 7 天用量 + 本月消费 + 订阅 Key，
+                        // 余额、资源包与用量分属两个域名，一起查再合并展示
+                        final QiniuCloudApi.Result all = QiniuCloudApi.collect(
+                                provider.secretId, provider.secretKey, diagnostic);
+                        resp.code = all.code;
+                        resp.url = all.url;
+                        resp.body = all.body;
+                        resp.diagnostic = diagnostic ? QiniuCloudApi.diagnosticText(all) : null;
+                        if (all.error != null) resp.error = all.error;
+                        parsed.fields.addAll(all.fields);
+                        parsed.raw = all.body;
+                        parsed.ok = !parsed.fields.isEmpty();
+                        if (!parsed.ok) {
+                            parsed.error = all.error;
+                        } else {
+                            parsed.note = all.note;
+                        }
                     } else {
-                        parsed.note = all.note;
+                        // 腾讯云：账户余额 + TokenHub 用量/计费 + Token Plan 套餐，
+                        // 三组一起查再合并展示——按量付费的钱在账户余额里，
+                        // 用量在 TokenHub 汇总里，套餐是补充，缺任一项都不能算查全
+                        final TencentCloudApi.Result all = TencentCloudApi.collect(
+                                provider.secretId, provider.secretKey, diagnostic);
+                        resp.code = all.code;
+                        resp.url = all.url;
+                        resp.body = all.body;
+                        resp.diagnostic = diagnostic ? TencentCloudApi.diagnosticText(all) : null;
+                        if (all.error != null) resp.error = all.error;
+                        parsed.fields.addAll(all.fields);
+                        parsed.raw = all.body;
+                        parsed.ok = !parsed.fields.isEmpty();
+                        if (!parsed.ok) {
+                            parsed.error = all.error;
+                        } else {
+                            parsed.note = all.note;
+                        }
                     }
                 } else {
                     resp = ApiClient.queryBalanceFull(provider, path);
