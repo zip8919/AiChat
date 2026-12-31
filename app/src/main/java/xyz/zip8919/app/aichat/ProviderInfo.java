@@ -29,10 +29,10 @@ public class ProviderInfo {
      */
     public String balancePath;
     /**
-     * 腾讯云 SecretId / SecretKey（可空）。
+     * 签名通道的访问密钥：腾讯云的 SecretId / SecretKey，或七牛云的 AccessKey / SecretKey（可空）。
      *
-     * <p>只有余额平台选「腾讯云」时才用得上：账户余额与 Token Plan 余量只存在于
-     * 腾讯云云 API，必须现场签名，推理用的 API Key 拿不到。其它平台留空即可。
+     * <p>只有余额平台选「腾讯云」或「七牛云」时才用得上：账户余额、资源包与用量只存在于
+     * 云 API，必须现场签名，推理用的 API Key 拿不到。其它平台留空即可。
      * 与 {@link #apiKey} 一样明文存在 config.json 里，仅本机使用。
      */
     public String secretId;
