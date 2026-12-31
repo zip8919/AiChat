@@ -11,11 +11,16 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -23,6 +28,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -385,6 +391,10 @@ public class ProviderEditActivity extends ThemedActivity {
             sb.append(Strings.get(R.string.providereditactivity_011));
         }
         finalUrl.setText(sb.toString());
+        // 新建时「获取模型列表」随地址输入可用，不用先保存再回来
+        if (fetchBtn != null && editing == null && !busy) {
+            fetchBtn.setEnabled(Endpoint.isHttpUrl(base));
+        }
     }
 
     // ---- 保存 ----
@@ -611,50 +621,253 @@ public class ProviderEditActivity extends ThemedActivity {
         }, "aichat-fetch-models").start();
     }
 
-    /** 多选弹窗：只列「还没添加过」的模型，已存在的不必再勾一遍。 */
+    /** 多选弹窗：只列「还没添加过」的模型，已存在的不必再勾一遍；支持搜索与过滤。 */
     private void showModelPicker(final List<String> remote) {
         if (editing == null) return;
-        Set<String> existing = new HashSet<String>();
-        for (ModelInfo m : cfg.modelsOf(editing.name)) existing.add(m.name);
-        final List<String> candidates = new ArrayList<String>();
-        for (String name : remote) {
-            if (!existing.contains(name)) candidates.add(name);
-        }
-        if (candidates.isEmpty()) {
+        ModelPicker picker = new ModelPicker(remote);
+        if (picker.addableCount() == 0) {
             AcDialog.builder(this)
                     .setTitle(Strings.get(R.string.providereditactivity_035))
-                    .setMessage(Strings.get(R.string.providereditactivity_062, remote.size()))
+                    .setMessage(Strings.get(R.string.providereditactivity_062, picker.all.size()))
                     .setPositiveButton(Strings.get(R.string.providereditactivity_038), null)
                     .show();
             return;
         }
-        final boolean[] checked = new boolean[candidates.size()];
-        final String[] labels = new String[candidates.size()];
-        for (int i = 0; i < candidates.size(); i++) labels[i] = candidates.get(i);
-        AcDialog.builder(this)
-                .setTitle(Strings.get(R.string.providereditactivity_039, candidates.size()))
-                .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
-                    public void onClick(DialogInterface d, int which, boolean isChecked) {
-                        checked[which] = isChecked;
-                    }
-                })
-                .setPositiveButton(Strings.get(R.string.providereditactivity_041), new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        List<String> all = new ArrayList<String>(candidates);
-                        addModels(all);
-                    }
-                })
-                .setNeutralButton(Strings.get(R.string.providereditactivity_042), new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        List<String> sel = new ArrayList<String>();
-                        for (int i = 0; i < candidates.size(); i++) {
-                            if (checked[i]) sel.add(candidates.get(i));
+        picker.show();
+    }
+
+    /** 模型名前不带分隔符与大小写差异的归一化文本，用于模糊搜索。 */
+    private static String foldModel(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = Character.toLowerCase(s.charAt(i));
+            if (c == '-' || c == '_' || c == '.' || c == '/' || c == ':') continue;
+            if (Character.isWhitespace(c)) continue;
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** 模型名模糊匹配：按空格拆词，每个词都要命中；忽略大小写与 - _ . / : 分隔符。 */
+    static boolean modelMatches(String query, String name) {
+        if (query == null || query.trim().length() == 0) return true;
+        String hay = foldModel(name);
+        String[] terms = query.trim().split("\\s+");
+        for (int i = 0; i < terms.length; i++) {
+            String t = foldModel(terms[i]);
+            if (t.length() > 0 && hay.indexOf(t) < 0) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 选择模型弹窗：搜索框按名称模糊过滤，可切换是否显示已添加的模型，
+     * 支持全选当前筛选结果。
+     *
+     * <p>网关的 /models 动辄几百条，AlertDialog.setMultiChoiceItems 的多选列表
+     * 在窄屏上翻不动也搜不了，所以这里改成自带搜索的列表。
+     */
+    private final class ModelPicker {
+        final List<String> all = new ArrayList<String>();
+        final Set<String> existing = new HashSet<String>();
+        final Set<String> checked = new HashSet<String>();
+        final List<String> shown = new ArrayList<String>();
+        /** 当前显示到第几条：长列表分批渲染，首屏 40 条，滑到底再追加 30 条。 */
+        int limit = 40;
+        EditText search;
+        CheckBox showAdded, selectAll;
+        TextView count;
+        BaseAdapter adapter;
+
+        ModelPicker(List<String> remote) {
+            Set<String> seen = new HashSet<String>();
+            for (String raw : remote) {
+                String n = raw == null ? "" : raw.trim();
+                if (n.length() == 0 || !seen.add(n)) continue;
+                all.add(n);
+            }
+            for (ModelInfo m : cfg.modelsOf(editing.name)) existing.add(m.name);
+        }
+
+        int addableCount() {
+            int n = 0;
+            for (String s : all) {
+                if (!existing.contains(s)) n++;
+            }
+            return n;
+        }
+
+        void show() {
+            LinearLayout box = new LinearLayout(ProviderEditActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(14), dp(8), dp(14), 0);
+
+            search = new EditText(ProviderEditActivity.this);
+            search.setSingleLine(true);
+            search.setTextSize(13);
+            search.setHint(Strings.get(R.string.providereditactivity_073));
+            search.setBackgroundResource(R.drawable.edit_text_background);
+            search.setPadding(dp(8), dp(8), dp(8), dp(8));
+            search.addTextChangedListener(new SimpleWatcher() {
+                public void afterTextChanged(Editable s) {
+                    refresh();
+                }
+            });
+            box.addView(search, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout opts = new LinearLayout(ProviderEditActivity.this);
+            opts.setOrientation(LinearLayout.HORIZONTAL);
+            showAdded = new CheckBox(ProviderEditActivity.this);
+            showAdded.setText(Strings.get(R.string.providereditactivity_074));
+            showAdded.setTextSize(12);
+            showAdded.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    refresh();
+                }
+            });
+            opts.addView(showAdded);
+            selectAll = new CheckBox(ProviderEditActivity.this);
+            selectAll.setText(Strings.get(R.string.providereditactivity_077));
+            selectAll.setTextSize(12);
+            selectAll.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    boolean on = selectAll.isChecked();
+                    for (int i = 0; i < shown.size(); i++) {
+                        String n = shown.get(i);
+                        if (existing.contains(n)) continue;
+                        if (on) {
+                            checked.add(n);
+                        } else {
+                            checked.remove(n);
                         }
-                        addModels(sel);
                     }
-                })
-                .setNegativeButton(Strings.get(R.string.providereditactivity_043), null)
-                .show();
+                    adapter.notifyDataSetChanged();
+                    updateCount();
+                }
+            });
+            opts.addView(selectAll);
+            box.addView(opts, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            count = new TextView(ProviderEditActivity.this);
+            count.setTextSize(11);
+            count.setTextColor(ThemeTokens.get(ProviderEditActivity.this,
+                    ThemeTokens.AC_TEXT_SECONDARY));
+            box.addView(count, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            ListView list = new ListView(ProviderEditActivity.this);
+            list.setDivider(null);
+            int listH = (int) (getResources().getDisplayMetrics().heightPixels * 0.42f);
+            box.addView(list, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, listH));
+
+            adapter = new BaseAdapter() {
+                public int getCount() {
+                    return Math.min(shown.size(), limit);
+                }
+
+                public Object getItem(int pos) {
+                    return shown.get(pos);
+                }
+
+                public long getItemId(int pos) {
+                    return pos;
+                }
+
+                public View getView(int pos, View convertView, ViewGroup parent) {
+                    // 4.4 会在数据换掉后仍按旧行号要视图，越界给个空视图兜住
+                    if (pos < 0 || pos >= shown.size()) {
+                        return new View(ProviderEditActivity.this);
+                    }
+                    String nm = shown.get(pos);
+                    boolean added = existing.contains(nm);
+                    CheckBox cb;
+                    if (convertView instanceof CheckBox) {
+                        cb = (CheckBox) convertView;
+                    } else {
+                        cb = new CheckBox(ProviderEditActivity.this);
+                        cb.setTextSize(13);
+                        cb.setPadding(dp(2), dp(9), dp(2), dp(9));
+                        cb.setOnClickListener(new View.OnClickListener() {
+                            public void onClick(View v) {
+                                CheckBox c = (CheckBox) v;
+                                String name = (String) c.getTag();
+                                if (name == null) return;
+                                if (c.isChecked()) {
+                                    checked.add(name);
+                                } else {
+                                    checked.remove(name);
+                                }
+                                updateCount();
+                            }
+                        });
+                    }
+                    cb.setTag(nm);
+                    cb.setText(added ? Strings.get(R.string.providereditactivity_075, nm) : nm);
+                    cb.setEnabled(!added);
+                    cb.setChecked(checked.contains(nm));
+                    return cb;
+                }
+            };
+            list.setAdapter(adapter);
+            list.setOnScrollListener(new AbsListView.OnScrollListener() {
+                public void onScrollStateChanged(AbsListView view, int state) { }
+
+                public void onScroll(AbsListView view, int first, int visible, int total) {
+                    // 长列表分批显示：滑到底再补 30 条
+                    if (limit < shown.size() && first + visible >= limit - 1) {
+                        limit = Math.min(shown.size(), limit + 30);
+                        adapter.notifyDataSetChanged();
+                    }
+                }
+            });
+
+            AcDialog.builder(ProviderEditActivity.this)
+                    .setTitle(Strings.get(R.string.providereditactivity_039, addableCount()))
+                    .setView(box)
+                    .setPositiveButton(Strings.get(R.string.providereditactivity_042),
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    List<String> picked = new ArrayList<String>();
+                                    for (int i = 0; i < all.size(); i++) {
+                                        String n = all.get(i);
+                                        if (checked.contains(n) && !existing.contains(n)) {
+                                            picked.add(n);
+                                        }
+                                    }
+                                    addModels(picked);
+                                }
+                            })
+                    .setNegativeButton(Strings.get(R.string.providereditactivity_043), null)
+                    .show();
+            refresh();
+        }
+
+        void refresh() {
+            String q = search.getText().toString().trim();
+            limit = 40;
+            shown.clear();
+            for (int i = 0; i < all.size(); i++) {
+                String n = all.get(i);
+                if (!showAdded.isChecked() && existing.contains(n)) continue;
+                if (!modelMatches(q, n)) continue;
+                shown.add(n);
+            }
+            selectAll.setChecked(false);
+            adapter.notifyDataSetChanged();
+            updateCount();
+        }
+
+        void updateCount() {
+            count.setText(Strings.get(R.string.providereditactivity_076,
+                    shown.size(), checked.size()));
+        }
     }
 
     /** 批量加入模型：跳过重名（模型名是全局唯一键），默认打开全部能力开关。 */
@@ -836,7 +1049,12 @@ public class ProviderEditActivity extends ThemedActivity {
         testBtn.setEnabled(true);
         testBtn.setText(Strings.get(on ? R.string.modelconfigactivity_097
                 : R.string.providereditactivity_027));
-        fetchBtn.setEnabled(!on);
+        if (on) {
+            fetchBtn.setEnabled(false);
+        } else {
+            fetchBtn.setEnabled(editing != null
+                    || Endpoint.isHttpUrl(baseEt.getText().toString()));
+        }
         addModelBtn.setEnabled(!on);
         saveBtn.setEnabled(!on);
     }
@@ -1120,7 +1338,8 @@ public class ProviderEditActivity extends ThemedActivity {
         if (editing == null) {
             modelsTitle.setText(Strings.get(R.string.providereditactivity_049));
             modelsHint.setText(Strings.get(R.string.providereditactivity_050));
-            addModelBtn.setEnabled(false);
+            // 新建时也能直接添加模型：点下去会先用当前输入落库
+            addModelBtn.setEnabled(true);
             fetchBtn.setEnabled(Endpoint.isHttpUrl(baseEt.getText().toString()));
             return;
         }
@@ -1196,8 +1415,8 @@ public class ProviderEditActivity extends ThemedActivity {
 
     private void openModelEditor(String modelName) {
         if (editing == null) {
-            AcToast.show(this, Strings.get(R.string.providereditactivity_055));
-            return;
+            // 新建时直接添加模型：先用当前输入落库，不必让用户先点一次保存
+            if (!save(false)) return;
         }
         Intent it = new Intent(this, ModelEditActivity.class);
         it.putExtra(ModelEditActivity.EXTRA_PROVIDER, editing.name);
