@@ -1016,7 +1016,7 @@
     <string name="providereditactivity_044">没有选择模型</string>
     <string name="providereditactivity_045">已添加 %1$s 个模型</string>
     <string name="providereditactivity_049">该提供商的模型（0）</string>
-    <string name="providereditactivity_050">先保存提供商，再添加模型。</string>
+    <string name="providereditactivity_050">添加模型时会先保存当前填写的内容。</string>
     <string name="providereditactivity_051">点模型编辑，长按删除。</string>
     <string name="providereditactivity_052">该提供商的模型（%1$d）</string>
     <string name="providereditactivity_053">还没有模型。</string>
@@ -2003,7 +2003,7 @@
     <string name="activity_provider_edit_010">该提供商的模型（0）</string>
     <string name="activity_provider_edit_011">获取模型列表</string>
     <string name="activity_provider_edit_012">新建模型</string>
-    <string name="activity_provider_edit_013">点模型编辑，长按删除。新建的提供商先保存后才能添加模型。</string>
+    <string name="activity_provider_edit_013">点模型编辑，长按删除。添加模型时会先保存提供商。</string>
     <string name="activity_provider_edit_014">删除提供商</string>
     <string name="activity_provider_edit_015">保存</string>
     <string name="activity_scan_001">加载</string>
@@ -2249,6 +2249,11 @@
     <string name="providereditactivity_070">测试中 %1$d / %2$d…</string>
     <string name="providereditactivity_071">能力测试结果</string>
     <string name="providereditactivity_072">已测 %1$d 个，%2$d 个未得出结论</string>
+    <string name="providereditactivity_073">搜索模型，多个词用空格分开</string>
+    <string name="providereditactivity_074">显示已添加</string>
+    <string name="providereditactivity_075">%1$s · 已添加</string>
+    <string name="providereditactivity_076">显示 %1$d 个，已选 %2$d 个</string>
+    <string name="providereditactivity_077">全选结果</string>
     <string name="updatemanager_019">检查更新失败（HTTP %1$d），请稍后再试</string>
     <string name="mainactivity_171">查看详情</string>
     <string name="mainactivity_172">公告</string>
