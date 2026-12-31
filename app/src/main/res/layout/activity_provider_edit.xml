@@ -203,13 +203,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
             <TextView
+                android:id="@+id/pe_secret_id_label"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary"
                 android:layout_marginTop="10dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="腾讯云 SecretId" />
+                android:text="@string/activity_provider_edit_016" />
             <EditText
                 android:id="@+id/pe_secret_id"
                 android:textSize="14sp"
@@ -221,13 +222,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
             <TextView
+                android:id="@+id/pe_secret_key_label"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary"
                 android:layout_marginTop="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="腾讯云 SecretKey" />
+                android:text="@string/activity_provider_edit_017" />
             <EditText
                 android:id="@+id/pe_secret_key"
                 android:textSize="14sp"
