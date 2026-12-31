@@ -26,6 +26,8 @@ final class BalancePresets {
 
     /** 走云 API 签名的预设 id；提供商设置页据此显示签名相关字段。 */
     static final String ID_TENCENT = "tencent_cloud";
+    /** 七牛云：余额 / 资源包在财务对外 API，用量与消费在 AI 统计接口，同样要 AK/SK 签名。 */
+    static final String ID_QINIU = "qiniu_cloud";
 
     /** 一个平台预设。 */
     static final class Preset {
@@ -45,7 +47,12 @@ final class BalancePresets {
 
         /** 用云 API 签名查询，不需要余额接口路径。 */
         boolean signed() {
-            return ID_TENCENT.equals(id);
+            return ID_TENCENT.equals(id) || ID_QINIU.equals(id);
+        }
+
+        /** 七牛云通道：填 AccessKey / SecretKey，查余额、资源包与用量。 */
+        boolean qiniu() {
+            return ID_QINIU.equals(id);
         }
     }
 
@@ -61,6 +68,9 @@ final class BalancePresets {
             new Preset(ID_TENCENT, "腾讯云 TokenHub（可用额度 / 用量 / Token Plan）", "",
                     "用 SecretId 与 SecretKey 查询 TokenHub 后付费还能用的钱（代金券、赠送金、现金、授信）、"
                             + "TokenHub 用量与计费方式、Token Plan 套餐额度；长按提供商可查看各接口的诊断信息"),
+            new Preset(ID_QINIU, "七牛云（余额 / 资源包 / 用量）", "",
+                    "用 AccessKey 与 SecretKey 查询账户余额（可用额度、现金、赠送金）、资源包当月余量、"
+                            + "近 7 天 Token 用量与本月消费；Token Plan 订阅积分暂无公开接口，需在七牛云控制台查看"),
             new Preset("openai_compat", "通用 OpenAI 兼容平台", "/dashboard/billing/credit_grants",
                     "适用于大多数中转站的额度接口"),
             new Preset("siliconflow", "硅基流动 SiliconFlow", "/v1/user/info",
