@@ -67,7 +67,7 @@ public class ProviderEditActivity extends ThemedActivity {
     private EditText balancePathEt;
     /** 腾讯云访问密钥：只有余额平台选「腾讯云」时才显示并生效。 */
     private EditText secretIdEt, secretKeyEt;
-    private TextView secretTip;
+    private TextView secretTip, secretIdLabel, secretKeyLabel;
     private LinearLayout secretBox;
     private Spinner balancePresetSp;
     private TextView balanceHint;
@@ -130,6 +130,8 @@ public class ProviderEditActivity extends ThemedActivity {
         secretIdEt = (EditText) findViewById(R.id.pe_secret_id);
         secretKeyEt = (EditText) findViewById(R.id.pe_secret_key);
         secretTip = (TextView) findViewById(R.id.pe_secret_tip);
+        secretIdLabel = (TextView) findViewById(R.id.pe_secret_id_label);
+        secretKeyLabel = (TextView) findViewById(R.id.pe_secret_key_label);
         balancePresetSp = (Spinner) findViewById(R.id.pe_balance_preset);
         balanceHint = (TextView) findViewById(R.id.pe_balance_hint);
         bindBalanceFields();
@@ -310,9 +312,18 @@ public class ProviderEditActivity extends ThemedActivity {
         secretBox.setVisibility(signed ? View.VISIBLE : View.GONE);
         balancePathEt.setVisibility(signed ? View.GONE : View.VISIBLE);
         if (signed) {
-            secretTip.setText(Strings.get(R.string.providereditactivity_065));
-            // 推理 Key 在腾讯云通道里不需要，但不要清空：用户可能还在用它对话
-            secretIdEt.setHint("AKID…");
+            boolean qiniu = BalancePresets.all()[pos].qiniu();
+            secretIdLabel.setText(Strings.get(qiniu
+                    ? R.string.providereditactivity_078
+                    : R.string.activity_provider_edit_016));
+            secretKeyLabel.setText(Strings.get(qiniu
+                    ? R.string.providereditactivity_079
+                    : R.string.activity_provider_edit_017));
+            secretTip.setText(Strings.get(qiniu
+                    ? R.string.providereditactivity_080
+                    : R.string.providereditactivity_065));
+            // 推理 Key 在签名通道里不需要，但不要清空：用户可能还在用它对话
+            secretIdEt.setHint(qiniu ? "AccessKey" : "AKID…");
         }
     }
 
@@ -707,6 +718,10 @@ public class ProviderEditActivity extends ThemedActivity {
             search.setSingleLine(true);
             search.setTextSize(13);
             search.setHint(Strings.get(R.string.providereditactivity_073));
+            // 弹窗里的输入框在 show 后还会被 ThemeRecolor 刷一遍，但列表行是之后
+            // 才创建/复用的，走不到那条路，所以这里显式给文字色，深色下才不会黑字
+            search.setTextColor(ThemeTokens.get(ProviderEditActivity.this, ThemeTokens.AC_TEXT));
+            search.setHintTextColor(ThemeTokens.get(ProviderEditActivity.this, ThemeTokens.AC_TEXT_SECONDARY));
             search.setBackgroundResource(R.drawable.edit_text_background);
             search.setPadding(dp(8), dp(8), dp(8), dp(8));
             search.addTextChangedListener(new SimpleWatcher() {
@@ -723,6 +738,8 @@ public class ProviderEditActivity extends ThemedActivity {
             showAdded = new CheckBox(ProviderEditActivity.this);
             showAdded.setText(Strings.get(R.string.providereditactivity_074));
             showAdded.setTextSize(12);
+            showAdded.setTextColor(ThemeTokens.get(ProviderEditActivity.this, ThemeTokens.AC_TEXT));
+            ThemeRecolor.applyTo(showAdded);
             showAdded.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     refresh();
@@ -732,6 +749,8 @@ public class ProviderEditActivity extends ThemedActivity {
             selectAll = new CheckBox(ProviderEditActivity.this);
             selectAll.setText(Strings.get(R.string.providereditactivity_077));
             selectAll.setTextSize(12);
+            selectAll.setTextColor(ThemeTokens.get(ProviderEditActivity.this, ThemeTokens.AC_TEXT));
+            ThemeRecolor.applyTo(selectAll);
             selectAll.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     boolean on = selectAll.isChecked();
@@ -810,8 +829,13 @@ public class ProviderEditActivity extends ThemedActivity {
                     }
                     cb.setTag(nm);
                     cb.setText(added ? Strings.get(R.string.providereditactivity_075, nm) : nm);
+                    // 这些 CheckBox 由 adapter 动态创建，ThemeRecolor 的弹窗一遍刷不到，
+                    // 不显式设色的话深色模式下就是黑字黑底
+                    cb.setTextColor(ThemeTokens.get(ProviderEditActivity.this,
+                            added ? ThemeTokens.AC_TEXT_SECONDARY : ThemeTokens.AC_TEXT));
                     cb.setEnabled(!added);
                     cb.setChecked(checked.contains(nm));
+                    ThemeRecolor.applyTo(cb);
                     return cb;
                 }
             };
@@ -1389,7 +1413,7 @@ public class ProviderEditActivity extends ThemedActivity {
             }
             row.setText(sb.toString());
             row.setTextSize(13);
-            row.setTextColor(ThemeTokens.get(this, ThemeTokens.AC_TEXT));
+            row.setTextColor(ThemeTokens.get(ProviderEditActivity.this, ThemeTokens.AC_TEXT));
             // 不用 @drawable/bg_card 直接设：这行是 new 出来的，且往往在 onResume 的
             // 整树遍历之后才 addView，ThemeApplier 刷不到它 —— 深色模式下就是白底配
             // 浅灰字。cardBg() 按当前生效色现造（默认态仍返回原资源，零回归）。
